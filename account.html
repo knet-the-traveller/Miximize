@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Account &amp; Profile | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Persistent Header Injected by js/ui.js -->
+  <div id="site-header"></div>
+
+  <main class="container" style="padding-top: 2.5rem; padding-bottom: 4rem; max-width: 800px;">
+    <!-- 1. AUTHENTICATED PROFILE VIEW -->
+    <div id="account-profile-view" style="display: none;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <h1 id="profile-greeting" style="font-size: 1.85rem; margin-bottom: 0.25rem;">My Account</h1>
+          <p id="profile-role-badge" class="text-muted" style="font-size: 0.9rem;">Customer Account</p>
+        </div>
+        <button id="logout-btn" class="btn btn-outline" style="color: var(--danger); border-color: #fca5a5;">
+          Log Out
+        </button>
+      </div>
+
+      <!-- Quick Navigation Cards -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 2rem;">
+        <a href="quotations.html" class="kpi-card" style="text-decoration: none; color: inherit; display: block;">
+          <span class="kpi-title">Quotations</span>
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 1.25rem; font-weight: 700;">View Quotations</span>
+            <span style="color: var(--primary); font-size: 1.4rem;">&rarr;</span>
+          </div>
+        </a>
+
+        <a href="orders.html" class="kpi-card" style="text-decoration: none; color: inherit; display: block;">
+          <span class="kpi-title">Active Orders</span>
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 1.25rem; font-weight: 700;">Track Orders</span>
+            <span style="color: var(--primary); font-size: 1.4rem;">&rarr;</span>
+          </div>
+        </a>
+      </div>
+
+      <!-- Profile Edit Form -->
+      <div class="customization-card" style="margin-bottom: 2rem;">
+        <h3 style="margin-bottom: 1rem;">Personal &amp; Company Details</h3>
+        <form id="edit-profile-form">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="prof-name">Full Name *</label>
+              <input type="text" id="prof-name" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label for="prof-company">Company / Organization *</label>
+              <input type="text" id="prof-company" class="form-control" required />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="prof-email">Email Address</label>
+              <input type="email" id="prof-email" class="form-control" disabled style="background: var(--bg-alt);" />
+            </div>
+            <div class="form-group">
+              <label for="prof-phone">Phone / Mobile *</label>
+              <input type="tel" id="prof-phone" class="form-control" required />
+            </div>
+          </div>
+
+          <h4 style="margin-top: 1.25rem; margin-bottom: 0.75rem;">Default Delivery Address</h4>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="prof-region">Region *</label>
+              <select id="prof-region" class="form-control" required>
+                <option value="Metro Manila">Metro Manila</option>
+                <option value="Luzon (Provincial)">Luzon (Provincial)</option>
+                <option value="Visayas">Visayas</option>
+                <option value="Mindanao">Mindanao</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="prof-city">City / Municipality *</label>
+              <input type="text" id="prof-city" class="form-control" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="prof-street">Street Address / Floor / Bldg</label>
+            <input type="text" id="prof-street" class="form-control" />
+          </div>
+
+          <button type="submit" class="btn btn-primary" style="margin-top: 0.5rem;">Save Profile Updates</button>
+        </form>
+      </div>
+
+      <!-- Password Change -->
+      <div class="customization-card">
+        <h3 style="margin-bottom: 1rem;">Change Password</h3>
+        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1rem;">
+          <span class="badge badge-accent">Demo Only</span> Passwords in this demo are hashed deterministically.
+        </p>
+
+        <form id="change-pass-form">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="curr-pass">Current Password *</label>
+              <input type="password" id="curr-pass" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label for="new-pass">New Password *</label>
+              <input type="password" id="new-pass" class="form-control" required minlength="6" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-secondary">Update Password</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- 2. UNAUTHENTICATED LOGIN / REGISTER VIEW -->
+    <div id="account-auth-view" style="display: none;">
+      <!-- Demo Helper Card -->
+      <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 2rem;">
+        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+          <span class="badge badge-accent">Demo Access Notice</span>
+          <span style="font-size: 0.85rem; color: #92400e;">Click below for 1-click automatic evaluation logins:</span>
+        </div>
+
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem;">
+          <button type="button" id="quick-login-customer" class="btn btn-primary-sm" style="background: #1e3a8a;">
+            🚀 1-Click Login: Customer (customer@miximize.com)
+          </button>
+          <button type="button" id="quick-login-admin" class="btn btn-primary-sm" style="background: #0f172a;">
+            ⚙️ 1-Click Login: Admin (admin@miximize.com)
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab Switcher (Login / Register) -->
+      <div style="display: flex; border-bottom: 2px solid var(--border); margin-bottom: 2rem;">
+        <button id="tab-login-btn" class="nav-link active" style="background: none; border: none; font-size: 1.15rem; padding: 0.75rem 1.5rem; cursor: pointer;">
+          Sign In
+        </button>
+        <button id="tab-register-btn" class="nav-link" style="background: none; border: none; font-size: 1.15rem; padding: 0.75rem 1.5rem; cursor: pointer;">
+          Create Corporate Account
+        </button>
+      </div>
+
+      <!-- Sign In Form -->
+      <div id="login-form-container">
+        <form id="login-form" class="customization-card">
+          <h2 style="font-size: 1.4rem; margin-bottom: 0.5rem;">Sign In to Miximize</h2>
+          <p class="text-muted" style="font-size: 0.88rem; margin-bottom: 1.5rem;">Access your company's quotations, active orders, and proofing files.</p>
+
+          <div class="form-group">
+            <label for="login-email">Business Email *</label>
+            <input type="email" id="login-email" class="form-control" required placeholder="customer@miximize.com" />
+          </div>
+
+          <div class="form-group">
+            <label for="login-pass">Password *</label>
+            <input type="password" id="login-pass" class="form-control" required placeholder="••••••••" />
+          </div>
+
+          <div id="login-error-msg" class="form-error" style="display: none; margin-bottom: 1rem;"></div>
+
+          <button type="submit" class="btn btn-primary btn-block" style="padding: 0.8rem;">Sign In &rarr;</button>
+        </form>
+      </div>
+
+      <!-- Register Form -->
+      <div id="register-form-container" style="display: none;">
+        <form id="register-form" class="customization-card">
+          <h2 style="font-size: 1.4rem; margin-bottom: 0.5rem;">Create Corporate Account</h2>
+          <p class="text-muted" style="font-size: 0.88rem; margin-bottom: 1.5rem;">Track quotations and order merchandise on wholesale corporate terms.</p>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="reg-name">Full Name *</label>
+              <input type="text" id="reg-name" class="form-control" required placeholder="e.g. Maria Santos" />
+            </div>
+            <div class="form-group">
+              <label for="reg-company">Company / Organization *</label>
+              <input type="text" id="reg-company" class="form-control" required placeholder="e.g. Acme Philippines" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="reg-email">Business Email *</label>
+              <input type="email" id="reg-email" class="form-control" required placeholder="maria@company.ph" />
+            </div>
+            <div class="form-group">
+              <label for="reg-phone">Phone / Mobile *</label>
+              <input type="tel" id="reg-phone" class="form-control" required placeholder="+63 9XX XXX XXXX" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="reg-pass">Password *</label>
+            <input type="password" id="reg-pass" class="form-control" required minlength="6" placeholder="At least 6 characters" />
+          </div>
+
+          <div id="register-error-msg" class="form-error" style="display: none; margin-bottom: 1rem;"></div>
+
+          <button type="submit" class="btn btn-primary btn-block" style="padding: 0.8rem;">Create Account &rarr;</button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- Persistent Footer Injected by js/ui.js -->
+  <div id="site-footer"></div>
+
+  <!-- Scripts -->
+  <script type="module">
+    import { getCurrentUser, login, register, logout, updateProfile, changePassword } from "./js/auth.js";
+    import { showToast, escapeHTML } from "./js/ui.js";
+    import "./js/ui.js";
+
+    const profileView = document.getElementById("account-profile-view");
+    const authView = document.getElementById("account-auth-view");
+
+    // Login/Register Tab Buttons
+    const tabLoginBtn = document.getElementById("tab-login-btn");
+    const tabRegisterBtn = document.getElementById("tab-register-btn");
+    const loginFormContainer = document.getElementById("login-form-container");
+    const registerFormContainer = document.getElementById("register-form-container");
+
+    tabLoginBtn.onclick = () => {
+      tabLoginBtn.classList.add("active");
+      tabRegisterBtn.classList.remove("active");
+      loginFormContainer.style.display = "block";
+      registerFormContainer.style.display = "none";
+    };
+
+    tabRegisterBtn.onclick = () => {
+      tabRegisterBtn.classList.add("active");
+      tabLoginBtn.classList.remove("active");
+      loginFormContainer.style.display = "none";
+      registerFormContainer.style.display = "block";
+    };
+
+    function syncView() {
+      const user = getCurrentUser();
+
+      if (user) {
+        authView.style.display = "none";
+        profileView.style.display = "block";
+
+        document.getElementById("profile-greeting").textContent = `Welcome, ${user.fullName}`;
+        document.getElementById("profile-role-badge").textContent = `${user.role === 'admin' ? 'Administrator' : 'Corporate Customer'} &bull; ${user.email}`;
+
+        document.getElementById("prof-name").value = user.fullName || "";
+        document.getElementById("prof-company").value = user.company || "";
+        document.getElementById("prof-email").value = user.email || "";
+        document.getElementById("prof-phone").value = user.phone || "";
+
+        if (user.address) {
+          if (user.address.region) document.getElementById("prof-region").value = user.address.region;
+          document.getElementById("prof-city").value = user.address.city || "";
+          document.getElementById("prof-street").value = user.address.street || "";
+        }
+      } else {
+        profileView.style.display = "none";
+        authView.style.display = "block";
+      }
+    }
+
+    // 1-Click Quick Login Helpers
+    document.getElementById("quick-login-customer").onclick = async () => {
+      const res = await login("customer@miximize.com", "Customer123!");
+      if (res.success) {
+        showToast("Logged in as Demo Customer!", "success");
+        checkRedirectOrReload();
+      }
+    };
+
+    document.getElementById("quick-login-admin").onclick = async () => {
+      const res = await login("admin@miximize.com", "Admin123!");
+      if (res.success) {
+        showToast("Logged in as Administrator!", "success");
+        window.location.href = "admin.html";
+      }
+    };
+
+    function checkRedirectOrReload() {
+      const params = new URLSearchParams(window.location.search);
+      const redirect = params.get("redirect");
+      if (redirect) {
+        window.location.href = decodeURIComponent(redirect);
+      } else {
+        syncView();
+        window.location.reload();
+      }
+    }
+
+    // Login Form
+    document.getElementById("login-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("login-email").value.trim();
+      const pass = document.getElementById("login-pass").value;
+      const errMsg = document.getElementById("login-error-msg");
+
+      errMsg.style.display = "none";
+      const res = await login(email, pass);
+      if (res.success) {
+        showToast(`Welcome back, ${res.user.fullName}!`, "success");
+        if (res.user.role === "admin") {
+          window.location.href = "admin.html";
+        } else {
+          checkRedirectOrReload();
+        }
+      } else {
+        errMsg.textContent = res.message;
+        errMsg.style.display = "block";
+      }
+    };
+
+    // Register Form
+    document.getElementById("register-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const fullName = document.getElementById("reg-name").value.trim();
+      const company = document.getElementById("reg-company").value.trim();
+      const email = document.getElementById("reg-email").value.trim();
+      const phone = document.getElementById("reg-phone").value.trim();
+      const password = document.getElementById("reg-pass").value;
+      const errMsg = document.getElementById("register-error-msg");
+
+      errMsg.style.display = "none";
+      const res = await register({ fullName, company, email, phone, password });
+      if (res.success) {
+        showToast("Account created successfully! Welcome to Miximize.", "success");
+        checkRedirectOrReload();
+      } else {
+        errMsg.textContent = res.message;
+        errMsg.style.display = "block";
+      }
+    };
+
+    // Logout
+    document.getElementById("logout-btn").onclick = () => {
+      logout();
+    };
+
+    // Update Profile
+    document.getElementById("edit-profile-form").onsubmit = (e) => {
+      e.preventDefault();
+      const fullName = document.getElementById("prof-name").value.trim();
+      const company = document.getElementById("prof-company").value.trim();
+      const phone = document.getElementById("prof-phone").value.trim();
+      const region = document.getElementById("prof-region").value;
+      const city = document.getElementById("prof-city").value.trim();
+      const street = document.getElementById("prof-street").value.trim();
+
+      updateProfile({
+        fullName,
+        company,
+        phone,
+        address: { region, city, street }
+      });
+
+      showToast("Profile details updated successfully!", "success");
+    };
+
+    // Change Password
+    document.getElementById("change-pass-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const curr = document.getElementById("curr-pass").value;
+      const newP = document.getElementById("new-pass").value;
+
+      const res = await changePassword(curr, newP);
+      if (res.success) {
+        showToast("Password updated successfully!", "success");
+        document.getElementById("curr-pass").value = "";
+        document.getElementById("new-pass").value = "";
+      } else {
+        alert(res.message);
+      }
+    };
+
+    syncView();
+  </script>
+</body>
+</html>
