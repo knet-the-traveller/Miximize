@@ -219,6 +219,7 @@ export function injectSharedLayout() {
             <ul class="nav-list">
               <li><a href="index.html" class="nav-link ${currentPath === "index.html" || currentPath === "" ? "active" : ""}">Home</a></li>
               <li><a href="catalog.html" class="nav-link ${currentPath === "catalog.html" || currentPath === "product.html" ? "active" : ""}">Products</a></li>
+              <li><a href="mockups.html" class="nav-link ${currentPath === "mockups.html" ? "active" : ""}">Mockups</a></li>
               <li><a href="quotations.html" class="nav-link ${currentPath === "quotations.html" ? "active" : ""}">Quotations</a></li>
               <li><a href="orders.html" class="nav-link ${currentPath === "orders.html" ? "active" : ""}">Orders</a></li>
               ${isAdmin ? `<li><a href="admin.html" class="nav-link nav-admin-link ${currentPath === "admin.html" ? "active" : ""}">Admin</a></li>` : ""}
@@ -294,6 +295,7 @@ export function injectSharedLayout() {
             <ul class="footer-links">
               <li><a href="index.html">Home Overview</a></li>
               <li><a href="catalog.html">Products</a></li>
+              <li><a href="mockups.html">Mockups</a></li>
               <li><a href="cart.html">Quotation Basket</a></li>
               <li><a href="quotations.html">Track Quotations</a></li>
               <li><a href="orders.html">Order Status Timeline</a></li>
