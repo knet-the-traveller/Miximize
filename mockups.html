@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Mockups | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/mockups.css" />
+</head>
+<body>
+  <div id="site-header"></div>
+  <main class="container mockups-main">
+    <h1>3D Mockups</h1>
+    <p class="text-muted">Choose a product and upload your logo to see it in 3D.</p>
+
+    <div class="mockup-products" role="group" aria-label="Choose a product">
+      <button type="button" data-product="tshirt" aria-pressed="true">Cotton T-shirt</button>
+      <button type="button" data-product="mug" aria-pressed="false">Ceramic mug</button>
+      <button type="button" data-product="umbrella" aria-pressed="false">Executive umbrella</button>
+      <button type="button" data-product="tumbler" aria-pressed="false">Matte tumbler</button>
+      <button type="button" data-product="totebag" aria-pressed="false">Canvas tote bag</button>
+      <button type="button" data-product="pins" aria-pressed="false">Enamel lapel pin</button>
+      <button type="button" data-product="notebook" aria-pressed="false">Hardcover notebook</button>
+    </div>
+
+    <div class="mockup-studio">
+      <section class="mockup-stage" aria-label="3D product preview">
+        <canvas id="mockup-view" aria-label="Rotatable product model"></canvas>
+        <p id="mockup-unavailable" role="status" hidden>The 3D preview requires a browser with WebGL enabled.</p>
+        <div class="mockup-view-controls" role="group" aria-label="Rotate product">
+          <button type="button" id="mockup-left" aria-label="Rotate left">&#8592;</button>
+          <button type="button" id="mockup-reset">Reset view</button>
+          <button type="button" id="mockup-right" aria-label="Rotate right">&#8594;</button>
+        </div>
+        <p class="text-muted mockup-drag-hint">Drag to rotate</p>
+      </section>
+
+      <section class="mockup-controls" aria-labelledby="mockup-product-title">
+        <h2 id="mockup-product-title">Cotton T-shirt</h2>
+        <div class="form-group">
+          <label for="mockup-color">Product color</label>
+          <select id="mockup-color" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label for="mockup-logo">Your logo</label>
+          <input type="file" id="mockup-logo" accept="image/png,image/jpeg,image/webp" />
+          <small class="text-muted">PNG, JPG, or WebP up to 1 MB.</small>
+          <p id="mockup-error" class="form-error" role="alert" hidden></p>
+          <button type="button" id="mockup-remove" class="btn btn-outline-sm" hidden>Remove logo</button>
+        </div>
+        <div class="form-group">
+          <label for="mockup-size">Logo size</label>
+          <input id="mockup-size" type="range" min="35" max="100" value="75" disabled />
+        </div>
+        <p class="text-muted">Print size, placement, and color are approximate.</p>
+        <a id="mockup-product-link" class="btn btn-primary" href="product.html?id=prod-tshirt">View product</a>
+      </section>
+    </div>
+  </main>
+  <div id="site-footer"></div>
+  <script type="module" src="js/mockups.js"></script>
+</body>
+</html>
