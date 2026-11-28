@@ -115,6 +115,7 @@ export function submitQuotationRequest({ customerInfo, shippingAddress, items })
       logoDataUrl: item.logoDataUrl || null,
       referenceDataUrl: item.referenceDataUrl || null,
       eventType: item.eventType || "Corporate Giveaway",
+      eventTypeOther: item.eventTypeOther || "",
       targetDeliveryDate: item.targetDeliveryDate || null,
       estimatedUnitPrice: item.estimatedUnitPrice,
       estimatedSubtotal: item.estimatedSubtotal,

@@ -15,7 +15,7 @@ import { requireAuth } from "./auth.js";
 import { getAllProducts, saveProduct, deleteProduct, updateStock } from "./products.js";
 import { getQuotations, respondToQuotation } from "./quotes.js";
 import { getOrders, updateOrderStatus, ORDER_STATUSES } from "./orders.js";
-import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal } from "./ui.js";
+import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal, formatEventType } from "./ui.js";
 import { getProductIllustration } from "./illustrations.js";
 
 /**
@@ -111,7 +111,7 @@ function setupCsvExports() {
       const quotes = getQuotations();
       if (quotes.length === 0) return showToast("No quotations to export.", "warning");
 
-      const headers = ["Quote ID", "Customer", "Company", "Email", "Phone", "Status", "Items Count", "Estimated Total", "Admin Total", "Created At"];
+      const headers = ["Quote ID", "Customer", "Company", "Email", "Phone", "Status", "Items Count", "Event Type", "Estimated Total", "Admin Total", "Created At"];
       const rows = quotes.map(q => [
         q.id,
         `"${q.customerName.replace(/"/g, '""')}"`,
@@ -120,6 +120,7 @@ function setupCsvExports() {
         q.phone,
         q.status,
         q.items.length,
+        `"${(q.items || []).map(i => formatEventType(i.eventType, i.eventTypeOther)).join('; ').replace(/"/g, '""')}"`,
         q.estimatedTotal,
         q.adminPricing ? q.adminPricing.grandTotal : 0,
         q.createdAt
@@ -135,7 +136,7 @@ function setupCsvExports() {
       const orders = getOrders();
       if (orders.length === 0) return showToast("No orders to export.", "warning");
 
-      const headers = ["Order ID", "Quote Ref", "Customer", "Company", "Status", "Payment Status", "Payment Method", "Grand Total", "Created At"];
+      const headers = ["Order ID", "Quote Ref", "Customer", "Company", "Status", "Payment Status", "Payment Method", "Event Type", "Grand Total", "Created At"];
       const rows = orders.map(o => [
         o.id,
         o.quotationId,
@@ -144,6 +145,7 @@ function setupCsvExports() {
         o.status,
         o.payment ? o.payment.status : "N/A",
         o.payment ? o.payment.method : "N/A",
+        `"${(o.items || []).map(i => formatEventType(i.eventType, i.eventTypeOther)).join('; ').replace(/"/g, '""')}"`,
         o.pricing.grandTotal,
         o.createdAt
       ]);
@@ -595,7 +597,10 @@ function renderQuotationsTab() {
           <div>${escapeHTML(q.customerName)}</div>
           <div class="text-muted" style="font-size:0.8rem;">${escapeHTML(q.company || 'N/A')}</div>
         </td>
-        <td>${q.items.length} product(s)</td>
+        <td>
+          <div>${q.items.length} product(s)</div>
+          <div class="text-muted" style="font-size:0.75rem;">${escapeHTML((q.items || []).map(i => formatEventType(i.eventType, i.eventTypeOther)).filter((v, idx, a) => a.indexOf(v) === idx).join(', '))}</div>
+        </td>
         <td><strong>${totalDisplay}</strong></td>
         <td><span class="badge ${statusClass}">${escapeHTML(q.status)}</span></td>
         <td>${formatDate(q.createdAt)}</td>
@@ -631,7 +636,7 @@ function openQuotationAdminModal(quoteId) {
         ${item.size ? `<div>Size: <strong>${escapeHTML(item.size)}</strong></div>` : ""}
         <div>Print Method: <strong>${escapeHTML(item.printMethod)}</strong></div>
         <div>Placement: <strong>${escapeHTML(item.placement)}</strong></div>
-        <div>Event: <strong>${escapeHTML(item.eventType)}</strong></div>
+        <div>Event: <strong>${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))}</strong></div>
         <div>Target Date: <strong>${escapeHTML(item.targetDeliveryDate || 'N/A')}</strong></div>
       </div>
       ${item.designNotes ? `<p style="font-size:0.85rem; background:#f8fafc; padding:6px; border-radius:4px;"><strong>Customer Notes:</strong> ${escapeHTML(item.designNotes)}</p>` : ""}
@@ -802,6 +807,7 @@ function renderOrdersTab() {
         <td>
           <div><span class="badge ${statusClass}">${escapeHTML(ord.status)}</span></div>
           <div class="text-muted" style="font-size:0.75rem; margin-top:2px;">Payment: ${escapeHTML(ord.payment ? ord.payment.status : 'Pending')}</div>
+          <div class="text-muted" style="font-size:0.75rem; margin-top:2px;">Event: ${escapeHTML((ord.items || []).map(i => formatEventType(i.eventType, i.eventTypeOther)).filter((v, idx, a) => a.indexOf(v) === idx).join(', '))}</div>
         </td>
         <td>${formatDate(ord.createdAt)}</td>
         <td style="text-align: right;">
@@ -827,6 +833,7 @@ function openOrderAdminModal(orderId) {
         <div><strong>Order:</strong> ${order.id} (From Quote: ${order.quotationId})</div>
         <div><strong>Customer:</strong> ${escapeHTML(order.customerName)} &bull; ${escapeHTML(order.company)}</div>
         <div><strong>Address:</strong> ${escapeHTML(order.shippingAddress.street)}, ${escapeHTML(order.shippingAddress.city)}, ${escapeHTML(order.shippingAddress.region)}</div>
+        <div style="margin-top:4px;"><strong>Event:</strong> ${escapeHTML((order.items || []).map(i => formatEventType(i.eventType, i.eventTypeOther)).filter((v, idx, a) => a.indexOf(v) === idx).join(', '))}</div>
         <div><strong>Total Amount:</strong> ${formatPHP(order.pricing.grandTotal)}</div>
       </div>
 

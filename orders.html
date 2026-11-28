@@ -66,7 +66,7 @@
     import { getOrders, renderOrderStepper, submitSimulatedPayment } from "./js/orders.js";
     import { getCurrentUser, requireAuth } from "./js/auth.js";
     import { readFileAsBase64 } from "./js/storage.js";
-    import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal } from "./js/ui.js";
+    import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal, formatEventType } from "./js/ui.js";
     import { getProductIllustration } from "./js/illustrations.js";
     import "./js/ui.js";
 
@@ -152,7 +152,7 @@
                       <div style="width: 36px; height: 36px;">${getProductIllustration(item.productId)}</div>
                       <div style="flex: 1; font-size: 0.85rem;">
                         <strong>${item.quantity} pcs</strong> &times; ${escapeHTML(item.productName)}
-                        <div class="text-muted" style="font-size: 0.78rem;">Color: ${escapeHTML(item.color)} &bull; Print: ${escapeHTML(item.printMethod)}</div>
+                        <div class="text-muted" style="font-size: 0.78rem;">Color: ${escapeHTML(item.color)} &bull; Print: ${escapeHTML(item.printMethod)} &bull; Event: ${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))}</div>
                       </div>
                       <div style="font-weight: 700; font-size: 0.88rem;">${formatPHP(item.subtotal)}</div>
                     </div>

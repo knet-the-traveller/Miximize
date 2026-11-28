@@ -58,6 +58,18 @@ export function escapeHTML(str) {
 }
 
 /**
+ * Formats event type, appending specified custom event if "Others".
+ */
+export function formatEventType(eventType, eventTypeOther = "") {
+  if (!eventType) return "Corporate Giveaway";
+  if (eventType === "Others" || eventType === "Other") {
+    const trimmedOther = (eventTypeOther || "").trim();
+    return trimmedOther ? `Others: ${trimmedOther}` : "Others";
+  }
+  return eventType;
+}
+
+/**
  * Displays a toast notification in the corner of the screen.
  */
 export function showToast(message, type = "info", duration = 4000) {
@@ -153,6 +165,7 @@ export function closeModal() {
  * Updates basket item count badge in header.
  */
 export function updateCartBadge() {
+  if (typeof document === "undefined") return;
   const badge = document.getElementById("cart-badge-count");
   if (!badge) return;
 
@@ -205,7 +218,7 @@ export function injectSharedLayout() {
           <nav class="nav-menu" id="nav-menu" aria-label="Main Navigation">
             <ul class="nav-list">
               <li><a href="index.html" class="nav-link ${currentPath === "index.html" || currentPath === "" ? "active" : ""}">Home</a></li>
-              <li><a href="catalog.html" class="nav-link ${currentPath === "catalog.html" || currentPath === "product.html" ? "active" : ""}">Catalog</a></li>
+              <li><a href="catalog.html" class="nav-link ${currentPath === "catalog.html" || currentPath === "product.html" ? "active" : ""}">Products</a></li>
               <li><a href="quotations.html" class="nav-link ${currentPath === "quotations.html" ? "active" : ""}">Quotations</a></li>
               <li><a href="orders.html" class="nav-link ${currentPath === "orders.html" ? "active" : ""}">Orders</a></li>
               ${isAdmin ? `<li><a href="admin.html" class="nav-link nav-admin-link ${currentPath === "admin.html" ? "active" : ""}">Admin</a></li>` : ""}
@@ -280,7 +293,7 @@ export function injectSharedLayout() {
             <h4>Quick Links</h4>
             <ul class="footer-links">
               <li><a href="index.html">Home Overview</a></li>
-              <li><a href="catalog.html">Product Catalog</a></li>
+              <li><a href="catalog.html">Products</a></li>
               <li><a href="cart.html">Quotation Basket</a></li>
               <li><a href="quotations.html">Track Quotations</a></li>
               <li><a href="orders.html">Order Status Timeline</a></li>
@@ -338,8 +351,10 @@ export function injectSharedLayout() {
 }
 
 // Auto-run once DOM is ready
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", injectSharedLayout);
-} else {
-  injectSharedLayout();
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", injectSharedLayout);
+  } else {
+    injectSharedLayout();
+  }
 }

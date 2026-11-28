@@ -67,7 +67,9 @@ export function createOrderFromQuote(quote) {
       subtotal: i.adminSubtotal || i.estimatedSubtotal,
       designNotes: i.designNotes || "",
       logoDataUrl: i.logoDataUrl || null,
-      referenceDataUrl: i.referenceDataUrl || null
+      referenceDataUrl: i.referenceDataUrl || null,
+      eventType: i.eventType || "Corporate Giveaway",
+      eventTypeOther: i.eventTypeOther || ""
     })),
     timeline: [
       {

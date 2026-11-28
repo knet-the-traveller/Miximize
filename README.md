@@ -36,7 +36,7 @@ The system automatically initializes seed data on first load. Demo accounts with
 | Role | Email | Password | Features & Privileges |
 | :--- | :--- | :--- | :--- |
 | **Administrator** | `admin@miximize.com` | `Admin123!` | Access to `/admin.html`: Overview analytics, Canvas chart, Products CRUD, Inventory adjustments, Quotation pricing responses, Order progression & payment verification, FAQs CRUD, Inquiries, Shipping rates, CSV exports, Reset demo data. |
-| **Customer** | `customer@miximize.com` | `Customer123!` | Access to `/quotations.html`, `/orders.html`, `/account.html`: Browse catalog, custom specs & logo uploads, quotation basket submission, quote approval/revision, simulated payment, and live timeline order tracking. |
+| **Customer** | `customer@miximize.com` | `Customer123!` | Access to `/quotations.html`, `/orders.html`, `/account.html`: Browse products, custom specs & logo uploads, quotation basket submission, quote approval/revision, simulated payment, and live timeline order tracking. |
 
 > **Note:** On `/account.html`, instant **"1-Click Login"** buttons are available for both accounts to speed up evaluation without manual typing!
 
@@ -47,7 +47,7 @@ The system automatically initializes seed data on first load. Demo accounts with
 ```text
 /
 ├── index.html            Landing page, featured giveaways, 4-step workflow, stats, AI assistant widget
-├── catalog.html          Product catalog with live search, multi-category filters, price range, in-stock toggle, sorting
+├── catalog.html          Products page with live search, multi-category filters, price range, in-stock toggle, sorting
 ├── product.html          Product detail, price tiers table, live calculator, logo (<1MB) & reference image upload
 ├── cart.html             Quotation basket, quantity adjustments, contact & regional delivery form, quote submission
 ├── quotations.html       Customer quotations list & detail view (Accept, Decline, Request Revision)
@@ -182,11 +182,11 @@ To respect project specifications:
 
 | Feature / Test Case | Expected Behavior | Result |
 | :--- | :--- | :--- |
-| **1. Catalog Search & Filter** | Live search, category checkboxes, price range, in-stock toggle, sorting (price, name, featured), result count, clear filters, URL persistence | **PASS** |
+| **1. Products Search & Filter** | Live search, category checkboxes, price range, in-stock toggle, sorting (price, name, featured), result count, clear filters, URL persistence | **PASS** |
 | **2. Product Customization** | Dynamic color swatches update SVG preview, size picker (apparel), print method/placement options, <1MB logo upload validation, live tiered pricing calculator, MOQ enforcement | **PASS** |
 | **3. Quotation & Order Flow** | Basket line items, quantity adjustment, regional delivery calculation, `QT-2026-XXXX` submission, admin pricing response, customer acceptance, `ORD-2026-XXXX` creation | **PASS** |
 | **4. Order Tracking Stepper** | Visual 7-step timeline stepper with timestamps and notes, simulated payment modal, admin payment confirmation with automatic inventory deduction | **PASS** |
-| **5. Admin Product & Stock Edits** | Full CRUD on products, stock adjustments (+50/-20/direct), low-stock warnings (&lt;50 pcs), catalog immediately reflects changes | **PASS** |
+| **5. Admin Product & Stock Edits** | Full CRUD on products, stock adjustments (+50/-20/direct), low-stock warnings (&lt;50 pcs), products page immediately reflects changes | **PASS** |
 | **6. AI Assistant: Seminar Query** | Queries *"100 pcs for a company seminar, budget ₱20,000"* &rarr; parses qty 100, seminar event, ₱20k budget &rarr; returns top 3 items (Notebook, Tote Bag, Mug) with unit prices and direct links | **PASS** |
 | **7. AI Assistant: Fallback** | Unmatched or off-topic query &rarr; grounded fallback notice + "Contact Admin" button opening modal &rarr; saved to Admin Inquiries | **PASS** |
 | **8. Responsive Design** | Mobile (375px), Tablet (768px), and Desktop (1280px) breakpoints verified with mobile hamburger navigation and flexible grid cards | **PASS** |

@@ -17,7 +17,7 @@
     <!-- Breadcrumb -->
     <nav style="padding-top: 1.5rem; font-size: 0.88rem; color: var(--text-muted);" aria-label="Breadcrumb">
       <a href="index.html">Home</a> &rsaquo;
-      <a href="catalog.html">Catalog</a> &rsaquo;
+      <a href="catalog.html">Products</a> &rsaquo;
       <span id="breadcrumb-product-name" style="color: var(--text-main); font-weight: 600;">Product Detail</span>
     </nav>
 
@@ -191,7 +191,13 @@
                 <option value="Client VIP Gift">VIP Client Appreciation</option>
                 <option value="Trade Show">Trade Show / Exhibition Booth</option>
                 <option value="Team Building">Team Building &amp; Sportsfest</option>
+                <option value="Others">Others</option>
               </select>
+              <div id="event-other-group" style="display: none; margin-top: 0.75rem;">
+                <label for="custom-event-type-other" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">Please specify your event *</label>
+                <input type="text" id="custom-event-type-other" class="form-control" placeholder="e.g., Product launch, Charity run, Graduation" minlength="3" maxlength="60" />
+                <span id="event-other-error" class="form-error" style="display: none;"></span>
+              </div>
             </div>
 
             <div class="form-group">
@@ -252,7 +258,7 @@
     const product = getProductById(productId);
 
     if (!product) {
-      alert("Product not found. Redirecting to catalog.");
+      alert("Product not found. Redirecting to products.");
       window.location.href = "catalog.html";
     }
 
@@ -354,6 +360,23 @@
     // Target Date min constraint: today + 7 days
     const minDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
     document.getElementById("custom-delivery-date").min = minDate;
+
+    // Event Type Others toggle handler
+    const eventTypeSelect = document.getElementById("custom-event-type");
+    const eventOtherGroup = document.getElementById("event-other-group");
+    const eventOtherInput = document.getElementById("custom-event-type-other");
+    const eventOtherError = document.getElementById("event-other-error");
+
+    eventTypeSelect.addEventListener("change", () => {
+      if (eventTypeSelect.value === "Others") {
+        eventOtherGroup.style.display = "block";
+        eventOtherInput.focus();
+      } else {
+        eventOtherGroup.style.display = "none";
+        eventOtherInput.value = "";
+        eventOtherError.style.display = "none";
+      }
+    });
 
     // Live Subtotal & Active Tier updater
     function updateLivePrice() {
@@ -490,6 +513,22 @@
         logoError.style.display = "none";
       }
 
+      // Event type "Others" validation
+      let eventOtherVal = "";
+      if (eventTypeSelect.value === "Others") {
+        eventOtherVal = eventOtherInput.value.trim();
+        if (eventOtherVal.length < 3 || eventOtherVal.length > 60) {
+          eventOtherError.textContent = "Please specify your event (between 3 and 60 characters).";
+          eventOtherError.style.display = "block";
+          if (!hasError) eventOtherInput.focus();
+          hasError = true;
+        } else {
+          eventOtherError.style.display = "none";
+        }
+      } else {
+        eventOtherError.style.display = "none";
+      }
+
       if (hasError) return;
 
       // Calculate finalized tier pricing
@@ -507,7 +546,8 @@
         designNotes: document.getElementById("custom-notes").value.trim(),
         logoDataUrl: logoBase64,
         referenceDataUrl: refBase64,
-        eventType: document.getElementById("custom-event-type").value,
+        eventType: eventTypeSelect.value,
+        eventTypeOther: eventOtherVal,
         targetDeliveryDate: document.getElementById("custom-delivery-date").value || null,
         estimatedUnitPrice: tierResult.unitPrice,
         estimatedSubtotal: tierResult.subtotal

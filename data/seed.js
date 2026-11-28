@@ -305,7 +305,7 @@ export const SEED_DATA = {
       category: "Quotations",
       question: "How do I request a quotation?",
       keywords: ["request", "quote", "quotation", "how to quote", "how to order", "step", "process"],
-      answer: "Requesting a quotation is easy on Miximize: 1) Browse our Catalog and pick your products. 2) Customize quantity, colors, print methods, and upload your logo on the product detail page. 3) Click 'Add to Quotation Basket'. 4) Review your basket and submit your delivery address and contact details. Our sales admins will reply with verified pricing within 1-2 business days."
+      answer: "Requesting a quotation is easy on Miximize: 1) Browse our Products and pick your items. 2) Customize quantity, colors, print methods, and upload your logo on the product detail page. 3) Click 'Add to Quotation Basket'. 4) Review your basket and submit your delivery address and contact details. Our sales admins will reply with verified pricing within 1-2 business days."
     },
     {
       id: "faq-02",
@@ -431,6 +431,7 @@ export const SEED_DATA = {
           logoDataUrl: null, // sample
           referenceDataUrl: null,
           eventType: "Company Anniversary",
+          eventTypeOther: "",
           targetDeliveryDate: "2026-02-28",
           estimatedUnitPrice: 240,
           estimatedSubtotal: 24000,
@@ -449,6 +450,7 @@ export const SEED_DATA = {
           logoDataUrl: null,
           referenceDataUrl: null,
           eventType: "Company Anniversary",
+          eventTypeOther: "",
           targetDeliveryDate: "2026-02-28",
           estimatedUnitPrice: 162,
           estimatedSubtotal: 16200,
@@ -503,6 +505,8 @@ export const SEED_DATA = {
           placement: "Front Center (A4 Area)",
           unitPrice: 123,
           subtotal: 12300,
+          eventType: "Company Anniversary",
+          eventTypeOther: "",
           designNotes: "2-color silkscreen print: navy and gold accent."
         }
       ],

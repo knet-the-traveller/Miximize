@@ -749,7 +749,7 @@ img, svg {
 }
 
 /* =========================================================================
-   PRODUCT CARDS & CATALOG
+   PRODUCT CARDS & PRODUCTS
    ========================================================================= */
 .products-grid {
   display: grid;
@@ -880,7 +880,7 @@ img, svg {
   color: var(--text-main);
 }
 
-/* Catalog Page Layout */
+/* Products Page Layout */
 .catalog-layout {
   display: grid;
   grid-template-columns: 260px 1fr;

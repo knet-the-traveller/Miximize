@@ -1,6 +1,6 @@
 /**
  * Miximize - AI Assistant Module
- * Grounded deterministic AI chat assistant strictly powered by local product catalog and FAQ database.
+ * Grounded deterministic AI chat assistant strictly powered by local products and FAQ database.
  * Supports guided flows, event/budget/quantity parser, scoring, FAQ matching, and inquiry escalation.
  */
 
@@ -111,6 +111,23 @@ function parseUserQuery(message) {
     }
   }
 
+  // If no known event from the list was matched, check if an event phrase or 'others' is mentioned
+  if (!result.eventType) {
+    if (/\b(?:other|others)\b/i.test(text)) {
+      result.eventType = "Others";
+    } else {
+      const eventPhraseMatch = text.match(/\bfor\s+(?:a|an|the|our)?\s*([a-z0-9\s-]+?)(?:,|\.|\bwith\b|\bbudget\b|\bqty\b|\bquantity\b|\bneed\b|\bwant\b|\blooking\b|\bmax\b|$)/i) ||
+                               text.match(/\b(?:event|occasion|campaign|activity)\s*(?:is|:)?\s*([a-z0-9\s-]+?)(?:,|\.|\bwith\b|\bbudget\b|\bqty\b|\bquantity\b|$)/i);
+      if (eventPhraseMatch && eventPhraseMatch[1]) {
+        const candidate = eventPhraseMatch[1].trim();
+        const nonEventWords = new Set(["pcs", "pieces", "units", "items", "budget", "php", "peso", "pesos", "us", "them", "me", "him", "her", "all", "our", "this", "that"]);
+        if (candidate.length >= 3 && !nonEventWords.has(candidate) && !/^\d+$/.test(candidate)) {
+          result.eventType = "Others";
+        }
+      }
+    }
+  }
+
   return result;
 }
 
@@ -122,6 +139,7 @@ function scoreAndRecommendProducts(eventType, quantity, budget) {
   const qty = quantity || 50;
   const totalBudget = budget || null;
   const perPieceBudget = (totalBudget && qty > 0) ? (totalBudget / qty) : null;
+  const isOther = eventType && eventType.toLowerCase() === "others";
 
   const scored = [];
 
@@ -133,6 +151,9 @@ function scoreAndRecommendProducts(eventType, quantity, budget) {
     if (qty < prod.minQty) {
       continue; // Exclude if below minimum factory order
     }
+
+    // Base score for meeting factory MOQ
+    score += 10;
 
     // Tier pricing check
     const tier = calculateTierPrice(prod, qty);
@@ -154,8 +175,8 @@ function scoreAndRecommendProducts(eventType, quantity, budget) {
       }
     }
 
-    // Event tag match
-    if (eventType) {
+    // Event tag match: only if NOT "Others"
+    if (eventType && !isOther) {
       const normalizedEvt = eventType.toLowerCase();
       const hasTag = prod.tags && prod.tags.some(t => {
         const lowerT = t.toLowerCase();
@@ -305,11 +326,19 @@ export function generateAssistantReply(userMessage) {
   }
 
   if (assistantSession.stage === "collect_event") {
-    assistantSession.pendingParams.eventType = trimmed;
+    let evt = trimmed;
+    const lowerEvt = evt.toLowerCase();
+    const isKnown = KNOWN_EVENTS.some(e => lowerEvt.includes(e));
+    if (!isKnown || lowerEvt.includes("other")) {
+      evt = "Others";
+    }
+    assistantSession.pendingParams.eventType = evt;
     assistantSession.stage = "collect_quantity";
     return {
       type: "guided",
-      text: `Great choice for a ${trimmed}! Approximately how many pieces or attendees are you targeting? (e.g., 50, 100, or 300)`
+      text: evt === "Others"
+        ? `Great! Approximately how many pieces or attendees are you targeting? (e.g., 50, 100, or 300)`
+        : `Great choice for a ${trimmed}! Approximately how many pieces or attendees are you targeting? (e.g., 50, 100, or 300)`
     };
   }
 
@@ -334,11 +363,11 @@ export function generateAssistantReply(userMessage) {
     return {
       type: "faq",
       text: faqResult.faq.answer,
-      chips: ["Browse catalog", "View shipping rates", "Request custom quote", "Talk to admin"]
+      chips: ["Browse products", "View shipping rates", "Request custom quote", "Talk to admin"]
     };
   }
 
-  // Check for specific catalog product mentions
+  // Check for specific product mentions
   const products = getAllProducts(false);
   const matchedProduct = products.find(p => lower.includes(p.name.toLowerCase()) || lower.includes(p.id.replace("prod-", "")));
   if (matchedProduct) {
@@ -386,7 +415,9 @@ function formatRecommendationsResponse(recommendations, eventType, quantity, bud
   }
 
   let text = `Here are the **top ${recommendations.length} curated recommendations**`;
-  if (eventType) text += ` for your **${eventType}**`;
+  if (eventType && eventType.toLowerCase() !== "others") {
+    text += ` for your **${eventType}**`;
+  }
   text += ` (${quantity} pcs${budget ? `, budget ${formatPHP(budget)}` : ""}):\n\n`;
 
   const items = recommendations.map((rec, i) => {
@@ -440,7 +471,7 @@ export function initAssistantWidget() {
           </div>
           <div>
             <h4 id="ai-chat-title">Miximize AI Assistant</h4>
-            <span class="ai-status"><span class="status-dot"></span> Catalog &amp; FAQ Grounded</span>
+            <span class="ai-status"><span class="status-dot"></span> Products &amp; FAQ Grounded</span>
           </div>
         </div>
         <button id="ai-widget-minimize" class="ai-minimize-btn" aria-label="Close assistant">&times;</button>

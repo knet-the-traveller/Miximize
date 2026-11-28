@@ -19,7 +19,7 @@
         <h1>My Quotations</h1>
         <p class="text-muted">Track submitted quotation requests, review sales proposals, approve pricing, or request revisions.</p>
       </div>
-      <a href="catalog.html" class="btn btn-outline">Browse Catalog</a>
+      <a href="catalog.html" class="btn btn-outline">Browse Products</a>
     </div>
 
     <!-- Filters and Search Bar -->
@@ -55,8 +55,8 @@
         <line x1="16" y1="17" x2="8" y2="17"/>
       </svg>
       <h3>No Quotation Requests Found</h3>
-      <p>You haven't requested any quotations under this filter. Explore our catalog to customize corporate giveaways and submit a request.</p>
-      <a href="catalog.html" class="btn btn-primary">Browse Catalog</a>
+      <p>You haven't requested any quotations under this filter. Explore our products to customize corporate giveaways and submit a request.</p>
+      <a href="catalog.html" class="btn btn-primary">Browse Products</a>
     </div>
   </main>
 
@@ -68,7 +68,7 @@
     import { getQuotations, acceptQuotation, declineQuotation, requestRevision } from "./js/quotes.js";
     import { createOrderFromQuote } from "./js/orders.js";
     import { getCurrentUser, requireAuth } from "./js/auth.js";
-    import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal } from "./js/ui.js";
+    import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal, formatEventType } from "./js/ui.js";
     import { getProductIllustration } from "./js/illustrations.js";
     import "./js/ui.js";
 
@@ -151,7 +151,7 @@
               <ul style="list-style: none;">
                 ${quote.items.map(item => `
                   <li style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
-                    <span><strong>${item.quantity} pcs</strong> &times; ${escapeHTML(item.productName)} (${escapeHTML(item.color)}${item.size ? `, ${escapeHTML(item.size)}` : ''})</span>
+                    <span><strong>${item.quantity} pcs</strong> &times; ${escapeHTML(item.productName)} (${escapeHTML(item.color)}${item.size ? `, ${escapeHTML(item.size)}` : ''} &bull; ${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))})</span>
                     <span>${formatPHP(item.adminSubtotal || item.estimatedSubtotal)}</span>
                   </li>
                 `).join("")}
@@ -221,7 +221,7 @@
             ${item.size ? `<div>Size: <strong>${escapeHTML(item.size)}</strong></div>` : ""}
             <div>Print: <strong>${escapeHTML(item.printMethod)}</strong></div>
             <div>Placement: <strong>${escapeHTML(item.placement)}</strong></div>
-            <div>Event: <strong>${escapeHTML(item.eventType)}</strong></div>
+            <div>Event: <strong>${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))}</strong></div>
             <div>Target: <strong>${escapeHTML(item.targetDeliveryDate || 'N/A')}</strong></div>
           </div>
 
