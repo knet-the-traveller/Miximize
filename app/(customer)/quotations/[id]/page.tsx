@@ -1,0 +1,419 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  getQuotationByIdAction,
+  acceptQuotationAction,
+  declineQuotationAction,
+  requestRevisionAction,
+} from "@/lib/actions/quotations";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { formatPHP, formatDate, formatEventType } from "@/lib/utils";
+import {
+  FileText,
+  ArrowLeft,
+  CheckCircle2,
+  XCircle,
+  HelpCircle,
+  Calendar,
+  Building,
+  MapPin,
+  Clock,
+  Sparkles,
+  ArrowRight,
+} from "lucide-react";
+import { toast } from "sonner";
+
+export default function QuotationDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const quotationId = typeof params.id === "string" ? params.id : "";
+
+  const [quote, setQuote] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // Revision Modal State
+  const [revisionModalOpen, setRevisionModalOpen] = useState(false);
+  const [revisionNotes, setRevisionNotes] = useState("");
+
+  const loadQuote = async () => {
+    setLoading(true);
+    const res = await getQuotationByIdAction(quotationId);
+    if (res.success && res.quotation) {
+      setQuote(res.quotation);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadQuote();
+  }, [quotationId]);
+
+  const handleAccept = async () => {
+    if (!confirm("Are you sure you want to accept this quotation? This will create an official order.")) {
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await acceptQuotationAction(quotationId);
+      if (res.success && res.orderId) {
+        toast.success(`Quotation accepted! Order ${res.orderId} created.`);
+        router.push(`/orders/${res.orderId}`);
+      } else {
+        toast.error(res.error || "Failed to accept quotation.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "An error occurred.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDecline = async () => {
+    if (!confirm("Are you sure you want to decline this quotation proposal?")) {
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await declineQuotationAction(quotationId);
+      if (res.success) {
+        toast.info("Quotation has been declined.");
+        loadQuote();
+      } else {
+        toast.error(res.error || "Failed to decline quotation.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "An error occurred.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRevisionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revisionNotes.trim() || revisionNotes.trim().length < 5) {
+      toast.error("Please provide at least 5 characters for your revision request.");
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await requestRevisionAction({
+        quotationId,
+        revisionNotes: revisionNotes.trim(),
+      });
+      if (res.success) {
+        toast.success("Revision request sent to our sales team!");
+        setRevisionModalOpen(false);
+        setRevisionNotes("");
+        loadQuote();
+      } else {
+        toast.error(res.error || "Failed to submit revision.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "An error occurred.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="container mx-auto px-4 py-20 text-center text-xs text-slate-400">
+        Loading quotation details...
+      </div>
+    );
+  }
+
+  if (!quote) {
+    return (
+      <div className="container mx-auto px-4 py-20 text-center space-y-4">
+        <h2 className="text-xl font-bold text-slate-900">Quotation not found</h2>
+        <Link href="/quotations">
+          <Button variant="outline" size="sm" className="text-xs">
+            Back to Quotations
+          </Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const isQuoted = quote.status === "Quoted";
+  const isAccepted = quote.status === "Accepted";
+
+  return (
+    <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
+      {/* Breadcrumb */}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
+        <Link href="/quotations" className="hover:text-primary transition-colors flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Quotations
+        </Link>
+        <span>/</span>
+        <span className="font-mono font-bold text-slate-900">{quote.id}</span>
+      </div>
+
+      {/* Header Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b">
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                {quote.id}
+              </h1>
+              <Badge
+                className={
+                  quote.status === "Quoted"
+                    ? "bg-emerald-100 text-emerald-800 border-emerald-200 text-xs"
+                    : quote.status === "Accepted"
+                    ? "bg-emerald-600 text-white text-xs"
+                    : "bg-blue-100 text-blue-800 text-xs"
+                }
+              >
+                {quote.status}
+              </Badge>
+            </div>
+            <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              Requested on {formatDate(quote.createdAt)}
+              {quote.validUntil && (
+                <>
+                  <span>•</span>
+                  <span>Valid until {formatDate(quote.validUntil)}</span>
+                </>
+              )}
+            </p>
+          </div>
+
+          {/* Action buttons if Quoted */}
+          {isQuoted && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={handleAccept}
+                disabled={actionLoading}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Accept Proposal
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setRevisionModalOpen(true)}
+                disabled={actionLoading}
+                className="text-xs border-slate-300"
+              >
+                Request Revision
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={handleDecline}
+                disabled={actionLoading}
+                className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+              >
+                Decline
+              </Button>
+            </div>
+          )}
+
+          {isAccepted && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>Quotation accepted and converted to order</span>
+            </div>
+          )}
+        </div>
+
+        {/* Client & Delivery Info */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 text-xs">
+          <div className="space-y-1.5">
+            <span className="font-bold text-slate-400 uppercase tracking-wider block text-[10px]">
+              Customer Details
+            </span>
+            <p className="font-bold text-slate-900 text-sm">{quote.customerName}</p>
+            {quote.company && <p className="text-slate-600">{quote.company}</p>}
+            <p className="text-slate-600">{quote.email}</p>
+            <p className="text-slate-600">{quote.phone}</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="font-bold text-slate-400 uppercase tracking-wider block text-[10px]">
+              Destination Address
+            </span>
+            <div className="flex items-start gap-1.5 text-slate-700">
+              <MapPin className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <span>
+                {quote.shippingStreet}, {quote.shippingCity}, {quote.shippingRegion} {quote.shippingPostalCode}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Revision notes banner if present */}
+      {quote.revisionNotes && (
+        <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 mb-8 text-xs text-purple-900 space-y-1">
+          <span className="font-bold block">Revision Requested:</span>
+          <p className="italic">{quote.revisionNotes}</p>
+        </div>
+      )}
+
+      {/* Items Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs mb-8">
+        <div className="p-5 border-b bg-slate-50">
+          <h2 className="font-bold text-sm text-slate-900 uppercase tracking-wider">
+            Quoted Products Breakdown
+          </h2>
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow className="text-xs">
+              <TableHead className="font-bold">Item & Specs</TableHead>
+              <TableHead className="font-bold">Event Type</TableHead>
+              <TableHead className="font-bold text-center">Qty</TableHead>
+              <TableHead className="font-bold text-right">Unit Price</TableHead>
+              <TableHead className="font-bold text-right">Subtotal</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {quote.items?.map((item: any, idx: number) => {
+              const unitPrice = Number(item.adminUnitPrice || item.estimatedUnitPrice);
+              const subtotal = Number(item.adminSubtotal || item.estimatedSubtotal);
+
+              return (
+                <TableRow key={idx} className="text-xs hover:bg-slate-50/50">
+                  <TableCell className="py-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-lg bg-slate-50 border p-1 shrink-0 flex items-center justify-center">
+                        <ProductSvg productId={item.productId} className="w-9 h-9" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="font-bold text-slate-900 block">{item.productName}</span>
+                        <div className="text-[11px] text-slate-500">
+                          Color: <strong>{item.color}</strong>
+                          {item.size && ` • Size: ${item.size}`}
+                          {` • ${item.printMethod}`}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Placement: {item.placement}
+                        </div>
+                        {item.designNotes && (
+                          <div className="text-[10px] text-slate-400 italic">
+                            Notes: &quot;{item.designNotes}&quot;
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="py-4 font-medium text-slate-700">
+                    {formatEventType(item.eventType, item.eventTypeOther)}
+                  </TableCell>
+                  <TableCell className="py-4 text-center font-bold text-slate-900">
+                    {item.quantity}
+                  </TableCell>
+                  <TableCell className="py-4 text-right font-semibold text-slate-900">
+                    {formatPHP(unitPrice)}
+                  </TableCell>
+                  <TableCell className="py-4 text-right font-extrabold text-slate-900">
+                    {formatPHP(subtotal)}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+
+        {/* Pricing Summary Footer */}
+        <div className="p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div className="text-xs text-slate-500 max-w-sm">
+            {quote.adminNotes ? (
+              <p>
+                <strong>Admin Notes:</strong> {quote.adminNotes}
+              </p>
+            ) : (
+              <p>Preliminary pricing based on standard factory tiers. Sales admins verify final rates.</p>
+            )}
+          </div>
+          <div className="space-y-1.5 text-xs text-right w-full sm:w-64">
+            <div className="flex justify-between text-slate-600">
+              <span>Items Subtotal:</span>
+              <span className="font-semibold text-slate-900">
+                {formatPHP(quote.adminSubtotal || quote.estimatedTotal)}
+              </span>
+            </div>
+            {quote.adminShippingFee && (
+              <div className="flex justify-between text-slate-600">
+                <span>Shipping Fee:</span>
+                <span className="font-semibold text-slate-900">
+                  {formatPHP(quote.adminShippingFee)}
+                </span>
+              </div>
+            )}
+            {Number(quote.adminDiscount) > 0 && (
+              <div className="flex justify-between text-emerald-600 font-semibold">
+                <span>Volume Discount:</span>
+                <span>-{formatPHP(quote.adminDiscount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-base font-extrabold text-slate-900 pt-2 border-t">
+              <span>Total Quoted:</span>
+              <span className="text-primary font-black">
+                {formatPHP(quote.adminGrandTotal || quote.estimatedTotal)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Revision Modal Dialog */}
+      <Dialog open={revisionModalOpen} onOpenChange={setRevisionModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Request Quotation Revision</DialogTitle>
+            <DialogDescription className="text-xs">
+              Let our sales admin know what adjustments you need (e.g., higher volume discount, adjusted timeline, or print placement).
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleRevisionSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Textarea
+                placeholder="Describe your requested adjustments here..."
+                value={revisionNotes}
+                onChange={(e) => setRevisionNotes(e.target.value)}
+                className="text-xs min-h-[100px]"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRevisionModalOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={actionLoading || !revisionNotes.trim()}
+                className="bg-primary text-xs font-semibold"
+              >
+                {actionLoading ? "Submitting..." : "Send Request"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
