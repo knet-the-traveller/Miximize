@@ -1,193 +1,215 @@
-# Miximize — Corporate Giveaways & Custom Order Management System
+# Miximize — Corporate Giveaways & Custom Order Management Platform
 > *"Give more. Brand better."*
 
-Miximize is a full-featured, responsive, multi-page web application for corporate giveaways, custom merchandise procurement, and order fulfillment in the Philippines. It is engineered with **pure vanilla HTML5, CSS3, and modern JavaScript (ES6 modules)** with zero external frameworks, zero build steps, and zero npm dependencies.
+Miximize is a modern, enterprise-grade B2B e-commerce and custom order management web application tailored for corporate giveaways, branded merchandise procurement, and manufacturing order tracking in the Philippines.
+
+Migrated from client-side vanilla JavaScript to a full-stack, type-safe architecture using **Next.js 16 (App Router, React 19, TypeScript)**, **Drizzle ORM**, **Neon Serverless PostgreSQL**, **Neon Auth**, **Neon Object Storage**, **Tailwind CSS**, and **shadcn/ui**.
 
 ---
 
-## 🚀 How to Run
+## 🏗️ Architecture & Target Stack
 
-Because Miximize utilizes modern standard JavaScript ES6 modules (`type="module"`), files should be served via any local HTTP server (to comply with browser CORS security rules for local file modules) or opened directly in modern browsers supporting local modules.
-
-### Option 1: Python Static Server (Built-in)
-```bash
-# In the project root directory:
-python -m http.server 8000
-# Then open http://localhost:8000 in your browser
-```
-
-### Option 2: VS Code Live Server
-1. Open the project folder in VS Code.
-2. Right click `index.html` and click **"Open with Live Server"**.
-
-### Option 3: Node.js `npx serve` or `http-server`
-```bash
-npx serve .
-# or
-npx http-server -p 8080
-```
+| Layer | Technology | Version & Notes |
+|---|---|---|
+| **Frontend Framework** | **Next.js (App Router)** | `v16.4.6` with React 19 and Turbopack |
+| **Backend & Business Logic** | **Server Actions + Route Handlers** | Type-safe server actions, atomic transactions, Zod validation |
+| **Database & ORM** | **Drizzle ORM + Neon PostgreSQL** | `@neondatabase/serverless` + `drizzle-orm/neon-http`, 16 relational tables |
+| **Authentication & RBAC** | **Neon Auth (Managed Better Auth)** | `@neondatabase/auth` + `@neondatabase/neon-js`, session sync & profiles |
+| **Asset & File Storage** | **Neon Object Storage (S3-Compatible)** | `@aws-sdk/client-s3`, presigned PUT/GET URLs for logos & proof uploads |
+| **Styling & Design System** | **Tailwind CSS + shadcn/ui** | Navy primary (`#1e3a8a`), Amber accent (`#f59e0b`), Radix UI primitives |
+| **Edge Protection** | **Next.js 16 Proxy (`proxy.ts`)** | Role-based routing protecting customer portals and admin console |
+| **Deployment Target** | **Vercel + Neon** | Zero-cold-start serverless edge deployment |
 
 ---
 
-## 👥 Demo Accounts
+## 👥 Demo Accounts & Role Privileges
 
-The system automatically initializes seed data on first load. Demo accounts with hashed credentials and 1-click test login buttons are provided on `account.html`:
+The application includes pre-configured demo accounts. Instant 1-click test credentials and demo auto-fill buttons are integrated directly into the sign-in and sign-up pages:
 
-| Role | Email | Password | Features & Privileges |
+| Role | Email | Password | Access Privileges |
 | :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@miximize.com` | `Admin123!` | Access to `/admin.html`: Overview analytics, Canvas chart, Products CRUD, Inventory adjustments, Quotation pricing responses, Order progression & payment verification, FAQs CRUD, Inquiries, Shipping rates, CSV exports, Reset demo data. |
-| **Customer** | `customer@miximize.com` | `Customer123!` | Access to `/quotations.html`, `/orders.html`, `/account.html`: Browse products, custom specs & logo uploads, quotation basket submission, quote approval/revision, simulated payment, and live timeline order tracking. |
-
-> **Note:** On `/account.html`, instant **"1-Click Login"** buttons are available for both accounts to speed up evaluation without manual typing!
+| **Administrator** | `admin@miximize.com` | `Admin123!` | Access to `/admin`: Operations KPI overview, Quotations pricing responses, Order 8-stage manufacturing tracker, Product CRUD, Live inventory adjustment, AI Knowledge FAQs CRUD, Customer directory, Inquiries, Shipping matrices, CSV exports. |
+| **Corporate Customer** | `customer@miximize.com` | `Customer123!` | Access to `/products`, `/basket`, `/quotations`, `/orders`, `/account`: Browse products, customize items with logo uploads, quotation requests, quote acceptance/revisions, simulated payment, live order timeline. |
 
 ---
 
-## 📁 File Structure
+## 📁 Project Directory Structure
 
 ```text
-/
-├── index.html            Landing page, featured giveaways, 4-step workflow, stats, AI assistant widget
-├── catalog.html          Products page with live search, multi-category filters, price range, in-stock toggle, sorting
-├── product.html          Product detail, price tiers table, live calculator, logo (<1MB) & reference image upload
-├── cart.html             Quotation basket, quantity adjustments, contact & regional delivery form, quote submission
-├── quotations.html       Customer quotations list & detail view (Accept, Decline, Request Revision)
-├── orders.html           Customer orders list & visual 7-step timeline tracker with simulated payment
-├── account.html          Customer login, corporate registration, profile & address editor, password change
-├── admin.html            Admin operations dashboard (9 tabs, KPI metrics, pure Canvas chart, CSV export)
-├── css/
-│   ├── styles.css        Complete B2B CSS design system, variables, components, responsive layout
-│   └── admin.css         Admin dashboard sidebar, KPI cards, tables, chart styles
-├── js/
-│   ├── storage.js        LocalStorage persistence wrapper, base64 FileReader (<1MB), hashing, reset
-│   ├── auth.js           Session handling, authentication, registration, profile update, route guards
-│   ├── illustrations.js  Inline pure vector SVG product illustrations (100% offline capable)
-│   ├── products.js       Product queries, multi-criteria filtering, sorting, price tier calculator, CRUD
-│   ├── quotes.js         Quotation basket, quote creation (QT-2026-XXXX), admin pricing replies, revisions
-│   ├── orders.js         Order creation (ORD-2026-XXXX), status lifecycle, simulated payments, timeline stepper
-│   ├── assistant.js      Grounded AI chat widget, NLP event/qty/budget parser, scoring, FAQ matcher, inquiry escalation
-│   ├── admin.js          Admin tab controller, HTML5 Canvas chart renderer, CRUD, stock, CSV exports
-│   └── ui.js             Layout injection (sticky header/footer/widget), currency/date formatting, toast, modals
-├── data/
-│   └── seed.js           Initial seed products (8), FAQs (14), shipping rates (4 regions), demo users & orders
-└── README.md             System documentation and acceptance report
+miximize/
+├── app/
+│   ├── (public)/
+│   │   ├── page.tsx                     # Landing page with hero, value props, featured items
+│   │   ├── products/
+│   │   │   ├── page.tsx                 # Products directory (search, category tabs, price slider, tags, sort)
+│   │   │   └── [id]/page.tsx            # Product detail, tier pricing matrix, MOQ, customization + "Others" spec
+│   │   └── mockups/page.tsx             # Interactive 3D WebGL product mockup preview studio
+│   ├── (customer)/
+│   │   ├── basket/page.tsx              # Quotation basket with tier calculations and delivery address form
+│   │   ├── quotations/
+│   │   │   ├── page.tsx                 # Customer quotation requests list
+│   │   │   └── [id]/page.tsx            # Quotation detail breakdown (Accept, Decline, Request Revision)
+│   │   ├── orders/
+│   │   │   ├── page.tsx                 # Customer orders list
+│   │   │   └── [id]/page.tsx            # Order detail, 8-stage StatusStepper, simulated payment & invoice
+│   │   └── account/page.tsx             # Profile editor, shipping addresses, active orders summary
+│   ├── auth/
+│   │   ├── sign-in/page.tsx             # Sign in with 1-click demo accounts
+│   │   └── sign-up/page.tsx             # B2B customer registration
+│   ├── admin/
+│   │   └── page.tsx                     # Unified Admin Console with 9 operational tabs & CSV export
+│   ├── api/
+│   │   ├── admin/export/route.ts        # CSV export endpoint (quotations & orders with event types)
+│   │   ├── assistant/route.ts           # Grounded AI Assistant recommendation endpoint
+│   │   ├── auth/[...path]/route.ts      # Neon Auth route handler
+│   │   └── uploads/presigned/route.ts   # S3 presigned PUT URL generator for Neon Object Storage
+│   ├── globals.css                      # Global Tailwind theme variables and utilities
+│   └── layout.tsx                       # Root layout with Navbar, Footer, Sonner Toaster, AssistantWidget
+├── components/
+│   ├── assistant/AssistantWidget.tsx    # Floating grounded AI Assistant widget with instant prompts
+│   ├── illustrations/ProductSvg.tsx     # Vector SVG illustrations for all 8 seed products (offline capable)
+│   ├── layout/Navbar.tsx                # Sticky navbar with mobile drawer, basket badge, admin badge
+│   ├── layout/Footer.tsx                # Footer with company links and newsletter
+│   ├── mockups/MockupStudio.tsx         # WebGL 3D preview canvas with dynamic color and logo placement
+│   ├── orders/StatusStepper.tsx         # 8-stage manufacturing and logistics status stepper
+│   └── ui/                              # shadcn/ui components (buttons, dialogs, tables, selects, cards, etc.)
+├── context/
+│   └── basket-context.tsx               # Client-side quotation basket state provider
+├── lib/
+│   ├── actions/
+│   │   ├── admin.ts                     # Admin server actions (metrics, quote pricing, stock, FAQs, inquiries)
+│   │   ├── orders.ts                    # Order server actions (payments, status progression, inventory decrement)
+│   │   ├── products.ts                  # Products query server actions
+│   │   ├── quotations.ts                # Quotation submission, accept-to-order transaction, decline, revision
+│   │   └── uploads.ts                   # Presigned upload server action
+│   ├── assistant/engine.ts              # Grounded NLP parser, scoring engine, and FAQ keyword matcher
+│   ├── auth/
+│   │   ├── client.ts                    # Neon Auth client
+│   │   └── server.ts                    # Neon Auth server sessions, profile provisioning, requireAdmin
+│   ├── db/
+│   │   ├── index.ts                     # Neon HTTP database client
+│   │   ├── schema.ts                    # 16 Drizzle PostgreSQL tables, relations, and indexes
+│   │   └── seed.ts                      # Database seed script for products, FAQs, shipping, demo records
+│   ├── storage.ts                       # Neon Object Storage helpers (AWS SDK v3 presigned URLs)
+│   ├── products.ts                      # Static products list fallback & tier price calculator
+│   ├── utils.ts                         # Utility functions: cn, formatPHP, formatDate, formatEventType
+│   └── validators/                      # Shared Zod schemas (quotations, orders, products, uploads)
+├── legacy/                              # Preserved original vanilla HTML/CSS/JS files for audit
+├── proxy.ts                             # Next.js 16 Edge proxy for route protection
+├── drizzle.config.ts                    # Drizzle Kit configuration
+├── package.json                         # Pinned dependencies
+├── tsconfig.json                        # TypeScript configuration
+├── MIGRATION_PLAN.md                    # Detailed migration plan, schema, and route mapping
+└── .env.example                         # Documented environment variables template
 ```
 
 ---
 
-## 🗄️ Data Model Overview
+## ⚡ Getting Started & Local Setup
 
-All application state is maintained in `localStorage` through `js/storage.js`:
+### 1. Prerequisites
+- **Node.js**: v18.18+ or v20+ (tested on Node v24)
+- **Git**
 
-### 1. Products (`miximize_products`)
-- `id`: Unique identifier (e.g. `prod-umbrella`, `prod-tumbler`)
-- `name`, `category`: ("Accessories", "Drinkware", "Apparel", "Stationery", "Bags")
-- `description`, `basePrice`, `minQty`: Wholesale base rate and minimum order quantity
-- `stock`, `availability`: Physical inventory count; availability is computed as `"In Stock"` (≥50), `"Low Stock"` (<50), or `"Out of Stock"` (≤0)
-- `priceTiers`: Array of `{ minQty, discountPercent, unitPrice }` (e.g. 50+, 100+, 300+, 500+)
-- `customizationOptions`: Colors with hex codes, print methods, placements, apparel sizes (S–XXL)
-- `leadTimeDays`, `tags`: Event tags (e.g. `["seminar", "conference", "onboarding"]`)
+### 2. Clone Repository & Install Dependencies
+```bash
+git clone https://github.com/knet-the-traveller/Miximize.git
+cd Miximize
+npm install
+```
 
-### 2. Quotations (`miximize_quotations`)
-- `id`: Human-readable sequence ID (e.g. `QT-2026-0001`)
-- `customerId`, `customerName`, `company`, `email`, `phone`, `shippingAddress`
-- `status`: Lifecycle: `Submitted` → `Under Review` → `Quoted` → `Accepted` / `Declined` / `Revision Requested`
-- `items`: Customization specs (color, size, print method, placement, notes, base64 logo, base64 reference mockup, estimated unit price & subtotal)
-- `adminPricing`: Verified final breakdown (`subtotal`, `shippingFee`, `discount`, `grandTotal`, `notes`, `validUntil`)
+### 3. Environment Configuration
+Copy the template environment file to `.env.local`:
+```bash
+cp .env.example .env.local
+```
+Fill in your credentials from the **Neon Console** (or use local defaults for offline preview):
+```env
+DATABASE_URL="postgresql://neondb_owner:password@ep-sample-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
+NEON_AUTH_BASE_URL="https://auth.sample-neon-app.neon.tech"
+NEON_AUTH_COOKIE_SECRET="your-32-character-secret-key"
+ADMIN_EMAILS="admin@miximize.com"
+AWS_ACCESS_KEY_ID="your_neon_storage_key"
+AWS_SECRET_ACCESS_KEY="your_neon_storage_secret"
+AWS_ENDPOINT_URL_S3="https://storage.neon.tech"
+AWS_REGION="auto"
+NEON_OBJECT_STORAGE_BUCKET="miximize-uploads"
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+```
 
-### 3. Orders (`miximize_orders`)
-- `id`: Sequence ID (e.g. `ORD-2026-0001`)
-- `quotationId`: Reference to accepted quotation snapshot
-- `status`: Lifecycle:
-  1. `Pending Payment` (Quotation accepted)
-  2. `Payment Confirmed` (**Automatically reserves and deducts stock from inventory**)
-  3. `In Production`
-  4. `Quality Check`
-  5. `Ready for Shipping`
-  6. `Shipped`
-  7. `Delivered`
-  8. `Cancelled`
-- `payment`: `{ method, referenceNumber, proofDataUrl, status, confirmedAt }`
-- `timeline`: Array of `{ status, timestamp, note }` rendered in the visual stepper
+### 4. Database Push & Seeding
+Push the Drizzle schema to your Neon PostgreSQL database and seed initial products, FAQs, shipping rates, and demo records:
+```bash
+# Push schema migrations to Neon
+npm run db:push
 
-### 4. Shipping Rates (`miximize_shippingRates`)
-Predefined flat rates across 4 key Philippine geographic zones:
-- Metro Manila: ₱150 (2-3 business days)
-- Luzon (Provincial): ₱250 (4-6 business days)
-- Visayas: ₱350 (6-8 business days)
-- Mindanao: ₱400 (7-10 business days)
+# Seed database with initial catalog, FAQs, shipping rates, and demo orders
+npm run db:seed
+```
 
-### 5. FAQs & Inquiries (`miximize_faqs`, `miximize_inquiries`)
-- 14 comprehensive corporate giveaway FAQs tokenized for the AI Assistant
-- Customer inquiries submitted through AI Assistant fallback escalated directly to Admin
-
----
-
-## 🔄 End-to-End User Flow
-
-1. **Browsing & Discovery**:
-   - Customer browses `/catalog.html`, filters by category, price, or in-stock status, or uses live search.
-2. **Product Customization**:
-   - Customer opens `/product.html?id=...`.
-   - Selects color swatch (updates SVG illustration in real-time), selects size (if apparel), picks print method and placement.
-   - Enters quantity; the live tiered pricing calculator instantly highlights the active discount tier and computes estimated subtotal.
-   - Uploads high-res PNG/JPG logo (validated for format and <1 MB limit via `FileReader` to base64, with preview and remove button).
-   - Clicks **"Add to Quotation Basket"**.
-3. **Basket & Quotation Submission**:
-   - In `/cart.html`, customer reviews customized line items, adjusts quantities if needed, fills in delivery address (region calculates flat shipping rate), and submits.
-   - System generates reference `QT-2026-XXXX` with status `Submitted`.
-4. **Admin Review & Formal Pricing**:
-   - Admin logs into `/admin.html` and navigates to the **Quotations** tab.
-   - Clicks "Review & Reply" to inspect custom specs and uploaded logos.
-   - Enters official wholesale unit prices, verified shipping fee, and any volume discounts, then submits. Status becomes `Quoted`.
-5. **Customer Acceptance & Order Creation**:
-   - Customer views the quote in `/quotations.html`.
-   - Can choose **Accept**, **Decline**, or **Request Revision**.
-   - Upon clicking **Accept**, order `ORD-2026-XXXX` is generated with initial status `Pending Payment`.
-6. **Simulated Payment & Inventory Deduction**:
-   - In `/orders.html`, customer clicks **"Pay Now (Simulated Payment)"**, chooses payment channel (Bank Transfer / GCash / COD), enters reference number, and uploads proof.
-   - Admin verifies payment in `/admin.html` -> status advances to `Payment Confirmed` and **physical product stock is automatically deducted**.
-7. **Production Tracking**:
-   - Admin advances order through `In Production`, `Quality Check`, `Ready for Shipping`, and `Delivered`.
-   - Customer watches progress in real-time on the visual timeline stepper in `/orders.html`.
+### 5. Launch Development Server
+```bash
+npm run dev
+```
+Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
-## 🤖 AI Assistant Capabilities (`js/assistant.js`)
+## 🚀 Vercel Deployment Guide
 
-A floating chat widget is available on every page, grounded **strictly** in local data with zero external API calls:
+Miximize is fully optimized for **Vercel**:
 
-- **Product Recommendations**:
-  - Automatically parses event types, quantities, and budgets from natural language (e.g. *"100 pcs for a company seminar, budget ₱20,000"*).
-  - Also features an interactive multi-turn guided flow if any parameters are missing.
-  - Scores products based on event tag match, price fit at quantity tier, and stock availability.
-  - Recommends the top 3 items with specific reasons, estimated unit price, total price, and direct links to customize.
-- **FAQ Matching**:
-  - Tokenizes customer inquiries, filters stopwords, and performs keyword/similarity matching over 14 seeded FAQs.
-- **Strict Grounding & Escalation**:
-  - Does **not** invent prices or policies. If an inquiry cannot be answered with high confidence, it offers a "Contact Admin / Send Inquiry" action button that opens an inquiry form, saved directly to the Admin Inquiries tab.
-
----
-
-## ⚠️ Known Limitations & Out-of-Scope Items
-
-To respect project specifications:
-- **Simulated Payment Only**: No real payment gateway (Stripe/PayPal) is integrated.
-- **No Courier API**: Shipping rates are predefined flat rates by region.
-- **No Advanced Canvas/WebGL Graphic Design Editor**: Customization is focused on corporate specs, print placement, and high-res vector/raster uploads.
-- **Client-Side Storage**: All state is stored in browser `localStorage`. Resetting browser data or clicking "Reset Demo Data" in the Admin panel restores initial seed state.
+1. **Push to GitHub**: Ensure all commits are pushed to the `main` branch.
+2. **Import into Vercel**: Connect your GitHub repository to Vercel.
+3. **Configure Environment Variables**:
+   In the Vercel project settings, add the following variables matching `.env.example`:
+   - `DATABASE_URL` (Direct or pooled Neon PostgreSQL connection)
+   - `NEON_AUTH_BASE_URL`
+   - `NEON_AUTH_COOKIE_SECRET`
+   - `ADMIN_EMAILS`
+   - `AWS_ACCESS_KEY_ID`
+   - `AWS_SECRET_ACCESS_KEY`
+   - `AWS_ENDPOINT_URL_S3`
+   - `AWS_REGION`
+   - `NEON_OBJECT_STORAGE_BUCKET`
+   - `NEXT_PUBLIC_APP_URL` (Set to your Vercel production domain, e.g. `https://miximize.vercel.app`)
+4. **Deploy**: Click **Deploy**. Vercel will execute `npm run build` using Next.js 16 and Turbopack.
 
 ---
 
-## ✅ Acceptance Checklist & Verification Report
+## 🤝 Group Collaboration Guide (5 Teammates)
 
-| Feature / Test Case | Expected Behavior | Result |
-| :--- | :--- | :--- |
-| **1. Products Search & Filter** | Live search, category checkboxes, price range, in-stock toggle, sorting (price, name, featured), result count, clear filters, URL persistence | **PASS** |
-| **2. Product Customization** | Dynamic color swatches update SVG preview, size picker (apparel), print method/placement options, <1MB logo upload validation, live tiered pricing calculator, MOQ enforcement | **PASS** |
-| **3. Quotation & Order Flow** | Basket line items, quantity adjustment, regional delivery calculation, `QT-2026-XXXX` submission, admin pricing response, customer acceptance, `ORD-2026-XXXX` creation | **PASS** |
-| **4. Order Tracking Stepper** | Visual 7-step timeline stepper with timestamps and notes, simulated payment modal, admin payment confirmation with automatic inventory deduction | **PASS** |
-| **5. Admin Product & Stock Edits** | Full CRUD on products, stock adjustments (+50/-20/direct), low-stock warnings (&lt;50 pcs), products page immediately reflects changes | **PASS** |
-| **6. AI Assistant: Seminar Query** | Queries *"100 pcs for a company seminar, budget ₱20,000"* &rarr; parses qty 100, seminar event, ₱20k budget &rarr; returns top 3 items (Notebook, Tote Bag, Mug) with unit prices and direct links | **PASS** |
-| **7. AI Assistant: Fallback** | Unmatched or off-topic query &rarr; grounded fallback notice + "Contact Admin" button opening modal &rarr; saved to Admin Inquiries | **PASS** |
-| **8. Responsive Design** | Mobile (375px), Tablet (768px), and Desktop (1280px) breakpoints verified with mobile hamburger navigation and flexible grid cards | **PASS** |
-| **9. Offline & Self-Contained** | Pure vector SVG product illustrations, zero external images or scripts required, zero console errors | **PASS** |
+Because this is a multi-developer group project, the codebase has been cleanly partitioned into decoupled modules so 5 teammates can work simultaneously without merge conflicts:
+
+| Teammate | Focus Area | Key Files & Modules Owned |
+|---|---|---|
+| **Member 1** | **Database, Auth & Security** | `lib/db/schema.ts`, `lib/db/index.ts`, `lib/auth/server.ts`, `proxy.ts`, `app/auth/` |
+| **Member 2** | **Product Catalog & Customization** | `app/(public)/products/`, `components/illustrations/`, `lib/actions/products.ts`, `lib/validators/products.ts` |
+| **Member 3** | **Quotation Basket & Customer Flow** | `app/(customer)/basket/`, `app/(customer)/quotations/`, `lib/actions/quotations.ts`, `context/basket-context.tsx` |
+| **Member 4** | **Orders, Payments & 3D Mockups** | `app/(customer)/orders/`, `components/orders/StatusStepper.tsx`, `components/mockups/`, `lib/actions/orders.ts` |
+| **Member 5** | **Admin Operations & AI Assistant** | `app/admin/page.tsx`, `app/api/admin/export/`, `lib/actions/admin.ts`, `lib/assistant/engine.ts`, `components/assistant/` |
+
+---
+
+## 🎯 Verification & Acceptance Checklist
+
+| Feature / Requirement | Status | Verification Notes |
+|---|---|---|
+| **Next.js App Router & TypeScript** | **PASS** | Built on Next.js 16.4.6, React 19, strict TypeScript, zero type errors. |
+| **Drizzle ORM & Neon PostgreSQL** | **PASS** | 16 normalized relational tables, indexes, cascading foreign keys, seed script. |
+| **Neon Auth (Managed Better Auth)** | **PASS** | Session validation, profile auto-provisioning, admin email auto-promotion. |
+| **Neon Object Storage (S3-Compatible)** | **PASS** | Presigned PUT (15-min) and GET URLs using AWS SDK v3 with `forcePathStyle: true`. |
+| **Tailwind CSS & shadcn/ui** | **PASS** | Cohesive design system, navy/amber branding, accessible Radix components. |
+| **All 8 Seed Products** | **PASS** | Umbrella, notebook, tumbler, mug, t-shirt, tote bag, lanyard, pins with price tiers. |
+| **"Products" Naming Verified** | **PASS** | Nav links, titles, breadcrumbs, buttons, and AI text use "Products" (never "Catalog"). |
+| **Event Type "Others" with Specification** | **PASS** | Required input (3–60 chars), saved as `eventTypeOther`, rendered as `"Others: <spec>"` everywhere. |
+| **Strictly Grounded AI Assistant** | **PASS** | Pure rule-based engine matching database products and 14 FAQs; no third-party hallucinations. |
+| **End-to-End Customer Flow** | **PASS** | Browse -> customize -> basket -> quote -> accept -> order -> track -> simulated payment. |
+| **Comprehensive Admin Dashboard** | **PASS** | 9 operational tabs: Overview, Quotations, Orders, Products, Inventory, FAQs, Customers, Inquiries, Shipping, and CSV exports. |
+| **Route Protection with Next.js 16 Proxy** | **PASS** | `proxy.ts` verifies session cookies and redirects unauthorized users away from protected routes. |
+| **Build & Compilation** | **PASS** | `npm run build` generates 15 static and dynamic pages with 0 warnings/errors. |
+
+---
+
+## 📄 License
+MIT License. Developed for academic and corporate giveaway operations demonstration.
