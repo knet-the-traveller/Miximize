@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quotation Basket | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Persistent Header Injected by js/ui.js -->
+  <div id="site-header"></div>
+
+  <main class="container">
+    <div style="padding-top: 2rem; margin-bottom: 1.5rem;">
+      <h1>Quotation Basket</h1>
+      <p class="text-muted">Review your customized merchandise specifications and submit for official sales pricing and digital proofing.</p>
+    </div>
+
+    <!-- Empty Basket State -->
+    <div id="cart-empty-view" class="empty-state" style="display: none;">
+      <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+        <line x1="3" y1="6" x2="21" y2="6"/>
+        <path d="M16 10a4 4 0 0 1-8 0"/>
+      </svg>
+      <h3>Your Quotation Basket is Empty</h3>
+      <p>Browse our products to select corporate giveaways, customize colors and branding, and add items to your quotation request.</p>
+      <a href="catalog.html" class="btn btn-primary">Browse Products</a>
+    </div>
+
+    <!-- Basket Content Layout -->
+    <div id="cart-main-layout" class="cart-layout" style="display: none;">
+      <!-- LEFT: ITEMS LIST -->
+      <section class="cart-items-wrapper">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+          <h3 id="basket-items-count-heading" style="font-size: 1.2rem; margin: 0;">Items Awaiting Quotation</h3>
+          <button id="clear-basket-btn" class="btn btn-outline-sm" style="color: var(--danger);">Clear Basket</button>
+        </div>
+
+        <div id="cart-items-list-container">
+          <!-- Injected via JS -->
+        </div>
+      </section>
+
+      <!-- RIGHT: DELIVERY & SUBMISSION FORM -->
+      <aside class="cart-summary-card">
+        <h3 style="font-size: 1.25rem; margin-bottom: 1.25rem;">Submit Quotation Request</h3>
+
+        <form id="submit-quote-form" novalidate>
+          <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: var(--primary);">1. Contact Information</h4>
+          <div class="form-group">
+            <label for="quote-name">Contact Full Name *</label>
+            <input type="text" id="quote-name" class="form-control" required placeholder="e.g. Maria Santos" />
+            <span id="err-name" class="form-error" style="display:none;">Full name is required.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="quote-company">Company / Organization *</label>
+            <input type="text" id="quote-company" class="form-control" required placeholder="e.g. Acme Innovations Philippines Inc." />
+            <span id="err-company" class="form-error" style="display:none;">Company name is required.</span>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="quote-email">Business Email *</label>
+              <input type="email" id="quote-email" class="form-control" required placeholder="name@company.ph" />
+              <span id="err-email" class="form-error" style="display:none;">Valid email is required.</span>
+            </div>
+            <div class="form-group">
+              <label for="quote-phone">Mobile / Tel *</label>
+              <input type="tel" id="quote-phone" class="form-control" required placeholder="+63 9XX XXX XXXX" />
+              <span id="err-phone" class="form-error" style="display:none;">Phone number is required.</span>
+            </div>
+          </div>
+
+          <h4 style="font-size: 0.95rem; margin-top: 1.25rem; margin-bottom: 0.75rem; color: var(--primary);">2. Delivery Location</h4>
+          <div class="form-group">
+            <label for="quote-region">Delivery Region *</label>
+            <select id="quote-region" class="form-control" required>
+              <!-- Injected from storage shippingRates -->
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="quote-city">City / Municipality *</label>
+            <input type="text" id="quote-city" class="form-control" required placeholder="e.g. Makati City, Taguig City, Cebu City" />
+            <span id="err-city" class="form-error" style="display:none;">City is required.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="quote-street">Street Address / Building / Unit *</label>
+            <textarea id="quote-street" class="form-control" rows="2" required placeholder="e.g. Unit 1402, High Street South Corporate Plaza"></textarea>
+            <span id="err-street" class="form-error" style="display:none;">Street address is required.</span>
+          </div>
+
+          <hr style="margin: 1.5rem 0; border: none; border-top: 1px solid var(--border);" />
+
+          <!-- COST SUMMARY -->
+          <div style="font-size: 0.95rem; margin-bottom: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+              <span class="text-muted">Estimated Products Subtotal:</span>
+              <strong id="summary-subtotal">₱0.00</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+              <span class="text-muted">Est. Regional Shipping:</span>
+              <span id="summary-shipping">₱0.00</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding-top: 0.75rem; border-top: 1px solid var(--border); font-size: 1.15rem;">
+              <strong>Estimated Grand Total:</strong>
+              <strong id="summary-grand-total" style="color: var(--primary);">₱0.00</strong>
+            </div>
+            <p class="text-muted" style="font-size: 0.75rem; margin-top: 0.5rem; margin-bottom: 0;">
+              * Note: Final official prices and shipping will be confirmed by sales admin in your official quotation response.
+            </p>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" style="padding: 0.85rem; font-size: 1rem;">
+            Submit Quotation Request &rarr;
+          </button>
+        </form>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Persistent Footer Injected by js/ui.js -->
+  <div id="site-footer"></div>
+
+  <!-- Scripts -->
+  <script type="module">
+    import { getCart, updateCartQuantity, removeFromCart, clearCart, submitQuotationRequest } from "./js/quotes.js";
+    import { getProductById, calculateTierPrice } from "./js/products.js";
+    import { getProductIllustration } from "./js/illustrations.js";
+    import { getCurrentUser } from "./js/auth.js";
+    import { STORAGE_KEYS, getStorage } from "./js/storage.js";
+    import { formatPHP, showToast, formatEventType, escapeHTML } from "./js/ui.js";
+    import "./js/ui.js";
+
+    const emptyView = document.getElementById("cart-empty-view");
+    const mainLayout = document.getElementById("cart-main-layout");
+    const itemsContainer = document.getElementById("cart-items-list-container");
+    const itemsCountHeading = document.getElementById("basket-items-count-heading");
+    const clearBtn = document.getElementById("clear-basket-btn");
+    const form = document.getElementById("submit-quote-form");
+    const regionSelect = document.getElementById("quote-region");
+
+    // Populate Shipping Regions from Storage
+    const shippingRates = getStorage(STORAGE_KEYS.SHIPPING_RATES, []);
+    shippingRates.forEach(rate => {
+      const opt = document.createElement("option");
+      opt.value = rate.region;
+      opt.textContent = `${rate.region} (₱${rate.rate} flat est. &bull; ${rate.eta})`;
+      opt.setAttribute("data-rate", rate.rate);
+      regionSelect.appendChild(opt);
+    });
+
+    // Auto-prefill if user logged in
+    const user = getCurrentUser();
+    if (user) {
+      document.getElementById("quote-name").value = user.fullName || "";
+      document.getElementById("quote-company").value = user.company || "";
+      document.getElementById("quote-email").value = user.email || "";
+      document.getElementById("quote-phone").value = user.phone || "";
+      if (user.address) {
+        document.getElementById("quote-street").value = user.address.street || "";
+        document.getElementById("quote-city").value = user.address.city || "";
+        if (user.address.region) regionSelect.value = user.address.region;
+      }
+    }
+
+    function renderBasket() {
+      const cart = getCart();
+
+      if (cart.length === 0) {
+        emptyView.style.display = "block";
+        mainLayout.style.display = "none";
+        return;
+      }
+
+      emptyView.style.display = "none";
+      mainLayout.style.display = "grid";
+      itemsCountHeading.textContent = `${cart.length} Product${cart.length === 1 ? '' : 's'} in Basket`;
+
+      itemsContainer.innerHTML = cart.map(item => {
+        const prod = getProductById(item.productId);
+        const minQty = prod ? prod.minQty : 30;
+
+        return `
+          <div class="cart-item-card" data-id="${item.cartItemId}">
+            <div class="cart-item-thumb">
+              ${getProductIllustration(item.productId)}
+            </div>
+
+            <div class="cart-item-details">
+              <h4>${item.productName}</h4>
+              <div class="cart-item-specs">
+                <div>Color: <strong>${item.color}</strong> ${item.size ? `&bull; Size: <strong>${item.size}</strong>` : ''}</div>
+                <div>Print Method: <strong>${item.printMethod}</strong> (${item.placement})</div>
+                <div>Event: <strong>${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))}</strong> ${item.targetDeliveryDate ? `&bull; Target: ${item.targetDeliveryDate}` : ''}</div>
+                ${item.designNotes ? `<div class="text-muted" style="margin-top: 4px;">Notes: "${item.designNotes}"</div>` : ''}
+              </div>
+
+              ${item.logoDataUrl ? `
+                <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+                  <span style="font-size:0.75rem; color:var(--text-muted);">Uploaded Logo:</span>
+                  <img src="${item.logoDataUrl}" alt="Logo" style="height:32px; max-width:60px; object-fit:contain; border:1px solid #cbd5e1; border-radius:3px;" />
+                </div>
+              ` : ''}
+            </div>
+
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.5rem;">
+              <div style="display: flex; align-items: center; gap: 0.4rem;">
+                <label style="font-size: 0.8rem; font-weight: 600;">Qty:</label>
+                <input type="number" class="form-control cart-item-qty" data-id="${item.cartItemId}" value="${item.quantity}" min="${minQty}" style="width: 80px; text-align: center; padding: 0.35rem;" />
+              </div>
+
+              <div style="text-align: right;">
+                <div style="font-size: 0.75rem; color: var(--text-muted);">${formatPHP(item.estimatedUnitPrice)}/pc</div>
+                <div style="font-weight: 800; color: var(--primary); font-size: 1.1rem;">${formatPHP(item.estimatedSubtotal)}</div>
+              </div>
+
+              <button class="btn btn-outline-sm remove-cart-item-btn" data-id="${item.cartItemId}" style="color: var(--danger); padding: 2px 6px; font-size: 0.75rem;">
+                Remove
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // Attach Qty input handlers
+      itemsContainer.querySelectorAll(".cart-item-qty").forEach(inp => {
+        inp.onchange = () => {
+          const itemId = inp.getAttribute("data-id");
+          const item = cart.find(i => i.cartItemId === itemId);
+          const prod = item ? getProductById(item.productId) : null;
+          const minQty = prod ? prod.minQty : 1;
+
+          let val = parseInt(inp.value, 10) || minQty;
+          if (val < minQty) {
+            val = minQty;
+            showToast(`Quantity adjusted to minimum of ${minQty} pcs for this item.`, "warning");
+          }
+
+          if (prod) {
+            const tier = calculateTierPrice(prod, val);
+            item.estimatedUnitPrice = tier.unitPrice;
+          }
+
+          updateCartQuantity(itemId, val);
+          renderBasket();
+        };
+      });
+
+      // Attach Remove handlers
+      itemsContainer.querySelectorAll(".remove-cart-item-btn").forEach(btn => {
+        btn.onclick = () => {
+          const itemId = btn.getAttribute("data-id");
+          removeFromCart(itemId);
+          showToast("Item removed from basket.", "info");
+          renderBasket();
+        };
+      });
+
+      updateTotals();
+    }
+
+    function updateTotals() {
+      const cart = getCart();
+      const subtotal = cart.reduce((sum, item) => sum + (Number(item.estimatedSubtotal) || 0), 0);
+
+      const selOpt = regionSelect.options[regionSelect.selectedIndex];
+      const shippingRate = selOpt ? Number(selOpt.getAttribute("data-rate")) || 0 : 150;
+      const grandTotal = subtotal + shippingRate;
+
+      document.getElementById("summary-subtotal").textContent = formatPHP(subtotal);
+      document.getElementById("summary-shipping").textContent = formatPHP(shippingRate);
+      document.getElementById("summary-grand-total").textContent = formatPHP(grandTotal);
+    }
+
+    regionSelect.addEventListener("change", updateTotals);
+
+    clearBtn.onclick = () => {
+      if (confirm("Are you sure you want to clear your quotation basket?")) {
+        clearCart();
+        renderBasket();
+        showToast("Basket cleared.", "info");
+      }
+    };
+
+    // Submit Quotation Handler
+    form.onsubmit = (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById("quote-name").value.trim();
+      const company = document.getElementById("quote-company").value.trim();
+      const email = document.getElementById("quote-email").value.trim();
+      const phone = document.getElementById("quote-phone").value.trim();
+      const region = regionSelect.value;
+      const city = document.getElementById("quote-city").value.trim();
+      const street = document.getElementById("quote-street").value.trim();
+
+      let hasError = false;
+      const check = (val, errId) => {
+        const err = document.getElementById(errId);
+        if (!val) { err.style.display = "block"; hasError = true; }
+        else { err.style.display = "none"; }
+      };
+
+      check(name, "err-name");
+      check(company, "err-company");
+      check(email, "err-email");
+      check(phone, "err-phone");
+      check(city, "err-city");
+      check(street, "err-street");
+
+      if (hasError) return;
+
+      const cart = getCart();
+      if (cart.length === 0) return;
+
+      const customerInfo = {
+        id: user ? user.id : `guest-${Date.now()}`,
+        fullName: name,
+        company,
+        email,
+        phone
+      };
+
+      const shippingAddress = {
+        street,
+        city,
+        region,
+        postalCode: ""
+      };
+
+      const quote = submitQuotationRequest({
+        customerInfo,
+        shippingAddress,
+        items: cart
+      });
+
+      showToast(`Quotation request ${quote.id} submitted successfully!`, "success");
+
+      setTimeout(() => {
+        window.location.href = `quotations.html?new=${encodeURIComponent(quote.id)}`;
+      }, 800);
+    };
+
+    renderBasket();
+  </script>
+</body>
+</html>

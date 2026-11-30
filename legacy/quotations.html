@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Quotations | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Persistent Header Injected by js/ui.js -->
+  <div id="site-header"></div>
+
+  <main class="container">
+    <div style="padding-top: 2rem; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem;">
+      <div>
+        <h1>My Quotations</h1>
+        <p class="text-muted">Track submitted quotation requests, review sales proposals, approve pricing, or request revisions.</p>
+      </div>
+      <a href="catalog.html" class="btn btn-outline">Browse Products</a>
+    </div>
+
+    <!-- Filters and Search Bar -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; gap: 1rem; flex-wrap: wrap;">
+      <div style="display: flex; gap: 0.5rem; overflow-x: auto;" id="quote-status-filter-tabs">
+        <button class="btn btn-primary-sm quote-tab active" data-status="ALL">All Quotations</button>
+        <button class="btn btn-outline-sm quote-tab" data-status="Submitted">Submitted</button>
+        <button class="btn btn-outline-sm quote-tab" data-status="Quoted">Quoted (Ready to Accept)</button>
+        <button class="btn btn-outline-sm quote-tab" data-status="Revision Requested">Revision Requested</button>
+        <button class="btn btn-outline-sm quote-tab" data-status="Accepted">Accepted</button>
+        <button class="btn btn-outline-sm quote-tab" data-status="Declined">Declined</button>
+      </div>
+
+      <div style="min-width: 240px; position: relative;">
+        <input type="text" id="quote-search-input" class="form-control" placeholder="Search by Quote ID (e.g. QT-2026)..." style="padding-left: 2rem;" />
+        <svg style="position: absolute; left: 0.65rem; top: 50%; transform: translateY(-50%); color: var(--text-muted);" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Quotations List Container -->
+    <div id="quotations-list-container" style="display: flex; flex-direction: column; gap: 1.25rem; margin-bottom: 3rem;">
+      <!-- Populated via JS -->
+    </div>
+
+    <!-- Empty State -->
+    <div id="quotes-empty-state" class="empty-state" style="display: none;">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+      </svg>
+      <h3>No Quotation Requests Found</h3>
+      <p>You haven't requested any quotations under this filter. Explore our products to customize corporate giveaways and submit a request.</p>
+      <a href="catalog.html" class="btn btn-primary">Browse Products</a>
+    </div>
+  </main>
+
+  <!-- Persistent Footer Injected by js/ui.js -->
+  <div id="site-footer"></div>
+
+  <!-- Scripts -->
+  <script type="module">
+    import { getQuotations, acceptQuotation, declineQuotation, requestRevision } from "./js/quotes.js";
+    import { createOrderFromQuote } from "./js/orders.js";
+    import { getCurrentUser, requireAuth } from "./js/auth.js";
+    import { formatPHP, formatDate, escapeHTML, showToast, showModal, closeModal, formatEventType } from "./js/ui.js";
+    import { getProductIllustration } from "./js/illustrations.js";
+    import "./js/ui.js";
+
+    // Authentication Guard
+    const user = requireAuth();
+    if (!user) {
+      // redirected by requireAuth
+    }
+
+    const container = document.getElementById("quotations-list-container");
+    const emptyState = document.getElementById("quotes-empty-state");
+    const searchInput = document.getElementById("quote-search-input");
+    const tabs = document.querySelectorAll(".quote-tab");
+
+    let currentFilter = "ALL";
+
+    function renderQuotations() {
+      const allQuotes = getQuotations(
+        user && user.role !== "admin" ? user.id : null,
+        user && user.role !== "admin" ? user.email : null
+      );
+      const searchTerm = searchInput.value.trim().toLowerCase();
+
+      let filtered = allQuotes;
+
+      // Status filter
+      if (currentFilter !== "ALL") {
+        filtered = filtered.filter(q => q.status === currentFilter);
+      }
+
+      // Search filter
+      if (searchTerm) {
+        filtered = filtered.filter(q =>
+          q.id.toLowerCase().includes(searchTerm) ||
+          q.company.toLowerCase().includes(searchTerm) ||
+          q.items.some(i => i.productName.toLowerCase().includes(searchTerm))
+        );
+      }
+
+      if (filtered.length === 0) {
+        container.style.display = "none";
+        emptyState.style.display = "block";
+        return;
+      }
+
+      emptyState.style.display = "none";
+      container.style.display = "flex";
+
+      container.innerHTML = filtered.map(quote => {
+        let statusBadgeClass = "badge-info";
+        if (quote.status === "Quoted") statusBadgeClass = "badge-primary";
+        if (quote.status === "Accepted") statusBadgeClass = "badge-success";
+        if (quote.status === "Declined") statusBadgeClass = "badge-danger";
+        if (quote.status === "Revision Requested") statusBadgeClass = "badge-warning";
+
+        const hasAdminPricing = !!quote.adminPricing;
+        const displayTotal = hasAdminPricing ? formatPHP(quote.adminPricing.grandTotal) : `${formatPHP(quote.estimatedTotal)} (est)`;
+
+        return `
+          <article class="kpi-card" style="padding: 1.5rem; border-left: 4px solid var(--primary);" id="quote-card-${quote.id}">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem;">
+              <div>
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                  <h3 style="font-size: 1.25rem; margin: 0;">${escapeHTML(quote.id)}</h3>
+                  <span class="badge ${statusBadgeClass}">${escapeHTML(quote.status)}</span>
+                </div>
+                <div class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
+                  Submitted on ${formatDate(quote.createdAt, true)} &bull; ${quote.items.length} item(s)
+                </div>
+              </div>
+
+              <div style="text-align: right;">
+                <span class="text-muted" style="display: block; font-size: 0.78rem;">${hasAdminPricing ? 'Verified Quotation Amount' : 'Estimated Total'}</span>
+                <span style="font-size: 1.35rem; font-weight: 800; color: var(--primary);">${displayTotal}</span>
+              </div>
+            </div>
+
+            <!-- Items list preview -->
+            <div style="background: var(--bg-main); border-radius: var(--radius-sm); padding: 0.85rem; margin-bottom: 1rem; font-size: 0.88rem;">
+              <ul style="list-style: none;">
+                ${quote.items.map(item => `
+                  <li style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+                    <span><strong>${item.quantity} pcs</strong> &times; ${escapeHTML(item.productName)} (${escapeHTML(item.color)}${item.size ? `, ${escapeHTML(item.size)}` : ''} &bull; ${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))})</span>
+                    <span>${formatPHP(item.adminSubtotal || item.estimatedSubtotal)}</span>
+                  </li>
+                `).join("")}
+              </ul>
+            </div>
+
+            <!-- Action Buttons -->
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+              <div style="font-size: 0.82rem; color: var(--text-muted);">
+                ${quote.validUntil ? `Valid until: <strong>${formatDate(quote.validUntil)}</strong>` : ""}
+              </div>
+
+              <div style="display: flex; gap: 0.5rem;">
+                <button class="btn btn-outline-sm view-quote-details-btn" data-id="${quote.id}">
+                  View Full Details &amp; Artwork
+                </button>
+
+                ${quote.status === "Quoted" ? `
+                  <button class="btn btn-success-sm accept-quote-btn" data-id="${quote.id}">
+                    ✓ Accept &amp; Create Order
+                  </button>
+                  <button class="btn btn-outline-sm request-revision-btn" data-id="${quote.id}">
+                    Request Revision
+                  </button>
+                  <button class="btn btn-outline-sm decline-quote-btn" data-id="${quote.id}" style="color: var(--danger);">
+                    Decline
+                  </button>
+                ` : ""}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      // Attach button events
+      container.querySelectorAll(".view-quote-details-btn").forEach(btn => {
+        btn.onclick = () => openQuoteDetailModal(btn.getAttribute("data-id"));
+      });
+
+      container.querySelectorAll(".accept-quote-btn").forEach(btn => {
+        btn.onclick = () => handleAcceptQuote(btn.getAttribute("data-id"));
+      });
+
+      container.querySelectorAll(".request-revision-btn").forEach(btn => {
+        btn.onclick = () => handleRevisionDialog(btn.getAttribute("data-id"));
+      });
+
+      container.querySelectorAll(".decline-quote-btn").forEach(btn => {
+        btn.onclick = () => handleDeclineQuote(btn.getAttribute("data-id"));
+      });
+    }
+
+    function openQuoteDetailModal(quoteId) {
+      const allQuotes = getQuotations();
+      const quote = allQuotes.find(q => q.id === quoteId);
+      if (!quote) return;
+
+      const itemsHtml = quote.items.map((item, idx) => `
+        <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 1rem; margin-bottom: 0.75rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+            <strong>${idx + 1}. ${escapeHTML(item.productName)}</strong>
+            <span class="badge badge-primary">${item.quantity} pcs</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+            <div>Color: <strong>${escapeHTML(item.color)}</strong></div>
+            ${item.size ? `<div>Size: <strong>${escapeHTML(item.size)}</strong></div>` : ""}
+            <div>Print: <strong>${escapeHTML(item.printMethod)}</strong></div>
+            <div>Placement: <strong>${escapeHTML(item.placement)}</strong></div>
+            <div>Event: <strong>${escapeHTML(formatEventType(item.eventType, item.eventTypeOther))}</strong></div>
+            <div>Target: <strong>${escapeHTML(item.targetDeliveryDate || 'N/A')}</strong></div>
+          </div>
+
+          ${item.designNotes ? `<p style="font-size: 0.85rem; background: #ffffff; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--border); margin-bottom: 0.5rem;"><strong>Notes:</strong> ${escapeHTML(item.designNotes)}</p>` : ""}
+
+          ${item.logoDataUrl ? `
+            <div style="margin-top: 0.5rem;">
+              <span style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Uploaded Logo for Branding:</span>
+              <img src="${item.logoDataUrl}" alt="Logo" style="max-height: 80px; max-width: 140px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px; background: #fff;" />
+            </div>
+          ` : ""}
+        </div>
+      `).join("");
+
+      const content = `
+        <div>
+          <div style="background: #eff6ff; padding: 12px; border-radius: 6px; margin-bottom: 1.25rem;">
+            <div><strong>Company:</strong> ${escapeHTML(quote.company)} &bull; <strong>Contact:</strong> ${escapeHTML(quote.customerName)} (${escapeHTML(quote.phone)})</div>
+            <div><strong>Delivery Address:</strong> ${escapeHTML(quote.shippingAddress.street)}, ${escapeHTML(quote.shippingAddress.city)}, ${escapeHTML(quote.shippingAddress.region)}</div>
+            <div><strong>Status:</strong> <span class="badge badge-primary">${escapeHTML(quote.status)}</span></div>
+          </div>
+
+          <h4 style="margin-bottom: 0.75rem;">Items &amp; Custom Specs</h4>
+          ${itemsHtml}
+
+          <hr style="margin: 1.25rem 0; border: none; border-top: 1px solid var(--border);" />
+
+          <h4 style="margin-bottom: 0.75rem;">Official Quotation Pricing</h4>
+          ${quote.adminPricing ? `
+            <div style="background: #f8fafc; border: 1px solid var(--border); padding: 1rem; border-radius: 6px;">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+                <span class="text-muted">Items Subtotal:</span>
+                <strong>${formatPHP(quote.adminPricing.subtotal)}</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+                <span class="text-muted">Regional Shipping:</span>
+                <span>${formatPHP(quote.adminPricing.shippingFee)}</span>
+              </div>
+              ${quote.adminPricing.discount > 0 ? `
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem; color: var(--success);">
+                  <span>Special Corporate Discount:</span>
+                  <strong>-${formatPHP(quote.adminPricing.discount)}</strong>
+                </div>
+              ` : ""}
+              <div style="display: flex; justify-content: space-between; padding-top: 0.5rem; border-top: 1px solid var(--border); font-size: 1.15rem; color: var(--primary);">
+                <strong>Grand Total:</strong>
+                <strong>${formatPHP(quote.adminPricing.grandTotal)}</strong>
+              </div>
+              ${quote.adminPricing.notes ? `
+                <div style="margin-top: 0.75rem; font-size: 0.85rem; padding: 8px; background: #fff; border-radius: 4px; border: 1px solid var(--border);">
+                  <strong>Admin Notes:</strong> ${escapeHTML(quote.adminPricing.notes)}
+                </div>
+              ` : ""}
+            </div>
+          ` : `
+            <p class="text-muted">This request is currently under review by our sales team. Official pricing breakdown will appear here once verified.</p>
+          `}
+
+          <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
+            <button class="btn btn-outline" id="modal-close-action">Close</button>
+            ${quote.status === "Quoted" ? `
+              <button class="btn btn-success" id="modal-accept-action">Accept &amp; Create Order</button>
+            ` : ""}
+          </div>
+        </div>
+      `;
+
+      showModal({
+        title: `Quotation Breakdown: ${quote.id}`,
+        contentHtml: content
+      });
+
+      document.getElementById("modal-close-action").onclick = closeModal;
+
+      const acceptBtn = document.getElementById("modal-accept-action");
+      if (acceptBtn) {
+        acceptBtn.onclick = () => {
+          closeModal();
+          handleAcceptQuote(quote.id);
+        };
+      }
+    }
+
+    function handleAcceptQuote(quoteId) {
+      if (confirm(`Do you wish to accept quotation ${quoteId} and generate your official production order?`)) {
+        const quote = acceptQuotation(quoteId);
+        if (quote) {
+          const order = createOrderFromQuote(quote);
+          showToast(`Quotation accepted! Order ${order.id} has been created.`, "success");
+          setTimeout(() => {
+            window.location.href = `orders.html?highlight=${encodeURIComponent(order.id)}`;
+          }, 800);
+        }
+      }
+    }
+
+    function handleRevisionDialog(quoteId) {
+      const content = `
+        <div>
+          <p class="text-muted" style="margin-bottom: 1rem;">
+            Specify changes you would like our sales team to adjust (e.g. adjust quantities, modify print methods, or update target delivery dates).
+          </p>
+          <div class="form-group">
+            <label for="rev-comments">Revision Notes *</label>
+            <textarea id="rev-comments" class="form-control" rows="4" placeholder="e.g. Can we adjust the tumbler quantity to 150 pcs and add laser engraving on both sides?"></textarea>
+          </div>
+          <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
+            <button class="btn btn-outline" id="rev-cancel">Cancel</button>
+            <button class="btn btn-primary" id="rev-submit">Send Revision Request</button>
+          </div>
+        </div>
+      `;
+
+      showModal({
+        title: `Request Revision: ${quoteId}`,
+        contentHtml: content
+      });
+
+      document.getElementById("rev-cancel").onclick = closeModal;
+      document.getElementById("rev-submit").onclick = () => {
+        const text = document.getElementById("rev-comments").value.trim();
+        if (!text) {
+          alert("Please enter revision details.");
+          return;
+        }
+
+        requestRevision(quoteId, text);
+        closeModal();
+        showToast("Revision request sent to sales admin!", "info");
+        renderQuotations();
+      };
+    }
+
+    function handleDeclineQuote(quoteId) {
+      const reason = prompt("Optional: Please provide a reason for declining this quotation:");
+      if (reason !== null) {
+        declineQuotation(quoteId, reason);
+        showToast(`Quotation ${quoteId} marked as declined.`, "info");
+        renderQuotations();
+      }
+    }
+
+    // Tab switcher
+    tabs.forEach(tab => {
+      tab.onclick = () => {
+        tabs.forEach(t => {
+          t.classList.remove("active", "btn-primary-sm");
+          t.classList.add("btn-outline-sm");
+        });
+        tab.classList.add("active", "btn-primary-sm");
+        tab.classList.remove("btn-outline-sm");
+
+        currentFilter = tab.getAttribute("data-status");
+        renderQuotations();
+      };
+    });
+
+    searchInput.addEventListener("input", renderQuotations);
+
+    // Initial render
+    renderQuotations();
+  </script>
+</body>
+</html>

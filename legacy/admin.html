@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/admin.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Persistent Header Injected by js/ui.js -->
+  <div id="site-header"></div>
+
+  <div class="admin-layout">
+    <!-- ADMIN SIDEBAR -->
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-header">
+        <h3>Admin Console</h3>
+        <p>Miximize Giveaway Operations</p>
+      </div>
+
+      <nav class="admin-tabs-nav" aria-label="Admin Navigation">
+        <button class="admin-tab-btn active" data-tab="overview">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span>Overview &amp; Metrics</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="quotations">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Quotations</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="orders">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+          <span>Orders &amp; Timeline</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="products">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          <span>Products CRUD</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="inventory">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span>Inventory Adjustment</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="faqs">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>AI Knowledge FAQs</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="customers">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Customers</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="inquiries">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <span>Inquiries</span>
+        </button>
+
+        <button class="admin-tab-btn" data-tab="shipping">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          <span>Shipping Rates</span>
+        </button>
+      </nav>
+
+      <div class="admin-sidebar-footer">
+        <button id="admin-reset-demo-btn" class="btn btn-outline-sm btn-block" style="color: #f87171; border-color: #ef4444; margin-bottom: 0.75rem;">
+          ⚠️ Reset Demo Data
+        </button>
+        <div style="font-size: 0.72rem; color: #64748b; text-align: center;">
+          Signed in as Administrator
+        </div>
+      </div>
+    </aside>
+
+    <!-- ADMIN MAIN VIEW -->
+    <main class="admin-main-content">
+      <!-- ================= TAB 1: OVERVIEW ================= -->
+      <section id="tab-overview" class="admin-tab-content">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Operations Overview</h2>
+            <p class="text-muted">Real-time pipeline metrics and order status distribution.</p>
+          </div>
+          <div style="display:flex; gap:0.5rem;">
+            <button id="export-quotes-csv" class="btn btn-outline-sm">Export Quotes CSV</button>
+            <button id="export-orders-csv" class="btn btn-outline-sm">Export Orders CSV</button>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-title">Confirmed Revenue</div>
+            <div id="kpi-revenue" class="kpi-value">₱0.00</div>
+            <div class="kpi-sub">From verified customer orders</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-title">Open Quotations</div>
+            <div id="kpi-open-quotes" class="kpi-value" style="color: var(--primary);">0</div>
+            <div class="kpi-sub">Submitted / Revision Requested</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-title">Awaiting Payment</div>
+            <div id="kpi-pending-orders" class="kpi-value" style="color: var(--accent);">0</div>
+            <div class="kpi-sub">Orders pending simulated payment</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-title">Active Production</div>
+            <div id="kpi-inprod-orders" class="kpi-value" style="color: #8b5cf6;">0</div>
+            <div class="kpi-sub">In factory print &amp; assembly</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-title">Low Stock Items</div>
+            <div id="kpi-low-stock" class="kpi-value" style="color: var(--danger);">0</div>
+            <div class="kpi-sub">Stock below threshold (&lt;50 pcs)</div>
+          </div>
+        </div>
+
+        <!-- Pure HTML5 Canvas Chart Card -->
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <div>
+              <h3>Order Status Breakdown</h3>
+              <p class="text-muted" style="font-size: 0.85rem; margin: 0;">Pure HTML5 Canvas chart - dynamically drawn without external graphing libraries.</p>
+            </div>
+            <span class="badge badge-outline">Live Storage Data</span>
+          </div>
+
+          <div class="chart-container">
+            <canvas id="admin-canvas-chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 2: QUOTATIONS ================= -->
+      <section id="tab-quotations" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Quotation Requests</h2>
+            <p class="text-muted">Review incoming customer custom requests, inspect uploaded logos, and send official item pricing.</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Quote ID</th>
+                <th>Customer / Company</th>
+                <th>Items</th>
+                <th>Quotation Total</th>
+                <th>Status</th>
+                <th>Date</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-quotations-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: ORDERS ================= -->
+      <section id="tab-orders" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Orders &amp; Production Milestones</h2>
+            <p class="text-muted">Verify payments (deducts stock automatically), update production stages, and log timeline events.</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Quote Ref</th>
+                <th>Customer / Company</th>
+                <th>Total</th>
+                <th>Status &amp; Payment</th>
+                <th>Created</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-orders-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 4: PRODUCTS CRUD ================= -->
+      <section id="tab-products" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Products Manager</h2>
+            <p class="text-muted">Add new products, adjust base prices, configure volume discount tiers, or deactivate items.</p>
+          </div>
+          <button id="admin-add-product-btn" class="btn btn-primary">
+            + Add New Product
+          </button>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Product Name</th>
+                <th>Base Price</th>
+                <th>MOQ</th>
+                <th>Stock</th>
+                <th>Status</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-products-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 5: INVENTORY ================= -->
+      <section id="tab-inventory" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Inventory Stock Adjustment</h2>
+            <p class="text-muted">Manage physical warehouse inventory levels and review low stock warnings (&lt;50 pcs).</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Category</th>
+                <th>Availability</th>
+                <th>Stock Adjustment</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-inventory-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: FAQS CRUD ================= -->
+      <section id="tab-faqs" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>AI Assistant Knowledge FAQs</h2>
+            <p class="text-muted">Manage verified FAQ questions and answers queried by the AI chat assistant.</p>
+          </div>
+          <button id="admin-add-faq-btn" class="btn btn-primary">
+            + Add FAQ Entry
+          </button>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Question</th>
+                <th>Answer Preview</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-faqs-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 7: CUSTOMERS ================= -->
+      <section id="tab-customers" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Registered Corporate Customers</h2>
+            <p class="text-muted">Overview of client companies, account details, and total quotation / order volume.</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Customer Name</th>
+                <th>Company</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Quotes</th>
+                <th>Orders</th>
+              </tr>
+            </thead>
+            <tbody id="admin-customers-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 8: INQUIRIES ================= -->
+      <section id="tab-inquiries" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Customer Inquiries</h2>
+            <p class="text-muted">Questions and special procurement requests escalated from the AI Assistant fallback.</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Contact</th>
+                <th>Subject</th>
+                <th>Message</th>
+                <th>Status</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="admin-inquiries-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 9: SHIPPING ================= -->
+      <section id="tab-shipping" class="admin-tab-content" style="display: none;">
+        <div class="admin-top-bar">
+          <div>
+            <h2>Regional Shipping Rates</h2>
+            <p class="text-muted">Configure flat regional delivery rates used in quotations.</p>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="admin-data-table">
+            <thead>
+              <tr>
+                <th>Region</th>
+                <th>Flat Rate (PHP)</th>
+                <th>Estimated Turnaround</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-shipping-table-body">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Persistent Footer Injected by js/ui.js -->
+  <div id="site-footer"></div>
+
+  <!-- Scripts -->
+  <script type="module">
+    import { initAdminDashboard } from "./js/admin.js";
+    import "./js/ui.js";
+
+    initAdminDashboard();
+  </script>
+</body>
+</html>

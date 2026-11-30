@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Corporate Giveaway Products | Miximize</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Persistent Header Injected by js/ui.js -->
+  <div id="site-header"></div>
+
+  <main class="container">
+    <div style="padding-top: 2rem;">
+      <h1>Corporate Giveaway Products</h1>
+      <p class="text-muted">Browse customizable merchandise, view quantity discount tiers, and request formal quotations.</p>
+    </div>
+
+    <div class="catalog-layout">
+      <!-- SIDEBAR FILTERS -->
+      <aside class="catalog-sidebar">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1.25rem;">
+          <h3 style="font-size:1.1rem; margin:0;">Filter Products</h3>
+          <button id="clear-filters-btn" class="btn btn-outline-sm" style="padding:2px 8px; font-size:0.75rem;">Clear All</button>
+        </div>
+
+        <!-- Category Checkboxes -->
+        <div class="filter-group">
+          <h4 class="filter-title">Category</h4>
+          <label class="checkbox-label">
+            <input type="checkbox" name="category" value="Accessories" class="cat-filter" />
+            <span>Accessories</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" name="category" value="Drinkware" class="cat-filter" />
+            <span>Drinkware</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" name="category" value="Apparel" class="cat-filter" />
+            <span>Apparel</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" name="category" value="Stationery" class="cat-filter" />
+            <span>Stationery</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" name="category" value="Bags" class="cat-filter" />
+            <span>Bags</span>
+          </label>
+        </div>
+
+        <!-- Availability Filter -->
+        <div class="filter-group">
+          <h4 class="filter-title">Availability</h4>
+          <label class="checkbox-label">
+            <input type="checkbox" id="instock-filter" />
+            <span>In Stock Only</span>
+          </label>
+        </div>
+
+        <!-- Price Range Filter -->
+        <div class="filter-group">
+          <h4 class="filter-title">Base Price Range (PHP)</h4>
+          <div style="display:flex; gap:0.5rem; align-items:center;">
+            <input type="number" id="min-price-input" class="form-control" placeholder="Min ₱" min="0" style="padding:0.4rem; font-size:0.85rem;" />
+            <span>-</span>
+            <input type="number" id="max-price-input" class="form-control" placeholder="Max ₱" min="0" style="padding:0.4rem; font-size:0.85rem;" />
+          </div>
+        </div>
+
+        <!-- Quick Event Tag Filters -->
+        <div class="filter-group">
+          <h4 class="filter-title">Event Tags</h4>
+          <div style="display:flex; flex-wrap:wrap; gap:0.35rem;" id="tag-filters-container">
+            <button class="ai-chip tag-filter-chip" data-tag="seminar">Seminar</button>
+            <button class="ai-chip tag-filter-chip" data-tag="conference">Conference</button>
+            <button class="ai-chip tag-filter-chip" data-tag="onboarding">Onboarding</button>
+            <button class="ai-chip tag-filter-chip" data-tag="anniversary">Anniversary</button>
+            <button class="ai-chip tag-filter-chip" data-tag="client gift">Client Gift</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- MAIN PRODUCTS RESULTS -->
+      <section class="catalog-main">
+        <!-- Search and Sort Toolbar -->
+        <div class="catalog-toolbar">
+          <div class="catalog-search-box">
+            <svg class="search-icon-inside" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" id="catalog-search-input" class="catalog-search-input" placeholder="Search by name, tags, description..." />
+          </div>
+
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <label for="catalog-sort" style="font-size:0.9rem; font-weight:600; white-space:nowrap;">Sort by:</label>
+            <select id="catalog-sort" class="sort-select">
+              <option value="featured">Featured First</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="name-asc">Name: A to Z</option>
+              <option value="name-desc">Name: Z to A</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Results Info Bar -->
+        <div class="catalog-results-info">
+          <span id="results-count-text">Showing all products</span>
+          <span id="active-filters-badges" style="display:flex; gap:0.35rem; flex-wrap:wrap;"></span>
+        </div>
+
+        <!-- Products Grid Container -->
+        <div id="catalog-products-grid" class="products-grid">
+          <!-- Rendered via JS -->
+        </div>
+
+        <!-- Empty State (hidden by default) -->
+        <div id="catalog-empty-state" class="empty-state" style="display:none;">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+          <h3>No matching corporate giveaways found</h3>
+          <p>Try clearing your category or price filters, or ask our AI Assistant in the bottom right corner for tailored recommendations.</p>
+          <button id="reset-catalog-btn" class="btn btn-primary">Reset Filters</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Persistent Footer Injected by js/ui.js -->
+  <div id="site-footer"></div>
+
+  <!-- Scripts -->
+  <script type="module">
+    import { filterProducts, renderProductCard } from "./js/products.js";
+    import "./js/ui.js";
+
+    // DOM Elements
+    const searchInput = document.getElementById("catalog-search-input");
+    const sortSelect = document.getElementById("catalog-sort");
+    const instockCheckbox = document.getElementById("instock-filter");
+    const minPriceInput = document.getElementById("min-price-input");
+    const maxPriceInput = document.getElementById("max-price-input");
+    const catCheckboxes = document.querySelectorAll(".cat-filter");
+    const gridContainer = document.getElementById("catalog-products-grid");
+    const emptyState = document.getElementById("catalog-empty-state");
+    const resultsCountText = document.getElementById("results-count-text");
+    const clearBtn = document.getElementById("clear-filters-btn");
+    const resetBtn = document.getElementById("reset-catalog-btn");
+    const tagChips = document.querySelectorAll(".tag-filter-chip");
+
+    // Read initial state from URL Query String
+    function loadStateFromURL() {
+      const params = new URLSearchParams(window.location.search);
+
+      if (params.has("search")) searchInput.value = params.get("search");
+      if (params.has("sort")) sortSelect.value = params.get("sort");
+      if (params.has("inStock")) instockCheckbox.checked = params.get("inStock") === "true";
+      if (params.has("minPrice")) minPriceInput.value = params.get("minPrice");
+      if (params.has("maxPrice")) maxPriceInput.value = params.get("maxPrice");
+
+      const cats = params.getAll("category");
+      if (cats.length > 0) {
+        catCheckboxes.forEach(cb => {
+          if (cats.includes(cb.value)) cb.checked = true;
+        });
+      }
+    }
+
+    // Write current state to URL Query String
+    function syncStateToURL(filters) {
+      const params = new URLSearchParams();
+
+      if (filters.search) params.set("search", filters.search);
+      if (filters.sortBy && filters.sortBy !== "featured") params.set("sort", filters.sortBy);
+      if (filters.inStockOnly) params.set("inStock", "true");
+      if (filters.minPrice !== null && !isNaN(filters.minPrice)) params.set("minPrice", filters.minPrice);
+      if (filters.maxPrice !== null && !isNaN(filters.maxPrice)) params.set("maxPrice", filters.maxPrice);
+
+      (filters.categories || []).forEach(cat => params.append("category", cat));
+
+      const newUrl = window.location.pathname + (params.toString() ? "?" + params.toString() : "");
+      window.history.replaceState({}, "", newUrl);
+    }
+
+    function getSelectedCategories() {
+      const selected = [];
+      catCheckboxes.forEach(cb => {
+        if (cb.checked) selected.push(cb.value);
+      });
+      return selected;
+    }
+
+    function applyFilters() {
+      const categories = getSelectedCategories();
+      const search = searchInput.value.trim();
+      const minPrice = minPriceInput.value ? Number(minPriceInput.value) : null;
+      const maxPrice = maxPriceInput.value ? Number(maxPriceInput.value) : null;
+      const inStockOnly = instockCheckbox.checked;
+      const sortBy = sortSelect.value;
+
+      const filters = { search, categories, minPrice, maxPrice, inStockOnly, sortBy };
+      syncStateToURL(filters);
+
+      const filtered = filterProducts(filters);
+
+      // Render
+      if (filtered.length === 0) {
+        gridContainer.style.display = "none";
+        emptyState.style.display = "block";
+        resultsCountText.textContent = "0 products found";
+      } else {
+        emptyState.style.display = "none";
+        gridContainer.style.display = "grid";
+        gridContainer.innerHTML = filtered.map(p => renderProductCard(p)).join("");
+        resultsCountText.textContent = `Showing ${filtered.length} product${filtered.length === 1 ? '' : 's'}`;
+      }
+    }
+
+    function clearAllFilters() {
+      searchInput.value = "";
+      sortSelect.value = "featured";
+      instockCheckbox.checked = false;
+      minPriceInput.value = "";
+      maxPriceInput.value = "";
+      catCheckboxes.forEach(cb => cb.checked = false);
+      tagChips.forEach(c => c.classList.remove("active"));
+      applyFilters();
+    }
+
+    // Attach Event Listeners
+    searchInput.addEventListener("input", applyFilters);
+    sortSelect.addEventListener("change", applyFilters);
+    instockCheckbox.addEventListener("change", applyFilters);
+    minPriceInput.addEventListener("input", applyFilters);
+    maxPriceInput.addEventListener("input", applyFilters);
+    catCheckboxes.forEach(cb => cb.addEventListener("change", applyFilters));
+    clearBtn.addEventListener("click", clearAllFilters);
+    resetBtn.addEventListener("click", clearAllFilters);
+
+    tagChips.forEach(chip => {
+      chip.addEventListener("click", () => {
+        searchInput.value = chip.getAttribute("data-tag");
+        applyFilters();
+      });
+    });
+
+    // Initialize
+    loadStateFromURL();
+    applyFilters();
+  </script>
+</body>
+</html>
