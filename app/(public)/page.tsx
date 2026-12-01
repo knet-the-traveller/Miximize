@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { getProductsAction } from "@/lib/actions/products";
 import {
   Sparkles,
   ArrowRight,
@@ -14,45 +15,24 @@ import {
   Layers,
 } from "lucide-react";
 
-export default function HomePage() {
-  const featured = [
-    {
-      id: "prod-umbrella",
-      name: "Automatic Executive Golf Umbrella",
-      category: "Accessories",
-      price: 320,
-      minQty: 30,
-      leadTime: "10-14 days",
-      badge: "Best Seller",
-    },
-    {
-      id: "prod-tumbler",
-      name: "Insulated Stainless Steel Matte Tumbler",
-      category: "Drinkware",
-      price: 290,
-      minQty: 30,
-      leadTime: "7-12 days",
-      badge: "Eco-Friendly",
-    },
-    {
-      id: "prod-tshirt",
-      name: "Combed Cotton Crew-Neck Corporate T-Shirt",
-      category: "Apparel",
-      price: 220,
-      minQty: 40,
-      leadTime: "10-14 days",
-      badge: "Popular",
-    },
-    {
-      id: "prod-totebag",
-      name: "Heavy-Duty Canvas Gusseted Tote Bag",
-      category: "Bags",
-      price: 140,
-      minQty: 50,
-      leadTime: "7-10 days",
-      badge: "Eco-Trend",
-    },
-  ];
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const allProducts = await getProductsAction();
+  const featured = (allProducts.filter((p) => p.featured).length > 0
+    ? allProducts.filter((p) => p.featured)
+    : allProducts
+  )
+    .slice(0, 4)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      price: p.basePrice,
+      minQty: p.minQty,
+      badge: p.badgeText || "Featured",
+      imageUrls: (p as any).imageUrls as string[] | undefined,
+    }));
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -60,9 +40,6 @@ export default function HomePage() {
       <section className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-primary-900 to-slate-900 text-white py-20 lg:py-28">
         <div className="absolute inset-0 bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:24px_24px] opacity-10"></div>
         <div className="container mx-auto px-4 sm:px-6 relative z-10 text-center max-w-4xl">
-          <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/30 mb-6 px-3 py-1 font-semibold text-xs tracking-wider uppercase inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> Modern B2B Merchandising Platform
-          </Badge>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
             Give more. <span className="text-amber-400">Brand better.</span>
           </h1>
@@ -74,12 +51,6 @@ export default function HomePage() {
               <Button size="lg" className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-8 shadow-lg shadow-amber-500/20">
                 Explore Products
                 <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-            </Link>
-            <Link href="/mockups">
-              <Button size="lg" variant="outline" className="border-slate-600 text-white hover:bg-white/10 px-6">
-                <Sparkles className="w-4 h-4 mr-2 text-amber-400" />
-                3D Mockup Studio
               </Button>
             </Link>
           </div>
@@ -133,7 +104,7 @@ export default function HomePage() {
                 className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all group flex flex-col"
               >
                 <div className="relative aspect-square p-6 bg-slate-50 flex items-center justify-center">
-                  <ProductSvg productId={item.id} className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform" />
+                  <ProductSvg productId={item.id} imageUrls={item.imageUrls} className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform" />
                   <span className="absolute top-3 right-3">
                     <Badge variant="secondary" className="text-[10px] font-semibold bg-white/90 shadow-xs">
                       {item.badge}
@@ -157,8 +128,6 @@ export default function HomePage() {
                     </div>
                     <div className="mt-2 text-xs text-slate-500 flex items-center gap-2">
                       <span>MOQ: <strong>{item.minQty} pcs</strong></span>
-                      <span>•</span>
-                      <span>{item.leadTime}</span>
                     </div>
                   </div>
                   <div className="mt-4 pt-3 border-t border-slate-100">

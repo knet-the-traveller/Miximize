@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useBasket } from "@/context/basket-context";
-import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { ProductSvg, PRODUCT_GALLERY_MAP } from "@/components/illustrations/ProductSvg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { FALLBACK_PRODUCTS, calculateTierPrice } from "@/lib/products";
-import { getPresignedUploadUrlAction } from "@/lib/actions/uploads";
+import { getProductByIdAction } from "@/lib/actions/products";
+import { getPresignedUploadUrlAction, recordUploadAction } from "@/lib/actions/uploads";
 import { formatPHP } from "@/lib/utils";
 import {
   Sparkles,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ArrowLeft,
+  ChevronLeft,
   ChevronRight,
   Info,
 } from "lucide-react";
@@ -48,25 +50,58 @@ export default function ProductDetailPage() {
   const { addItem } = useBasket();
   const productId = typeof params.id === "string" ? params.id : "";
 
-  const product = FALLBACK_PRODUCTS.find((p) => p.id === productId);
+  const fallbackProduct = FALLBACK_PRODUCTS.find((p) => p.id === productId) || null;
+  const [product, setProduct] = useState<any>(fallbackProduct);
+  const [loadingProduct, setLoadingProduct] = useState<boolean>(true);
 
   // Form State
-  const [quantity, setQuantity] = useState<number>(product ? product.minQty : 50);
+  const [quantity, setQuantity] = useState<number>(fallbackProduct ? fallbackProduct.minQty : 50);
   const [selectedColor, setSelectedColor] = useState<string>(
-    product?.options?.colors?.[0]?.name || ""
+    fallbackProduct?.options?.colors?.[0]?.name || ""
   );
   const [selectedColorHex, setSelectedColorHex] = useState<string>(
-    product?.options?.colors?.[0]?.hex || "#1e3a8a"
+    fallbackProduct?.options?.colors?.[0]?.hex || "#1e3a8a"
   );
   const [selectedSize, setSelectedSize] = useState<string>(
-    product?.options?.sizes?.[0] || ""
+    fallbackProduct?.options?.sizes?.[0] || ""
   );
   const [printMethod, setPrintMethod] = useState<string>(
-    product?.options?.printMethods?.[0] || ""
+    fallbackProduct?.options?.printMethods?.[0] || ""
   );
   const [placement, setPlacement] = useState<string>(
-    product?.options?.placements?.[0] || ""
+    fallbackProduct?.options?.placements?.[0] || ""
   );
+
+  useEffect(() => {
+    let active = true;
+    setLoadingProduct(true);
+    getProductByIdAction(productId)
+      .then((res) => {
+        if (!active || !res) return;
+        setProduct(res);
+        setImageIndex(0);
+        setQuantity((q) => (q < res.minQty ? res.minQty : q));
+        if (res.options?.colors?.length) {
+          setSelectedColor(res.options.colors[0].name);
+          setSelectedColorHex(res.options.colors[0].hex);
+        }
+        if (res.options?.sizes?.length) {
+          setSelectedSize(res.options.sizes[0]);
+        }
+        if (res.options?.printMethods?.length) {
+          setPrintMethod(res.options.printMethods[0]);
+        }
+        if (res.options?.placements?.length) {
+          setPlacement(res.options.placements[0]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingProduct(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [productId]);
   const [designNotes, setDesignNotes] = useState<string>("");
 
   // Event Type & Others Specification
@@ -91,13 +126,16 @@ export default function ProductDetailPage() {
   const [referenceKey, setReferenceKey] = useState<string>("");
   const [referenceUploading, setReferenceUploading] = useState<boolean>(false);
 
+  // Gallery carousel state
+  const [imageIndex, setImageIndex] = useState<number>(0);
+
   // Form errors
   const [formError, setFormError] = useState<string | null>(null);
 
   // Update selected color hex when color name changes
   useEffect(() => {
     if (product && product.options?.colors) {
-      const match = product.options.colors.find((c) => c.name === selectedColor);
+      const match = product.options.colors.find((c: any) => c.name === selectedColor);
       if (match) setSelectedColorHex(match.hex);
     }
   }, [selectedColor, product]);
@@ -117,6 +155,14 @@ export default function ProductDetailPage() {
 
   // Live price calculations
   const priceCalculation = product ? calculateTierPrice(product, quantity) : null;
+
+  if (loadingProduct && !product) {
+    return (
+      <div className="container mx-auto px-4 py-20 text-center text-xs text-slate-400">
+        Loading product...
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -154,29 +200,25 @@ export default function ProductDetailPage() {
     setLogoUploading(true);
 
     try {
-      const res = await getPresignedUploadUrlAction({
-        fileName: file.name,
-        contentType: file.type,
-        fileSize: file.size,
-        category: "logo",
-      });
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("category", "logo");
 
-      if (res.success && res.uploadUrl) {
-        // Direct upload to Neon Object Storage
-        await fetch(res.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-        setLogoKey(res.objectKey || "");
-        toast.success("Logo uploaded to private storage!");
+      const res = await fetch("/api/uploads/cloudinary", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.url) {
+        setLogoKey(data.url);
+        setLogoPreview(data.url);
+        toast.success("Logo uploaded to Cloudinary!");
       } else {
-        // Fallback for demo without active S3 bucket
-        setLogoKey(`local-logo-${Date.now()}`);
+        setLogoError(data.error || "Failed to upload logo.");
       }
     } catch {
-      // Fallback gracefully for local demonstration
-      setLogoKey(`local-logo-${Date.now()}`);
+      setLogoError("Failed to upload logo.");
     } finally {
       setLogoUploading(false);
     }
@@ -199,25 +241,25 @@ export default function ProductDetailPage() {
     setReferenceUploading(true);
 
     try {
-      const res = await getPresignedUploadUrlAction({
-        fileName: file.name,
-        contentType: file.type,
-        fileSize: file.size,
-        category: "reference",
-      });
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("category", "mockup");
 
-      if (res.success && res.uploadUrl) {
-        await fetch(res.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-        setReferenceKey(res.objectKey || "");
+      const res = await fetch("/api/uploads/cloudinary", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.url) {
+        setReferenceKey(data.url);
+        setReferencePreview(data.url);
+        toast.success("Mockup / reference uploaded!");
       } else {
-        setReferenceKey(`local-ref-${Date.now()}`);
+        toast.error(data.error || "Failed to upload mockup.");
       }
     } catch {
-      setReferenceKey(`local-ref-${Date.now()}`);
+      toast.error("Failed to upload mockup.");
     } finally {
       setReferenceUploading(false);
     }
@@ -297,21 +339,62 @@ export default function ProductDetailPage() {
         {/* Left Column: Product Visual & Tier Matrix (5 cols) */}
         <div className="lg:col-span-5 space-y-6">
           {/* Main Illustration Preview */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs flex items-center justify-center aspect-square relative">
-            <ProductSvg
-              productId={product.id}
-              colorHex={selectedColorHex}
-              className="w-64 h-64 drop-shadow-md transition-all duration-300"
-            />
-            {product.badgeText && (
-              <Badge className="absolute top-4 left-4 bg-primary text-white text-xs px-2.5 py-0.5">
-                {product.badgeText}
-              </Badge>
-            )}
-            <span className="absolute bottom-4 right-4 text-[10px] text-slate-400 font-medium">
-              Interactive Color Preview
-            </span>
-          </div>
+          {(() => {
+            const customImages: string[] = Array.isArray((product as any).imageUrls)
+              ? (product as any).imageUrls
+              : [];
+            const gallery =
+              customImages.length > 0
+                ? customImages
+                : (PRODUCT_GALLERY_MAP[product.id] ?? []);
+            const hasMultiple = gallery.length > 1;
+            const handlePrev = () =>
+              setImageIndex((prev) => (prev - 1 + gallery.length) % gallery.length);
+            const handleNext = () =>
+              setImageIndex((prev) => (prev + 1) % gallery.length);
+
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs flex items-center justify-center aspect-square relative group">
+                <ProductSvg
+                  productId={product.id}
+                  colorHex={selectedColorHex}
+                  imageIndex={imageIndex}
+                  imageUrls={customImages}
+                  className="w-64 h-64 drop-shadow-md transition-all duration-300"
+                />
+                {product.badgeText && (
+                  <Badge className="absolute top-4 left-4 bg-primary text-white text-xs px-2.5 py-0.5">
+                    {product.badgeText}
+                  </Badge>
+                )}
+                {hasMultiple && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePrev}
+                      aria-label="Previous design"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-700 hover:text-slate-950 transition-all"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      aria-label="Next design"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-700 hover:text-slate-950 transition-all"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-slate-900/75 text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+                      <span>
+                        Design {imageIndex + 1} / {gallery.length}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Price Tier Matrix */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
@@ -332,7 +415,7 @@ export default function ProductDetailPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {product.priceTiers.map((tier) => {
+                  {(product.priceTiers || []).map((tier: any) => {
                     const isCurrentTier =
                       priceCalculation?.tier?.minQty === tier.minQty;
                     return (
@@ -453,7 +536,7 @@ export default function ProductDetailPage() {
                 Choose Color: <span className="text-primary font-semibold">{selectedColor}</span>
               </Label>
               <div className="flex flex-wrap gap-2.5">
-                {product.options.colors.map((c) => (
+                {(product.options?.colors || []).map((c: any) => (
                   <button
                     type="button"
                     key={c.name}
@@ -481,7 +564,7 @@ export default function ProductDetailPage() {
                   Select Size (Apparel) *
                 </Label>
                 <div className="flex flex-wrap gap-2">
-                  {product.options.sizes.map((sz) => (
+                  {product.options.sizes.map((sz: string) => (
                     <button
                       type="button"
                       key={sz}
@@ -510,7 +593,7 @@ export default function ProductDetailPage() {
                     <SelectValue placeholder="Select method" />
                   </SelectTrigger>
                   <SelectContent>
-                    {product.options.printMethods.map((m) => (
+                    {(product.options?.printMethods || []).map((m: string) => (
                       <SelectItem key={m} value={m} className="text-xs">
                         {m}
                       </SelectItem>
@@ -528,7 +611,7 @@ export default function ProductDetailPage() {
                     <SelectValue placeholder="Select placement" />
                   </SelectTrigger>
                   <SelectContent>
-                    {product.options.placements.map((plc) => (
+                    {(product.options?.placements || []).map((plc: string) => (
                       <SelectItem key={plc} value={plc} className="text-xs">
                         {plc}
                       </SelectItem>

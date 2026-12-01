@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles } from "lucide-react";
 import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { getProductsAction } from "@/lib/actions/products";
 
 const CATEGORIES = ["All", "Accessories", "Stationery", "Drinkware", "Apparel", "Bags"];
 
@@ -36,6 +37,15 @@ function ProductsContent() {
   const [selectedTag, setSelectedTag] = useState(searchParams.get("tag") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [products, setProducts] = useState<any[]>(FALLBACK_PRODUCTS);
+
+  useEffect(() => {
+    getProductsAction().then((res) => {
+      if (Array.isArray(res) && res.length > 0) {
+        setProducts(res);
+      }
+    });
+  }, []);
 
   // Sync state to URL searchParams
   useEffect(() => {
@@ -69,7 +79,7 @@ function ProductsContent() {
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
-    let list = [...FALLBACK_PRODUCTS];
+    let list = [...products];
 
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -77,7 +87,7 @@ function ProductsContent() {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
+          (p.tags || []).some((t: string) => t.toLowerCase().includes(q))
       );
     }
 
@@ -94,7 +104,7 @@ function ProductsContent() {
 
     if (selectedTag) {
       const t = selectedTag.toLowerCase();
-      list = list.filter((p) => p.tags.some((tag) => tag.toLowerCase() === t));
+      list = list.filter((p) => (p.tags || []).some((tag: string) => tag.toLowerCase() === t));
     }
 
     switch (sort) {
@@ -115,7 +125,7 @@ function ProductsContent() {
     }
 
     return list;
-  }, [search, category, maxPrice, inStockOnly, selectedTag, sort]);
+  }, [products, search, category, maxPrice, inStockOnly, selectedTag, sort]);
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8">
@@ -136,14 +146,6 @@ function ProductsContent() {
             <p className="text-sm text-slate-600 mt-1 max-w-2xl">
               Browse customizable corporate giveaways with verified factory tiered pricing, minimum order quantities, and instant quotation basket.
             </p>
-          </div>
-          <div className="flex items-center gap-2 self-start md:self-auto">
-            <Link href="/mockups">
-              <Button variant="outline" size="sm" className="text-xs flex items-center gap-1.5 border-slate-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                Launch 3D Studio
-              </Button>
-            </Link>
           </div>
         </div>
       </div>
@@ -352,6 +354,7 @@ function ProductsContent() {
                     <div className="relative aspect-square p-6 bg-slate-50 flex items-center justify-center">
                       <ProductSvg
                         productId={prod.id}
+                        imageUrls={(prod as any).imageUrls}
                         className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform"
                       />
                       {prod.badgeText && (

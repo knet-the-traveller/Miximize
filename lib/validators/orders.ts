@@ -12,6 +12,7 @@ export const updateOrderStatusSchema = z.object({
   orderId: z.string().min(1),
   status: z.enum(ORDER_STATUSES),
   note: z.string().min(2, "Status note is required").max(500),
+  estimatedDelivery: z.string().optional(),
 });
 
 export const submitPaymentSchema = z.object({

@@ -14,8 +14,8 @@ function escapeCsvCell(value: any): string {
 export async function GET(req: Request) {
   try {
     const { user } = await getSessionProfile();
-    // Allow demo export if user not logged in in dev, or assert admin
-    if (user && user.role !== "admin") {
+    // Allow demo export if user not logged in in dev, or assert admin/owner
+    if (user && user.role !== "admin" && user.role !== "owner") {
       return new NextResponse("Forbidden: Admins only", { status: 403 });
     }
 
@@ -28,7 +28,6 @@ export async function GET(req: Request) {
         if (process.env.DATABASE_URL) {
           quotesList = await db.query.quotations.findMany({
             orderBy: [desc(quotations.createdAt)],
-            with: { items: true },
           });
         }
       } catch {

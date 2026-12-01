@@ -9,15 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
-import { submitQuotationAction } from "@/lib/actions/quotations";
+import { confirmDirectOrderAction, submitQuotationAction } from "@/lib/actions/quotations";
 import { formatPHP, formatEventType } from "@/lib/utils";
 import {
   ShoppingBag,
   Trash2,
   ArrowRight,
-  ShieldCheck,
-  Building,
-  Truck,
+  CheckCircle2,
   AlertCircle,
   FileText,
 } from "lucide-react";
@@ -39,7 +37,7 @@ export default function BasketPage() {
   const [shippingRegion, setShippingRegion] = useState("Metro Manila");
   const [shippingPostalCode, setShippingPostalCode] = useState("");
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<"confirm" | "quote" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const estimatedShippingFee =
@@ -53,48 +51,85 @@ export default function BasketPage() {
 
   const estimatedGrandTotal = estimatedTotal + estimatedShippingFee;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const buildPayload = () => ({
+    customerName,
+    company,
+    email,
+    phone,
+    shippingStreet,
+    shippingCity,
+    shippingRegion,
+    shippingPostalCode,
+    items: items.map((i) => ({
+      productId: i.productId,
+      productName: i.productName,
+      quantity: i.quantity,
+      color: i.color,
+      size: i.size || null,
+      printMethod: i.printMethod,
+      placement: i.placement,
+      designNotes: i.designNotes || "",
+      logoKey: i.logoKey || undefined,
+      referenceKey: i.referenceKey || undefined,
+      eventType: i.eventType,
+      eventTypeOther: i.eventTypeOther || "",
+      targetDeliveryDate: i.targetDeliveryDate || "",
+      estimatedUnitPrice: i.estimatedUnitPrice,
+      estimatedSubtotal: i.estimatedSubtotal,
+    })),
+  });
+
+  const rememberOrderId = (orderId: string) => {
+    try {
+      const key = "miximize_recent_orders";
+      const prev = JSON.parse(localStorage.getItem(key) || "[]");
+      const next = [orderId, ...(Array.isArray(prev) ? prev.filter((id) => id !== orderId) : [])].slice(0, 10);
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) {
       setError("Your quotation basket is empty.");
       return;
     }
 
-    setLoading(true);
+    setLoading("confirm");
     setError(null);
 
-    const payload = {
-      customerName,
-      company,
-      email,
-      phone,
-      shippingStreet,
-      shippingCity,
-      shippingRegion,
-      shippingPostalCode,
-      items: items.map((i) => ({
-        productId: i.productId,
-        productName: i.productName,
-        quantity: i.quantity,
-        color: i.color,
-        size: i.size || null,
-        printMethod: i.printMethod,
-        placement: i.placement,
-        designNotes: i.designNotes || "",
-        logoKey: i.logoKey || undefined,
-        referenceKey: i.referenceKey || undefined,
-        eventType: i.eventType,
-        eventTypeOther: i.eventTypeOther || "",
-        targetDeliveryDate: i.targetDeliveryDate || "",
-        estimatedUnitPrice: i.estimatedUnitPrice,
-        estimatedSubtotal: i.estimatedSubtotal,
-      })),
-    };
+    try {
+      const res = await confirmDirectOrderAction(buildPayload());
+      if (res.success && res.orderId) {
+        rememberOrderId(res.orderId);
+        toast.success(`Order ${res.orderId} confirmed!`);
+        clearBasket();
+        router.push(`/orders/${res.orderId}?confirmed=1`);
+      } else {
+        setError(res.error || "Failed to confirm order.");
+      }
+    } catch (err: any) {
+      setError(err?.message || "An unexpected error occurred.");
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const handleRequestQuote = async () => {
+    if (items.length === 0) {
+      setError("Your quotation basket is empty.");
+      return;
+    }
+
+    setLoading("quote");
+    setError(null);
 
     try {
-      const res = await submitQuotationAction(payload);
+      const res = await submitQuotationAction(buildPayload());
       if (res.success && res.quotationId) {
-        toast.success(`Quotation request ${res.quotationId} submitted successfully!`);
+        toast.success(`Quotation request ${res.quotationId} submitted!`);
         clearBasket();
         router.push(`/quotations/${res.quotationId}`);
       } else {
@@ -103,7 +138,7 @@ export default function BasketPage() {
     } catch (err: any) {
       setError(err?.message || "An unexpected error occurred.");
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   };
 
@@ -238,7 +273,7 @@ export default function BasketPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleConfirmOrder} className="space-y-4">
               <div className="space-y-1">
                 <Label htmlFor="custName" className="text-xs font-bold text-slate-800">
                   Full Name *
@@ -373,14 +408,27 @@ export default function BasketPage() {
                 </div>
               </div>
 
-              <Button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-11 text-xs shadow-md mt-4 flex items-center justify-center gap-2"
-              >
-                {loading ? "Submitting Quotation..." : "Submit Quotation Request"}
-                <ArrowRight className="w-4 h-4" />
-              </Button>
+              <div className="pt-2 space-y-2.5">
+                <Button
+                  type="submit"
+                  disabled={loading !== null}
+                  className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-11 text-xs shadow-md flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {loading === "confirm" ? "Confirming Order..." : "Confirm Order & Get Order ID"}
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleRequestQuote}
+                  disabled={loading !== null}
+                  className="w-full h-10 text-xs font-semibold flex items-center justify-center gap-1.5 border-slate-300"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  {loading === "quote" ? "Submitting Quote..." : "Request Custom Quote Review Instead"}
+                </Button>
+              </div>
             </form>
           </div>
         </div>

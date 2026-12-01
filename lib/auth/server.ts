@@ -1,6 +1,6 @@
 import { createNeonAuth } from "@neondatabase/auth/next/server";
 import { db } from "@/lib/db";
-import { profiles } from "@/lib/db/schema";
+import { profiles, type UserRole } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
 const baseUrl = process.env.NEON_AUTH_BASE_URL || "https://auth.neon.tech";
@@ -19,7 +19,7 @@ export interface AuthUserProfile {
   id: string; // Database profile UUID
   userId: string; // Neon Auth user ID
   email: string;
-  role: "customer" | "admin";
+  role: UserRole;
   fullName: string;
   company?: string | null;
   phone?: string | null;
@@ -36,6 +36,12 @@ export async function getSessionProfile(): Promise<{
   user: AuthUserProfile | null;
   session: any | null;
 }> {
+  // Browsing and submitting an initial quotation are supported before Neon Auth is
+  // configured. Avoid a slow, failing upstream request to the placeholder endpoint.
+  if (!process.env.NEON_AUTH_BASE_URL || !process.env.NEON_AUTH_COOKIE_SECRET) {
+    return { user: null, session: null };
+  }
+
   try {
     const sessionResponse = await auth.getSession();
     if (!sessionResponse || !("data" in sessionResponse) || !sessionResponse.data?.user) {
@@ -47,11 +53,18 @@ export async function getSessionProfile(): Promise<{
     const email = (authUser.email || "").toLowerCase().trim();
     const userId = authUser.id;
 
+    const ownerEmails = (process.env.OWNER_EMAILS || "owner@miximize.com")
+      .split(",")
+      .map((e) => e.trim().toLowerCase());
     const adminEmails = (process.env.ADMIN_EMAILS || "admin@miximize.com")
       .split(",")
       .map((e) => e.trim().toLowerCase());
 
-    const isDesignatedAdmin = adminEmails.includes(email);
+    const designatedRole: UserRole = ownerEmails.includes(email)
+      ? "owner"
+      : adminEmails.includes(email)
+        ? "admin"
+        : "customer";
 
     // Lookup profile in DB
     const existing = await db
@@ -61,13 +74,16 @@ export async function getSessionProfile(): Promise<{
 
     if (existing.length > 0) {
       const p = existing[0];
-      // Sync admin promotion if newly added to ADMIN_EMAILS
-      if (isDesignatedAdmin && p.role !== "admin") {
+      if (p.accessRevokedAt) {
+        return { user: null, session: null };
+      }
+      // Sync owner/admin promotion if newly added to OWNER_EMAILS or ADMIN_EMAILS
+      if (designatedRole !== "customer" && p.role !== designatedRole && p.role !== "owner") {
         await db
           .update(profiles)
-          .set({ role: "admin", updatedAt: new Date() })
+          .set({ role: designatedRole, updatedAt: new Date() })
           .where(eq(profiles.id, p.id));
-        p.role = "admin";
+        p.role = designatedRole;
       }
 
       return {
@@ -76,7 +92,7 @@ export async function getSessionProfile(): Promise<{
           id: p.id,
           userId: p.userId,
           email: p.email,
-          role: p.role as "customer" | "admin",
+          role: p.role as UserRole,
           fullName: p.fullName,
           company: p.company,
           phone: p.phone,
@@ -94,7 +110,7 @@ export async function getSessionProfile(): Promise<{
       .values({
         userId,
         email,
-        role: isDesignatedAdmin ? "admin" : "customer",
+        role: designatedRole,
         fullName: authUser.name || email.split("@")[0] || "Miximize Customer",
       })
       .returning();
@@ -106,7 +122,7 @@ export async function getSessionProfile(): Promise<{
         id: created.id,
         userId: created.userId,
         email: created.email,
-        role: created.role as "customer" | "admin",
+        role: created.role as UserRole,
         fullName: created.fullName,
         company: created.company,
         phone: created.phone,
@@ -134,12 +150,23 @@ export async function requireCustomer(): Promise<AuthUserProfile> {
 }
 
 /**
- * Asserts that an administrator session exists. Throws error if forbidden.
+ * Asserts that an administrator or owner session exists. Throws error if forbidden.
  */
 export async function requireAdmin(): Promise<AuthUserProfile> {
   const { user } = await getSessionProfile();
-  if (!user || user.role !== "admin") {
+  if (!user || (user.role !== "admin" && user.role !== "owner")) {
     throw new Error("FORBIDDEN: Admin privileges are required.");
+  }
+  return user;
+}
+
+/**
+ * Asserts that an Owner / Authorized Approver session exists (for OWNER ONLY workflow gates).
+ */
+export async function requireOwner(): Promise<AuthUserProfile> {
+  const { user } = await getSessionProfile();
+  if (!user || user.role !== "owner") {
+    throw new Error("FORBIDDEN: Owner authorization is required for this action.");
   }
   return user;
 }

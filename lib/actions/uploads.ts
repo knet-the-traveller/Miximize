@@ -93,8 +93,8 @@ export async function getDownloadUrlAction(objectKey: string) {
 
     if (record.length > 0 && record[0].ownerId) {
       const isOwner = user && user.id === record[0].ownerId;
-      const isAdmin = user && user.role === "admin";
-      if (!isOwner && !isAdmin) {
+      const isStaff = user && (user.role === "admin" || user.role === "owner");
+      if (!isOwner && !isStaff) {
         return { success: false, error: "Unauthorized to access this private object." };
       }
     }

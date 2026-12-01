@@ -1,32 +1,70 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { signUp } from "@/lib/auth/client";
+import { authClient, signOut, signUp } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
-import { AlertCircle, Lock, Mail, User, Building, ArrowRight } from "lucide-react";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Lock,
+  LogOut,
+  Mail,
+  User,
+  UserPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 
+interface SessionUser {
+  id: string;
+  email: string;
+  name?: string | null;
+}
+
 export default function SignUpPage() {
-  const router = useRouter();
-  const [fullName, setFullName] = useState("");
-  const [company, setCompany] = useState("");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  const loadSession = async () => {
+    try {
+      const res = await authClient.getSession();
+      if (res?.data?.user) {
+        setCurrentUser(res.data.user as SessionUser);
+      } else {
+        setCurrentUser(null);
+      }
+    } catch {
+      setCurrentUser(null);
+    } finally {
+      setCheckingSession(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSession();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !email || !password) {
-      setError("Please complete all required fields.");
+    if (!name.trim() || !email.trim() || !password) {
+      setError("Please fill in your name, email, and password.");
       return;
     }
-
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
@@ -37,20 +75,32 @@ export default function SignUpPage() {
 
     try {
       const res = await signUp.email({
-        email,
+        email: email.trim(),
         password,
-        name: fullName,
+        name: name.trim(),
       });
 
       if (res.error) {
         setError(res.error.message || "Failed to create account.");
       } else {
-        toast.success("Account successfully created!");
-        router.push("/account");
-        router.refresh();
+        toast.success("Account created successfully!");
+        await loadSession();
       }
     } catch (err: any) {
-      setError(err?.message || "An unexpected error occurred during registration.");
+      setError(err?.message || "An unexpected error occurred during sign-up.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setLoading(true);
+    try {
+      await signOut();
+      setCurrentUser(null);
+      toast.success("Signed out.");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to sign out.");
     } finally {
       setLoading(false);
     }
@@ -68,113 +118,142 @@ export default function SignUpPage() {
               Mix<span className="text-amber-500">imize</span>
             </span>
           </Link>
-          <h1 className="text-xl font-bold text-slate-900">Create your corporate account</h1>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center justify-center gap-2">
+            <UserPlus className="w-5 h-5 text-amber-500" />
+            Create Your Account
+          </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Request instant bulk quotes, download approval proofs, and track shipments.
+            Sign up with email and password using Neon Auth.
           </p>
         </div>
 
         <Card className="shadow-md border-slate-200">
           <CardHeader className="space-y-1 pb-4">
-            <CardTitle className="text-base font-semibold">Register Account</CardTitle>
+            <CardTitle className="text-base">
+              {currentUser ? "Signed In" : "Email Sign Up"}
+            </CardTitle>
             <CardDescription className="text-xs">
-              Powered by Neon Auth (Managed Better Auth)
+              {currentUser
+                ? "Your Neon Auth session is active."
+                : "Enter your details below to register a new account."}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              {error && (
-                <div className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-md flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                  <span>{error}</span>
+            {checkingSession ? (
+              <p className="text-xs text-muted-foreground py-4 text-center">
+                Checking session...
+              </p>
+            ) : currentUser ? (
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1.5">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Authenticated as {currentUser.name || currentUser.email}</span>
+                  </div>
+                  <p className="text-emerald-700">Email: {currentUser.email}</p>
+                  <p className="text-emerald-700 font-mono text-[11px]">
+                    ID: {currentUser.id}
+                  </p>
                 </div>
-              )}
 
-              <div className="space-y-1">
-                <Label htmlFor="fullName" className="text-xs">
-                  Full Name *
-                </Label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <Input
-                    id="fullName"
-                    placeholder="e.g. Maria Santos"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="pl-9 text-xs"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="company" className="text-xs">
-                  Company / Organization
-                </Label>
-                <div className="relative">
-                  <Building className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <Input
-                    id="company"
-                    placeholder="e.g. Acme Innovations Philippines"
-                    value={company}
-                    onChange={(e) => setCompany(e.target.value)}
-                    className="pl-9 text-xs"
-                  />
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleSignOut}
+                    disabled={loading}
+                    className="w-full text-sm"
+                  >
+                    <LogOut className="w-4 h-4 mr-1.5" />
+                    {loading ? "Signing out..." : "Sign Out"}
+                  </Button>
                 </div>
               </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {error && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
 
-              <div className="space-y-1">
-                <Label htmlFor="email" className="text-xs">
-                  Work Email *
-                </Label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="name@company.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="pl-9 text-xs"
-                    required
-                  />
+                <div className="space-y-1.5">
+                  <Label htmlFor="name" className="text-xs font-semibold">
+                    Full Name
+                  </Label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      id="name"
+                      type="text"
+                      placeholder="Jane Doe"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="pl-9 text-sm"
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="space-y-1">
-                <Label htmlFor="password" className="text-xs">
-                  Password (min 8 characters) *
-                </Label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <Input
-                    id="password"
-                    type="password"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="pl-9 text-xs"
-                    required
-                  />
+                <div className="space-y-1.5">
+                  <Label htmlFor="email" className="text-xs font-semibold">
+                    Email Address
+                  </Label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      id="email"
+                      type="email"
+                      placeholder="you@company.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="pl-9 text-sm"
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <Button
-                type="submit"
-                className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-10 mt-2"
-                disabled={loading}
-              >
-                {loading ? "Creating account..." : "Complete Registration"}
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-            </form>
+                <div className="space-y-1.5">
+                  <Label htmlFor="password" className="text-xs font-semibold">
+                    Password
+                  </Label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      id="password"
+                      type="password"
+                      placeholder="At least 8 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="pl-9 text-sm"
+                      minLength={8}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-primary hover:bg-primary/90 text-sm"
+                >
+                  {loading ? "Creating account..." : "Create Account"}
+                  <ArrowRight className="w-4 h-4 ml-1.5" />
+                </Button>
+
+                <p className="text-center text-xs text-muted-foreground pt-1">
+                  Administrator?{" "}
+                  <Link
+                    href="/admin/login"
+                    className="text-primary font-semibold hover:underline"
+                  >
+                    Sign in here
+                  </Link>
+                </p>
+              </form>
+            )}
           </CardContent>
-          <CardFooter className="flex justify-center border-t border-slate-100 pt-4 text-xs text-muted-foreground">
-            Already have an account?{" "}
-            <Link href="/auth/sign-in" className="text-primary font-semibold ml-1 hover:underline">
-              Sign In
-            </Link>
-          </CardFooter>
         </Card>
       </div>
     </div>

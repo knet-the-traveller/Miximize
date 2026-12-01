@@ -13,7 +13,6 @@ import {
   Shield,
   User,
   Package,
-  FileText,
   Boxes,
   Home,
   Sparkles,
@@ -38,9 +37,7 @@ export function Navbar({ user }: NavbarProps) {
   const navLinks = [
     { href: "/", label: "Home", icon: Home },
     { href: "/products", label: "Products", icon: Package },
-    { href: "/mockups", label: "3D Mockups", icon: Sparkles },
-    { href: "/quotations", label: "Quotations", icon: FileText },
-    { href: "/orders", label: "Orders", icon: Boxes },
+    { href: "/requests", label: "My Requests", icon: Boxes },
   ];
 
   return (
@@ -127,14 +124,7 @@ export function Navbar({ user }: NavbarProps) {
                 </span>
               </Button>
             </Link>
-          ) : (
-            <Link href="/auth/sign-in">
-              <Button size="sm" className="bg-primary hover:bg-primary/90 text-xs">
-                <User className="w-3.5 h-3.5 mr-1" />
-                Sign In
-              </Button>
-            </Link>
-          )}
+          ) : null}
         </div>
 
         {/* Mobile Menu Button */}
@@ -205,26 +195,7 @@ export function Navbar({ user }: NavbarProps) {
                 <User className="w-4 h-4" />
                 Account ({user.fullName || user.email})
               </Link>
-            ) : (
-              <div className="flex gap-2">
-                <Link
-                  href="/auth/sign-in"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1"
-                >
-                  <Button variant="outline" className="w-full text-xs">
-                    Sign In
-                  </Button>
-                </Link>
-                <Link
-                  href="/auth/sign-up"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1"
-                >
-                  <Button className="w-full bg-primary text-xs">Register</Button>
-                </Link>
-              </div>
-            )}
+            ) : null}
           </div>
         </div>
       )}

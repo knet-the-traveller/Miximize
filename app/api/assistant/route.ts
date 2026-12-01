@@ -26,9 +26,7 @@ export async function POST(req: Request) {
       let productsList = FALLBACK_PRODUCTS;
       try {
         if (process.env.DATABASE_URL) {
-          const dbProducts = await db.query.products.findMany({
-            with: { priceTiers: true, options: true, tags: true },
-          });
+          const dbProducts = await db.query.products.findMany();
           if (dbProducts.length > 0) {
             productsList = dbProducts.map((p) => ({
               id: p.id,
@@ -38,8 +36,8 @@ export async function POST(req: Request) {
               basePrice: Number(p.basePrice),
               minQty: p.minQty,
               stock: p.stock,
-              tags: p.tags.map((t) => t.tag),
-              priceTiers: p.priceTiers.map((t) => ({
+              tags: Array.isArray(p.tags) ? p.tags : [],
+              priceTiers: (Array.isArray(p.priceTiers) ? p.priceTiers : []).map((t) => ({
                 minQty: t.minQty,
                 discountPercent: t.discountPercent,
                 unitPrice: Number(t.unitPrice),

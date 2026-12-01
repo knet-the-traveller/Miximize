@@ -3,24 +3,21 @@
 import { db } from "@/lib/db";
 import {
   products,
-  productPriceTiers,
-  productOptions,
-  productTags,
+  categories,
   quotations,
-  quotationItems,
   orders,
-  orderStatusHistory,
   invoices,
-  payments,
   faqs,
   inquiries,
   profiles,
   shippingRates,
+  orderMessages,
+  quotationMessages,
 } from "@/lib/db/schema";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
-import { requireAdmin, getSessionProfile } from "@/lib/auth/server";
-import { eq, desc, sql, count } from "drizzle-orm";
-import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { requireAdmin } from "@/lib/auth/server";
+import { ensureCatalogSeeded } from "@/lib/catalog-seed";
+import { eq, desc, asc } from "drizzle-orm";
 
 /**
  * Fetches admin overview analytics and counts.
@@ -29,48 +26,52 @@ export async function getAdminOverviewAction() {
   try {
     await requireAdmin();
 
-    let totalQuotes = 0;
-    let pendingQuotes = 0;
-    let totalOrders = 0;
-    let activeOrders = 0;
-    let openInquiries = 0;
-    let totalRevenue = 0;
+    const [allQuotes, allOrders, allInquiries, allOrderMessages] = await Promise.all([
+      db.select().from(quotations),
+      db.select().from(orders),
+      db.select().from(inquiries),
+      db.select().from(orderMessages),
+    ]);
 
-    if (process.env.DATABASE_URL) {
-      const allQuotes = await db.select().from(quotations);
-      totalQuotes = allQuotes.length;
-      pendingQuotes = allQuotes.filter((q) => q.status === "Submitted" || q.status === "Under Review").length;
+    const totalQuotes = allQuotes.length;
+    const pendingQuotes = allQuotes.filter(
+      (q) => q.status === "Submitted" || q.status === "Under Review" || q.status === "Revision Requested"
+    ).length;
 
-      const allOrders = await db.select().from(orders);
-      totalOrders = allOrders.length;
-      activeOrders = allOrders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
-      totalRevenue = allOrders.reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+    const totalOrders = allOrders.length;
+    const activeOrders = allOrders.filter(
+      (o) => o.status !== "Delivered" && o.status !== "Completed" && o.status !== "Cancelled"
+    ).length;
+    const totalRevenue = allOrders
+      .filter((o) => o.status !== "Cancelled")
+      .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
 
-      const allInquiries = await db.select().from(inquiries);
-      openInquiries = allInquiries.filter((i) => i.status === "Open").length;
-    }
+    const openInquiryCount = allInquiries.filter((i) => i.status === "Open").length;
+    const activeChatOrderIds = new Set(allOrderMessages.map((m) => m.orderId));
+    const openInquiries = Math.max(openInquiryCount, activeChatOrderIds.size);
 
     return {
       success: true,
       metrics: {
-        totalQuotes: totalQuotes || 12,
-        pendingQuotes: pendingQuotes || 2,
-        totalOrders: totalOrders || 8,
-        activeOrders: activeOrders || 3,
-        openInquiries: openInquiries || 1,
-        totalRevenue: totalRevenue || 184500,
+        totalQuotes,
+        pendingQuotes,
+        totalOrders,
+        activeOrders,
+        openInquiries,
+        totalRevenue,
       },
     };
   } catch (err: any) {
     return {
-      success: true,
+      success: false,
+      error: err?.message || "Failed to load admin overview.",
       metrics: {
-        totalQuotes: 12,
-        pendingQuotes: 2,
-        totalOrders: 8,
-        activeOrders: 3,
-        openInquiries: 1,
-        totalRevenue: 184500,
+        totalQuotes: 0,
+        pendingQuotes: 0,
+        totalOrders: 0,
+        activeOrders: 0,
+        openInquiries: 0,
+        totalRevenue: 0,
       },
     };
   }
@@ -91,33 +92,88 @@ export async function respondToQuotationAction(formData: any) {
 
     const validUntil = new Date(Date.now() + data.validUntilDays * 24 * 60 * 60 * 1000);
 
-    await db.transaction(async (tx) => {
-      // 1. Update quotation summary
-      await tx
-        .update(quotations)
+    const existing = await db.query.quotations.findFirst({
+      where: eq(quotations.id, data.quotationId),
+    });
+    if (!existing) {
+      return { success: false, error: "Quotation not found." };
+    }
+
+    const pricingMap = new Map(
+      data.itemPricings.map((itemP) => [itemP.itemId, itemP])
+    );
+    const updatedItems = (existing.items || []).map((item) => {
+      const match = pricingMap.get(item.id);
+      return match
+        ? {
+            ...item,
+            adminUnitPrice: String(match.adminUnitPrice),
+            adminSubtotal: String(match.adminSubtotal),
+          }
+        : item;
+    });
+
+    const deliveryValue = data.estimatedDelivery?.trim() || null;
+
+    await db
+      .update(quotations)
+      .set({
+        status: existing.status === "Accepted" ? "Accepted" : "Quoted",
+        items: updatedItems,
+        adminSubtotal: String(data.adminSubtotal),
+        adminShippingFee: String(data.adminShippingFee),
+        adminDiscount: String(data.adminDiscount),
+        adminGrandTotal: String(data.adminGrandTotal),
+        adminNotes: data.adminNotes,
+        estimatedDelivery: deliveryValue,
+        validUntil,
+        updatedAt: new Date(),
+      })
+      .where(eq(quotations.id, data.quotationId));
+
+    // Sync pricing & delivery date to linked order & invoice if an order already exists
+    const linkedOrder = await db.query.orders.findFirst({
+      where: eq(orders.quotationId, data.quotationId),
+      with: { invoices: true },
+    });
+
+    if (linkedOrder) {
+      const syncedItemsSnapshot = updatedItems.map((item) => ({
+        ...item,
+        unitPrice: Number(item.adminUnitPrice || item.estimatedUnitPrice),
+        subtotal: Number(item.adminSubtotal || item.estimatedSubtotal),
+      }));
+
+      await db
+        .update(orders)
         .set({
-          status: "Quoted",
-          adminSubtotal: String(data.adminSubtotal),
-          adminShippingFee: String(data.adminShippingFee),
-          adminDiscount: String(data.adminDiscount),
-          adminGrandTotal: String(data.adminGrandTotal),
-          adminNotes: data.adminNotes,
-          validUntil,
+          subtotal: String(data.adminSubtotal),
+          shippingFee: String(data.adminShippingFee),
+          grandTotal: String(data.adminGrandTotal),
+          itemsSnapshot: syncedItemsSnapshot,
+          ...(deliveryValue !== null ? { estimatedDelivery: deliveryValue } : {}),
           updatedAt: new Date(),
         })
-        .where(eq(quotations.id, data.quotationId));
+        .where(eq(orders.id, linkedOrder.id));
 
-      // 2. Update individual item pricings
-      for (const itemP of data.itemPricings) {
-        await tx
-          .update(quotationItems)
+      const primaryInvoice = linkedOrder.invoices?.[0];
+      if (primaryInvoice) {
+        await db
+          .update(invoices)
           .set({
-            adminUnitPrice: String(itemP.adminUnitPrice),
-            adminSubtotal: String(itemP.adminSubtotal),
+            amountDue: String(data.adminGrandTotal),
+            items: syncedItemsSnapshot.map((i) => ({
+              productId: i.productId || undefined,
+              productName: i.productName,
+              quantity: i.quantity,
+              unitPrice: i.unitPrice,
+              totalPrice: i.subtotal,
+            })),
+            updatedAt: new Date(),
           })
-          .where(eq(quotationItems.id, itemP.itemId));
+          .where(eq(invoices.id, primaryInvoice.id));
       }
-    });
+    }
 
     return { success: true };
   } catch (err: any) {
@@ -313,33 +369,104 @@ export async function getFaqsAdminAction() {
 export async function getInquiriesAdminAction() {
   try {
     await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      const allInquiries = await db.query.inquiries.findMany({
-        orderBy: [desc(inquiries.createdAt)],
-      });
-      if (allInquiries && allInquiries.length > 0) {
-        return { success: true, inquiries: allInquiries };
-      }
+    const allInquiries = await db.query.inquiries.findMany({
+      orderBy: [desc(inquiries.createdAt)],
+    });
+    return { success: true, inquiries: allInquiries };
+  } catch (err: any) {
+    return { success: false, inquiries: [], error: err?.message };
+  }
+}
+
+/**
+ * Fetches all customer-admin chat threads (Order Chats and Quotation Chats) for the Inquiries tab.
+ */
+export async function getAdminConversationsAction() {
+  try {
+    await requireAdmin();
+
+    const [allOrders, allOrderMsgs, allQuotes, allQuoteMsgs] = await Promise.all([
+      db.query.orders.findMany({ orderBy: [desc(orders.updatedAt)] }),
+      db.query.orderMessages.findMany({ orderBy: [asc(orderMessages.createdAt)] }),
+      db.query.quotations.findMany({ orderBy: [desc(quotations.updatedAt)] }),
+      db.query.quotationMessages.findMany({ orderBy: [asc(quotationMessages.createdAt)] }),
+    ]);
+
+    const orderMsgsByOrderId = new Map<string, typeof allOrderMsgs>();
+    for (const msg of allOrderMsgs) {
+      const list = orderMsgsByOrderId.get(msg.orderId) || [];
+      list.push(msg);
+      orderMsgsByOrderId.set(msg.orderId, list);
     }
+
+    const orderThreads = allOrders
+      .filter((o) => {
+        const msgs = orderMsgsByOrderId.get(o.id) || [];
+        const isClosed =
+          o.status === "Delivered" || o.status === "Completed" || o.status === "Cancelled";
+        return msgs.length > 0 || !isClosed;
+      })
+      .map((o) => {
+        const messages = orderMsgsByOrderId.get(o.id) || [];
+        const lastMsg = messages[messages.length - 1] || null;
+        return {
+          kind: "order" as const,
+          id: o.id,
+          customerName: o.customerName,
+          company: o.company,
+          email: o.email,
+          status: o.status,
+          grandTotal: o.grandTotal,
+          messages,
+          lastActivityAt: lastMsg ? lastMsg.createdAt : o.updatedAt,
+        };
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
+
+    const quoteMsgsByQuoteId = new Map<string, typeof allQuoteMsgs>();
+    for (const msg of allQuoteMsgs) {
+      const list = quoteMsgsByQuoteId.get(msg.quotationId) || [];
+      list.push(msg);
+      quoteMsgsByQuoteId.set(msg.quotationId, list);
+    }
+
+    const quotationThreads = allQuotes
+      .filter((q) => (quoteMsgsByQuoteId.get(q.id) || []).length > 0)
+      .map((q) => {
+        const messages = quoteMsgsByQuoteId.get(q.id) || [];
+        const lastMsg = messages[messages.length - 1] || null;
+        return {
+          kind: "quotation" as const,
+          id: q.id,
+          customerName: q.customerName,
+          company: q.company,
+          email: q.email,
+          status: q.status,
+          grandTotal: q.adminGrandTotal || q.estimatedTotal,
+          messages,
+          lastActivityAt: lastMsg ? lastMsg.createdAt : q.updatedAt,
+        };
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
 
     return {
       success: true,
-      inquiries: [
-        {
-          id: "inq-01",
-          name: "Carlo Mendoza",
-          email: "carlo@techsummit.ph",
-          phone: "+63 917 111 2233",
-          subject: "Rush inquiry for 500 tech tumblers",
-          message: "Hi Miximize team, we have an upcoming tech summit on Dec 15 and need 500 engraved tumblers. Is rush turnaround feasible?",
-          status: "Open",
-          adminReply: null,
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      orderThreads,
+      quotationThreads,
     };
   } catch (err: any) {
-    return { success: false, error: err?.message };
+    return {
+      success: false,
+      orderThreads: [],
+      quotationThreads: [],
+      error: err?.message || "Failed to load conversations.",
+    };
   }
 }
 
@@ -376,34 +503,81 @@ export async function getShippingRatesAdminAction() {
 export async function saveProductAction(productData: any) {
   try {
     await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      if (productData.id) {
-        await db
-          .update(products)
-          .set({
-            name: productData.name,
-            basePrice: String(productData.basePrice),
-            minQty: productData.minQty,
-            stock: productData.stock,
-            leadTimeDays: String(productData.leadTimeDays),
-            description: productData.description,
-            updatedAt: new Date(),
-          })
-          .where(eq(products.id, productData.id));
-      } else {
-        const prodId = `prod-${Date.now()}`;
-        await db.insert(products).values({
+    await ensureCatalogSeeded();
+
+    const colors = Array.isArray(productData.colors)
+      ? productData.colors.filter((c: any) => c?.name && c?.hex)
+      : [];
+    const imageUrls = Array.isArray(productData.imageUrls)
+      ? productData.imageUrls.filter((u: any) => typeof u === "string" && u.trim().length > 0)
+      : [];
+
+    let resolvedCategoryId: string | null = null;
+    if (productData.categoryId) {
+      const cat = await db.query.categories.findFirst({
+        where: eq(categories.slug, String(productData.categoryId).toLowerCase()),
+      });
+      resolvedCategoryId = cat?.id || null;
+    }
+
+    if (productData.id) {
+      const existing = await db.query.products.findFirst({
+        where: eq(products.id, productData.id),
+      });
+
+      const mergedOptions = {
+        colors,
+        printMethods: existing?.options?.printMethods?.length
+          ? existing.options.printMethods
+          : ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+        placements: existing?.options?.placements?.length
+          ? existing.options.placements
+          : ["Front Center", "Side", "Back"],
+        sizes: existing?.options?.sizes ?? null,
+      };
+
+      const [updated] = await db
+        .update(products)
+        .set({
+          name: productData.name,
+          ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
+          basePrice: String(productData.basePrice),
+          minQty: productData.minQty,
+          stock: productData.stock,
+          description: productData.description,
+          options: mergedOptions,
+          imageUrls,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, productData.id))
+        .returning();
+
+      return { success: true, product: updated };
+    } else {
+      const prodId = `prod-${Date.now()}`;
+      const [created] = await db
+        .insert(products)
+        .values({
           id: prodId,
+          categoryId: resolvedCategoryId,
           name: productData.name,
           basePrice: String(productData.basePrice),
           minQty: productData.minQty || 25,
           stock: productData.stock || 100,
-          leadTimeDays: String(productData.leadTimeDays || 7),
+          leadTimeDays: "TBD",
           description: productData.description || "",
-        });
-      }
+          imageUrls,
+          options: {
+            colors: colors.length > 0 ? colors : [{ name: "Default", hex: "#1e3a8a" }],
+            printMethods: ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+            placements: ["Front Center", "Side", "Back"],
+            sizes: null,
+          },
+        })
+        .returning();
+
+      return { success: true, product: created };
     }
-    return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to save product" };
   }

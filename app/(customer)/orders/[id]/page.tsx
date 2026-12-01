@@ -21,20 +21,23 @@ import {
   CreditCard,
   CheckCircle2,
   Printer,
-  Upload,
+  Copy,
   Calendar,
   MapPin,
   Clock,
-  Sparkles,
-  AlertCircle,
+  Lock,
+  User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { OrderChat } from "@/components/orders/OrderChat";
 
 export default function OrderDetailPage() {
   const params = useParams();
   const orderId = typeof params.id === "string" ? params.id : "";
 
   const [order, setOrder] = useState<any>(null);
+  const [closedInfo, setClosedInfo] = useState<{ status?: string; message: string } | null>(null);
+  const [justConfirmed, setJustConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Simulated Payment Modal State
@@ -47,16 +50,37 @@ export default function OrderDetailPage() {
 
   const loadOrder = async () => {
     setLoading(true);
+    setClosedInfo(null);
     const res = await getOrderByIdAction(orderId);
     if (res.success && res.order) {
       setOrder(res.order);
+    } else if ((res as any).closed) {
+      setOrder(null);
+      setClosedInfo({
+        status: (res as any).status,
+        message:
+          res.error ||
+          "This order has been completed and closed. Customer access to order details and chat is no longer available.",
+      });
+    } else {
+      setOrder(null);
     }
     setLoading(false);
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      setJustConfirmed(qs.get("confirmed") === "1");
+    }
     loadOrder();
   }, [orderId]);
+
+  const copyOrderId = () => {
+    if (!order?.id) return;
+    navigator.clipboard?.writeText(order.id);
+    toast.success(`Copied ${order.id} to clipboard!`);
+  };
 
   const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -64,26 +88,24 @@ export default function OrderDetailPage() {
 
     setPayProofFile(file);
     try {
-      const res = await getPresignedUploadUrlAction({
-        fileName: file.name,
-        contentType: file.type,
-        fileSize: file.size,
-        category: "proof_of_payment",
-      });
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("category", "proof_of_payment");
 
-      if (res.success && res.uploadUrl) {
-        await fetch(res.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-        setPayProofKey(res.objectKey || "");
+      const res = await fetch("/api/uploads/cloudinary", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.url) {
+        setPayProofKey(data.url);
         toast.success("Payment proof slip uploaded!");
       } else {
-        setPayProofKey(`demo-proof-${Date.now()}`);
+        toast.error(data.error || "Failed to upload payment proof.");
       }
     } catch {
-      setPayProofKey(`demo-proof-${Date.now()}`);
+      toast.error("Failed to upload payment proof.");
     }
   };
 
@@ -125,13 +147,45 @@ export default function OrderDetailPage() {
     );
   }
 
+  if (closedInfo) {
+    return (
+      <div className="container mx-auto px-4 py-16 max-w-lg">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs space-y-4">
+          <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-extrabold text-slate-900">
+              Order Closed ({closedInfo.status || "Completed"})
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {closedInfo.message}
+            </p>
+          </div>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+            <Link href="/requests">
+              <Button variant="outline" size="sm" className="text-xs">
+                Back to My Requests
+              </Button>
+            </Link>
+            <Link href="/products">
+              <Button size="sm" className="text-xs">
+                Start New Order
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!order) {
     return (
       <div className="container mx-auto px-4 py-20 text-center space-y-4">
         <h2 className="text-xl font-bold text-slate-900">Order not found</h2>
-        <Link href="/orders">
+        <Link href="/requests">
           <Button variant="outline" size="sm" className="text-xs">
-            Back to Orders
+            Back to My Requests
           </Button>
         </Link>
       </div>
@@ -145,12 +199,43 @@ export default function OrderDetailPage() {
     <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
-        <Link href="/orders" className="hover:text-primary transition-colors flex items-center gap-1">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Orders
+        <Link href="/requests" className="hover:text-primary transition-colors flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to My Requests
         </Link>
         <span>/</span>
         <span className="font-mono font-bold text-slate-900">{order.id}</span>
       </div>
+
+      {justConfirmed && (
+        <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="text-sm font-extrabold text-emerald-950">
+                Order Confirmed! Your Order ID is{" "}
+                <span className="font-mono underline">{order.id}</span>
+              </h2>
+              <p className="text-xs text-emerald-800">
+                Save this Order ID. You can enter it anytime in the{" "}
+                <Link href="/requests" className="font-semibold underline">
+                  My Requests
+                </Link>{" "}
+                tab to view your order details and chat with our admin team.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={copyOrderId}
+            className="bg-white border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs font-bold shrink-0 gap-1.5"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Copy Order ID
+          </Button>
+        </div>
+      )}
 
       {/* Header Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs mb-8">
@@ -164,9 +249,18 @@ export default function OrderDetailPage() {
                 {order.status}
               </Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
+            <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              Placed on {formatDate(order.createdAt)} • Converted from {order.quotationId}
+              <span>Placed on {formatDate(order.createdAt)}</span>
+              <span>•</span>
+              <span>
+                Delivery Date:{" "}
+                <strong className={order.estimatedDelivery ? "text-slate-800" : "text-amber-700"}>
+                  {order.estimatedDelivery
+                    ? formatDate(order.estimatedDelivery)
+                    : "Pending (awaiting admin confirmation)"}
+                </strong>
+              </span>
             </p>
           </div>
 
@@ -313,7 +407,33 @@ export default function OrderDetailPage() {
               <span className="text-primary font-black">{formatPHP(order.grandTotal)}</span>
             </div>
           </div>
+
+          {/* Customer & Shipping Details */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t text-xs">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                <User className="w-3 h-3" /> Customer Details
+              </span>
+              <p className="font-bold text-slate-900">{order.customerName}</p>
+              {order.company && <p className="text-slate-600">{order.company}</p>}
+              <p className="text-slate-600">{order.email}</p>
+              <p className="text-slate-600">{order.phone}</p>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                <MapPin className="w-3 h-3" /> Delivery Address
+              </span>
+              <p className="text-slate-700">{order.shippingStreet}</p>
+              <p className="text-slate-600">
+                {order.shippingCity}, {order.shippingRegion} {order.shippingPostalCode}
+              </p>
+            </div>
+          </div>
         </div>
+      </div>
+
+      <div className="mb-8">
+        <OrderChat orderId={order.id} />
       </div>
 
       {/* Simulated Payment Modal */}

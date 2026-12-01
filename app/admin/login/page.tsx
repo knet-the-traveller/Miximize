@@ -7,11 +7,11 @@ import { signIn } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { AlertCircle, Lock, Mail, ArrowRight, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
-export default function SignInPage() {
+export default function AdminLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,8 +37,8 @@ export default function SignInPage() {
       if (res.error) {
         setError(res.error.message || "Failed to sign in. Please verify your credentials.");
       } else {
-        toast.success("Welcome back to Miximize!");
-        router.push("/account");
+        toast.success("Welcome back, Admin!");
+        router.push("/admin");
         router.refresh();
       }
     } catch (err: any) {
@@ -46,11 +46,6 @@ export default function SignInPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickDemo = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword("DemoPassword123!");
   };
 
   return (
@@ -65,105 +60,73 @@ export default function SignInPage() {
               Mix<span className="text-amber-500">imize</span>
             </span>
           </Link>
-          <h1 className="text-xl font-bold text-slate-900">Sign in to your account</h1>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center justify-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-amber-500" />
+            Admin Portal Login
+          </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Access your quotations, track production orders, and manage company profiles.
+            Restricted access for Miximize administrators.
           </p>
         </div>
 
         <Card className="shadow-md border-slate-200">
           <CardHeader className="space-y-1 pb-4">
-            <CardTitle className="text-base font-semibold">Login</CardTitle>
+            <CardTitle className="text-base">Administrator Sign In</CardTitle>
             <CardDescription className="text-xs">
-              Powered by Neon Auth (Managed Better Auth)
+              Enter your admin credentials to access the dashboard.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-md flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
 
               <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-xs">
-                  Work Email
+                <Label htmlFor="email" className="text-xs font-semibold">
+                  Admin Email
                 </Label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     id="email"
                     type="email"
-                    placeholder="name@company.com"
+                    placeholder="admin@miximize.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="pl-9 text-xs"
+                    className="pl-9 text-sm"
                     required
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="text-xs">
-                    Password
-                  </Label>
-                </div>
+                <Label htmlFor="password" className="text-xs font-semibold">
+                  Password
+                </Label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     id="password"
                     type="password"
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-9 text-xs"
+                    className="pl-9 text-sm"
                     required
                   />
                 </div>
               </div>
 
-              <Button
-                type="submit"
-                className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-10 mt-2"
-                disabled={loading}
-              >
+              <Button type="submit" disabled={loading} className="w-full bg-primary hover:bg-primary/90 text-sm">
                 {loading ? "Signing in..." : "Sign In"}
-                <ArrowRight className="w-4 h-4 ml-2" />
+                <ArrowRight className="w-4 h-4 ml-1.5" />
               </Button>
             </form>
-
-            {/* Demo Quick Fill */}
-            <div className="mt-6 pt-4 border-t border-slate-100">
-              <span className="text-[11px] font-semibold text-slate-500 block mb-2">
-                Quick Demo Logins:
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemo("customer@miximize.com")}
-                  className="px-2.5 py-1.5 text-[11px] bg-slate-100 hover:bg-slate-200 rounded border border-slate-200 text-slate-700 font-medium text-left truncate"
-                >
-                  👤 Maria Santos (Customer)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemo("admin@miximize.com")}
-                  className="px-2.5 py-1.5 text-[11px] bg-amber-50 hover:bg-amber-100 rounded border border-amber-200 text-amber-800 font-medium text-left truncate"
-                >
-                  🛡️ Miximize Admin
-                </button>
-              </div>
-            </div>
           </CardContent>
-          <CardFooter className="flex justify-center border-t border-slate-100 pt-4 text-xs text-muted-foreground">
-            Don&apos;t have an account yet?{" "}
-            <Link href="/auth/sign-up" className="text-primary font-semibold ml-1 hover:underline">
-              Create an account
-            </Link>
-          </CardFooter>
         </Card>
       </div>
     </div>

@@ -5,13 +5,32 @@ interface ProductSvgProps {
   colorHex?: string | null;
   className?: string;
   size?: number | string;
+  imageIndex?: number;
+  imageUrls?: string[];
 }
+
+export const PRODUCT_GALLERY_MAP: Record<string, string[]> = {};
 
 export function ProductSvg({
   productId,
   colorHex,
   className = "w-full h-full object-contain",
+  imageIndex = 0,
+  imageUrls,
 }: ProductSvgProps) {
+  const gallery =
+    imageUrls && imageUrls.length > 0 ? imageUrls : PRODUCT_GALLERY_MAP[productId];
+  const imageSrc = gallery?.[imageIndex] ?? gallery?.[0];
+  if (imageSrc) {
+    return (
+      <img
+        src={imageSrc}
+        alt={productId.replace(/^prod-/, "")}
+        className={`${className} rounded-lg object-cover`}
+      />
+    );
+  }
+
   const primaryColor = colorHex || "#1e3a8a";
   const accentColor = "#f59e0b";
 

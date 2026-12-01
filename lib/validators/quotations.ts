@@ -51,6 +51,7 @@ export const adminQuotationPricingSchema = z.object({
   adminDiscount: z.number().min(0).default(0),
   adminGrandTotal: z.number().positive("Grand total must be positive"),
   adminNotes: z.string().max(1000).optional().default(""),
+  estimatedDelivery: z.string().optional().default(""),
   validUntilDays: z.number().int().min(1).max(90).default(30),
   itemPricings: z.array(
     z.object({

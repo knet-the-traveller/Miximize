@@ -30,6 +30,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { QuotationChat } from "@/components/quotations/QuotationChat";
 
 export default function QuotationDetailPage() {
   const params = useParams();
@@ -66,8 +67,16 @@ export default function QuotationDetailPage() {
     try {
       const res = await acceptQuotationAction(quotationId);
       if (res.success && res.orderId) {
+        try {
+          const key = "miximize_recent_orders";
+          const prev = JSON.parse(localStorage.getItem(key) || "[]");
+          const next = [res.orderId, ...(Array.isArray(prev) ? prev.filter((id) => id !== res.orderId) : [])].slice(0, 10);
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
         toast.success(`Quotation accepted! Order ${res.orderId} created.`);
-        router.push(`/orders/${res.orderId}`);
+        router.push(`/orders/${res.orderId}?confirmed=1`);
       } else {
         toast.error(res.error || "Failed to accept quotation.");
       }
@@ -148,15 +157,15 @@ export default function QuotationDetailPage() {
     );
   }
 
-  const isQuoted = quote.status === "Quoted";
+  const canConfirm = quote.status === "Quoted" || quote.status === "Submitted";
   const isAccepted = quote.status === "Accepted";
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
-        <Link href="/quotations" className="hover:text-primary transition-colors flex items-center gap-1">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Quotations
+        <Link href="/requests" className="hover:text-primary transition-colors flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to My Requests
         </Link>
         <span>/</span>
         <span className="font-mono font-bold text-slate-900">{quote.id}</span>
@@ -182,20 +191,29 @@ export default function QuotationDetailPage() {
                 {quote.status}
               </Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
+            <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              Requested on {formatDate(quote.createdAt)}
+              <span>Requested on {formatDate(quote.createdAt)}</span>
               {quote.validUntil && (
                 <>
                   <span>•</span>
                   <span>Valid until {formatDate(quote.validUntil)}</span>
                 </>
               )}
+              <span>•</span>
+              <span>
+                Delivery Date:{" "}
+                <strong className={quote.estimatedDelivery ? "text-slate-800" : "text-amber-700"}>
+                  {quote.estimatedDelivery
+                    ? formatDate(quote.estimatedDelivery)
+                    : "Pending (awaiting admin confirmation)"}
+                </strong>
+              </span>
             </p>
           </div>
 
-          {/* Action buttons if Quoted */}
-          {isQuoted && (
+          {/* Action buttons if Quoted or Submitted */}
+          {canConfirm && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={handleAccept}
@@ -203,7 +221,7 @@ export default function QuotationDetailPage() {
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Accept Proposal
+                {quote.status === "Quoted" ? "Accept Proposal & Get Order ID" : "Confirm Order & Get Order ID"}
               </Button>
               <Button
                 variant="outline"
@@ -225,9 +243,18 @@ export default function QuotationDetailPage() {
           )}
 
           {isAccepted && (
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-200">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Quotation accepted and converted to order</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Confirmed{quote.orderId ? ` — Order ${quote.orderId}` : ""}</span>
+              </div>
+              {quote.orderId && (
+                <Link href={`/orders/${quote.orderId}`}>
+                  <Button size="sm" className="text-xs gap-1.5">
+                    View Order <ArrowRight className="w-3.5 h-3.5" />
+                  </Button>
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -265,6 +292,8 @@ export default function QuotationDetailPage() {
           <p className="italic">{quote.revisionNotes}</p>
         </div>
       )}
+
+      <QuotationChat quotationId={quote.id} />
 
       {/* Items Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs mb-8">

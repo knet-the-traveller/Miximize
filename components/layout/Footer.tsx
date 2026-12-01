@@ -43,11 +43,6 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/mockups" className="hover:text-white transition-colors">
-                  3D Product Mockups
-                </Link>
-              </li>
-              <li>
                 <Link href="/basket" className="hover:text-white transition-colors">
                   Quotation Basket
                 </Link>

@@ -1,11 +1,10 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { products, productPriceTiers, productOptions, productTags, categories } from "@/lib/db/schema";
-import { eq, asc } from "drizzle-orm";
+import { products } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { FALLBACK_PRODUCTS, calculateTierPrice } from "@/lib/products";
-
-export { FALLBACK_PRODUCTS, calculateTierPrice };
+import { ensureCatalogSeeded } from "@/lib/catalog-seed";
 
 /**
  * Server action to calculate tier price asynchronously.
@@ -28,15 +27,11 @@ export async function getProductsAction(filters?: {
 }) {
   try {
     if (process.env.DATABASE_URL) {
+      await ensureCatalogSeeded();
       const dbProducts = await db.query.products.findMany({
         where: eq(products.active, true),
         with: {
           category: true,
-          priceTiers: {
-            orderBy: [asc(productPriceTiers.minQty)],
-          },
-          options: true,
-          tags: true,
         },
       });
 
@@ -54,12 +49,15 @@ export async function getProductsAction(filters?: {
           featured: p.featured,
           leadTimeDays: p.leadTimeDays,
           badgeText: p.badgeText,
-          tags: p.tags.map((t) => t.tag),
-          priceTiers: p.priceTiers.map((t) => ({
-            minQty: t.minQty,
-            discountPercent: t.discountPercent,
-            unitPrice: Number(t.unitPrice),
-          })),
+          imageUrls: Array.isArray(p.imageUrls) ? p.imageUrls : [],
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          priceTiers: (Array.isArray(p.priceTiers) ? p.priceTiers : [])
+            .map((t) => ({
+              minQty: t.minQty,
+              discountPercent: t.discountPercent,
+              unitPrice: Number(t.unitPrice),
+            }))
+            .sort((a, b) => a.minQty - b.minQty),
           options: p.options || {
             colors: [],
             printMethods: [],
@@ -185,15 +183,11 @@ export async function getProductsAction(filters?: {
 export async function getProductByIdAction(productId: string) {
   try {
     if (process.env.DATABASE_URL) {
+      await ensureCatalogSeeded();
       const p = await db.query.products.findFirst({
         where: eq(products.id, productId),
         with: {
           category: true,
-          priceTiers: {
-            orderBy: [asc(productPriceTiers.minQty)],
-          },
-          options: true,
-          tags: true,
         },
       });
 
@@ -211,12 +205,15 @@ export async function getProductByIdAction(productId: string) {
           featured: p.featured,
           leadTimeDays: p.leadTimeDays,
           badgeText: p.badgeText,
-          tags: p.tags.map((t) => t.tag),
-          priceTiers: p.priceTiers.map((t) => ({
-            minQty: t.minQty,
-            discountPercent: t.discountPercent,
-            unitPrice: Number(t.unitPrice),
-          })),
+          imageUrls: Array.isArray(p.imageUrls) ? p.imageUrls : [],
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          priceTiers: (Array.isArray(p.priceTiers) ? p.priceTiers : [])
+            .map((t) => ({
+              minQty: t.minQty,
+              discountPercent: t.discountPercent,
+              unitPrice: Number(t.unitPrice),
+            }))
+            .sort((a, b) => a.minQty - b.minQty),
           options: p.options || {
             colors: [],
             printMethods: [],

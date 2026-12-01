@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
-import { User, Building, Mail, Phone, MapPin, LogOut, FileText, Boxes, ShieldCheck } from "lucide-react";
+import { User, Building, Mail, Phone, MapPin, LogOut, Boxes } from "lucide-react";
 import { toast } from "sonner";
 
 export default function AccountPage() {
@@ -85,38 +85,20 @@ export default function AccountPage() {
       </div>
 
       {/* Quick Access Badges */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+      <div className="grid grid-cols-1 gap-4 mb-8">
         <Link
-          href="/quotations"
+          href="/requests"
           className="p-5 bg-white rounded-xl border border-slate-200 hover:border-primary transition-all shadow-xs flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-blue-50 text-primary flex items-center justify-center font-bold">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 group-hover:text-primary transition-colors">
-                Track Quotations
-              </h3>
-              <p className="text-[11px] text-slate-500">View submitted requests & price quotes</p>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-primary">View →</span>
-        </Link>
-
-        <Link
-          href="/orders"
-          className="p-5 bg-white rounded-xl border border-slate-200 hover:border-primary transition-all shadow-xs flex items-center justify-between group"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
               <Boxes className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-bold text-sm text-slate-900 group-hover:text-primary transition-colors">
-                Order Timeline Tracker
+                My Requests
               </h3>
-              <p className="text-[11px] text-slate-500">Follow live 8-stage production progress</p>
+              <p className="text-[11px] text-slate-500">View quotations, orders, updates, and messages</p>
             </div>
           </div>
           <span className="text-xs font-bold text-primary">View →</span>
