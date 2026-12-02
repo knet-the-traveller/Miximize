@@ -347,17 +347,12 @@ function ProductsContent() {
                 >
                   <div>
                     {/* Illustration / Photo Preview */}
-                    <div className="relative aspect-square p-5 bg-[#F5F0E7] flex items-center justify-center overflow-hidden">
+                    <div className="relative aspect-square bg-[#F5F0E7] overflow-hidden">
                       <ProductSvg
                         productId={prod.id}
                         imageUrls={(prod as any).imageUrls}
-                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover"
                       />
-                      {prod.badgeText && (
-                        <span className="absolute top-3 left-3 px-2.5 py-1 bg-white border border-[#E2DBD0] text-[10px] uppercase tracking-[0.14em] font-semibold text-[#1C1917]">
-                          {prod.badgeText}
-                        </span>
-                      )}
                     </div>
 
                     {/* Content */}

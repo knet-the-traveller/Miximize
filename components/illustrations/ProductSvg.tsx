@@ -26,7 +26,7 @@ export function ProductSvg({
       <img
         src={imageSrc}
         alt={productId.replace(/^prod-/, "")}
-        className={`${className} rounded-lg object-cover`}
+        className={`w-full h-full object-cover ${className}`}
       />
     );
   }

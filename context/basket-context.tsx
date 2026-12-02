@@ -16,6 +16,7 @@ export interface BasketItem {
   logoUrl?: string;
   referenceKey?: string;
   referenceUrl?: string;
+  referenceUrls?: string[];
   eventType: string;
   eventTypeOther?: string;
   targetDeliveryDate?: string;

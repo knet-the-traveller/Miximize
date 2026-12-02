@@ -43,11 +43,6 @@ export function Navbar({ user }: NavbarProps) {
       <div className="container mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
         {/* Swiss Editorial Brand Mark */}
         <Link href="/" className="flex items-center gap-3 group">
-          <img
-            src={BRAND_ASSETS.logo}
-            alt="Miximize Corporate Giveaways"
-            className="w-9 h-9 object-cover border border-[#E2DBD0] group-hover:border-[#1C1917] transition-colors"
-          />
           <div className="flex flex-col">
             <span className="font-serif text-2xl font-semibold leading-none tracking-[0.06em] text-[#1C1917]">
               MIXIMIZE
@@ -99,10 +94,10 @@ export function Navbar({ user }: NavbarProps) {
         <div className="hidden md:flex items-center gap-3">
           <Link
             href="/basket"
-            className="inline-flex items-center gap-2.5 px-3.5 py-2 border border-[#E2DBD0] bg-[#FAF7F2] hover:border-[#1C1917] hover:bg-white transition-colors text-xs uppercase tracking-[0.12em] font-semibold text-[#1C1917]"
+            className="inline-flex items-center gap-2.5 px-3.5 py-2 transition-colors text-xs uppercase tracking-[0.12em] font-semibold text-[#1C1917]"
           >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Basket</span>
+            <ShoppingBag className="w-5 h-5" />
+         
             {itemCount > 0 && (
               <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-[#C84B09]">
                 {itemCount}

@@ -35,9 +35,6 @@ export default async function HomePage() {
             {/* Left Column: Editorial Display Headline + Floating Product Spotlight */}
             <div className="lg:col-span-6 flex flex-col justify-between space-y-10">
               <div>
-                <span className="inline-block text-[11px] uppercase tracking-[0.22em] text-[#C84B09] font-semibold mb-4">
-                  Miximize Corporate Giveaways
-                </span>
                 <h1 className="font-serif text-5xl sm:text-6xl lg:text-[4.5rem] font-normal leading-[1.03] tracking-[-0.02em] text-[#1C1917]">
                   Give More.
                   <br />
@@ -62,11 +59,11 @@ export default async function HomePage() {
                       </p>
                     </div>
                   </div>
-                  <div className="aspect-[4/3] bg-[#FAF7F2] border border-[#EFE9DF] flex items-center justify-center p-3 overflow-hidden">
+                  <div className="aspect-[4/3] bg-[#FAF7F2] overflow-hidden">
                     <ProductSvg
                       productId={heroSpotlight.id}
                       imageUrls={heroSpotlight.imageUrls}
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover"
                     />
                   </div>
                   <Link
@@ -121,38 +118,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Architectural Metrics Strip */}
-      <section className="border-b border-[#E2DBD0] bg-white">
-        <div className="container mx-auto px-4 sm:px-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#E2DBD0]">
-            <div className="py-6 md:px-6 first:pl-0">
-              <p className="font-serif text-3xl font-semibold text-[#1C1917]">18+</p>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-[#78716C] mt-1">
-                Curated Product Lines
-              </p>
-            </div>
-            <div className="py-6 md:px-6">
-              <p className="font-serif text-3xl font-semibold text-[#1C1917]">30–100</p>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-[#78716C] mt-1">
-                Flexible Factory MOQs
-              </p>
-            </div>
-            <div className="py-6 md:px-6">
-              <p className="font-serif text-3xl font-semibold text-[#C84B09]">Up to 35%</p>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-[#78716C] mt-1">
-                Bulk Volume Discounts
-              </p>
-            </div>
-            <div className="py-6 md:px-6">
-              <p className="font-serif text-3xl font-semibold text-[#1C1917]">Nationwide</p>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-[#78716C] mt-1">
-                Fixed-Rate PH Shipping
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Featured Corporate Giveaways */}
       <section className="py-16 bg-[#FAF7F2]">
         <div className="container mx-auto px-4 sm:px-6">
@@ -179,15 +144,12 @@ export default async function HomePage() {
                 key={item.id}
                 className="bg-white border border-[#E2DBD0] hover:border-[#1C1917] transition-colors group flex flex-col"
               >
-                <div className="relative aspect-square p-5 bg-[#F5F0E7] flex items-center justify-center overflow-hidden">
+                <div className="relative aspect-square bg-[#F5F0E7] overflow-hidden">
                   <ProductSvg
                     productId={item.id}
                     imageUrls={item.imageUrls}
-                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-cover"
                   />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 bg-white border border-[#E2DBD0] text-[10px] uppercase tracking-[0.14em] font-semibold text-[#1C1917]">
-                    {item.badge}
-                  </span>
                 </div>
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
@@ -249,7 +211,7 @@ export default async function HomePage() {
                 <img
                   src={adUrl}
                   alt={`Miximize Marketing Campaign ${idx + 1}`}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  className="w-full h-full object-cover"
                   loading="lazy"
                 />
               </div>
