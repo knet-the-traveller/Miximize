@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { CampaignShowcase } from "@/components/home/CampaignShowcase";
 import { getProductsAction } from "@/lib/actions/products";
 import { BRAND_ASSETS } from "@/lib/products";
 import { ArrowRight, Plus, CheckCircle } from "lucide-react";
@@ -79,14 +80,13 @@ export default async function HomePage() {
 
             {/* Right Column: Hero Visual + Editorial Copy + Rectangular CTAs */}
             <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
-              <div className="relative border border-[#D8CEBE] bg-white p-2">
+              <div className="relative p-2">
                 <img
                   src={BRAND_ASSETS.hero}
                   alt="Miximize Marketing Corporate Giveaways"
                   className="w-full h-auto object-cover"
                 />
                 <div className="hidden sm:flex items-center gap-2.5 bg-[#1C1917] text-[#FAF7F2] px-3.5 py-2 absolute -bottom-4 right-4 border border-[#3A3532]">
-                  <span className="text-sm font-serif font-semibold">500+</span>
                   <span className="text-[10px] uppercase tracking-[0.16em] text-[#D6D0C4]">
                     Corporate Orders
                   </span>
@@ -123,9 +123,6 @@ export default async function HomePage() {
         <div className="container mx-auto px-4 sm:px-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 pb-4 border-b border-[#E2DBD0]">
             <div>
-              <span className="text-[11px] font-semibold text-[#C84B09] tracking-[0.2em] uppercase">
-                Curated Selection
-              </span>
               <h2 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
                 Featured Corporate Giveaways
               </h2>
@@ -184,49 +181,12 @@ export default async function HomePage() {
       </section>
 
       {/* Featured Campaigns & Services */}
-      <section id="campaigns" className="py-16 bg-white border-y border-[#E2DBD0]">
-        <div className="container mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 pb-4 border-b border-[#E2DBD0]">
-            <div>
-              <span className="text-[11px] font-semibold text-[#C84B09] tracking-[0.2em] uppercase">
-                Miximize Showcase
-              </span>
-              <h2 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
-                Featured Campaigns &amp; Services
-              </h2>
-            </div>
-            <Link
-              href="/products"
-              className="mt-4 sm:mt-0 text-xs uppercase tracking-[0.14em] font-semibold text-[#1C1917] hover:text-[#C84B09] inline-flex items-center gap-1.5 transition-colors"
-            >
-              Browse catalog <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-            {BRAND_ASSETS.ads.map((adUrl, idx) => (
-              <div
-                key={adUrl}
-                className="group relative aspect-square overflow-hidden border border-[#E2DBD0] bg-[#FAF7F2]"
-              >
-                <img
-                  src={adUrl}
-                  alt={`Miximize Marketing Campaign ${idx + 1}`}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <CampaignShowcase ads={BRAND_ASSETS.ads} />
 
       {/* How Miximize Works */}
       <section className="py-16 bg-[#FAF7F2]">
-        <div className="container mx-auto px-4 sm:px-6 max-w-6xl">
+        <div className="container mx-auto px-4 sm:px-6">
           <div className="mb-12 pb-4 border-b border-[#E2DBD0]">
-            <span className="text-[11px] font-semibold text-[#C84B09] tracking-[0.2em] uppercase">
-              Streamlined Procurement
-            </span>
             <h2 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
               How Miximize Works
             </h2>
@@ -268,10 +228,7 @@ export default async function HomePage() {
                   </h3>
                   <p className="text-xs text-[#57534E] leading-relaxed">{item.desc}</p>
                 </div>
-                <div className="mt-6 pt-3 border-t border-[#F2ECE1] flex items-center gap-1.5 text-[10px] uppercase tracking-[0.14em] text-[#78716C]">
-                  <CheckCircle className="w-3 h-3 text-[#C84B09]" />
-                  <span>Verified Workflow</span>
-                </div>
+             
               </div>
             ))}
           </div>

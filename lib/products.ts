@@ -3,12 +3,10 @@ export const BRAND_ASSETS = {
   hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize_hero.jpg",
   ads: [
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_1.jpg",
-    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_2.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_3.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_4.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_5.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_6.jpg",
-    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_7.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_8.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_9.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_10.jpg",

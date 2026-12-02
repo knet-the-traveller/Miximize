@@ -74,7 +74,7 @@ export function AssistantWidget() {
           className="rounded-full h-14 w-14 bg-primary text-white shadow-xl hover:bg-primary/90 flex items-center justify-center p-0 transition-transform hover:scale-105"
           aria-label="Open AI Assistant"
         >
-          <Sparkles className="w-6 h-6 text-amber-400" />
+          <MessageSquare className="w-6 h-6 text-[#FAF7F2]" />
         </Button>
       )}
 
@@ -85,7 +85,7 @@ export function AssistantWidget() {
           <div className="bg-primary px-4 py-3 flex items-center justify-between text-white">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-amber-400" />
+                <MessageSquare className="w-4 h-4 text-[#FAF7F2]" />
               </div>
               <div>
                 <h3 className="font-bold text-sm">Miximize Assistant</h3>

@@ -139,12 +139,6 @@ export default function RequestsPage() {
     <main className="container mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-8">
       <div className="flex flex-col justify-between gap-4 border-b border-[#E2DBD0] pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C84B09]">
-            Client Portal
-          </p>
-          <h1 className="mt-1 font-serif text-4xl font-normal tracking-tight text-[#1C1917]">
-            My Requests
-          </h1>
           <p className="mt-2 text-sm text-[#57534E]">
             Enter your Order ID to view your order details, track progress, and chat with our team.
           </p>
@@ -238,7 +232,7 @@ export default function RequestsPage() {
             <Link
               key={`${entry.kind}-${entry.id}`}
               href={entry.href}
-              className="block rounded-xl border border-slate-200 bg-white p-5 transition hover:border-primary hover:shadow-sm"
+              className="block border border-slate-200 bg-white p-5 transition hover:border-primary hover:shadow-sm"
             >
               <div className="flex items-center gap-4">
                 <div

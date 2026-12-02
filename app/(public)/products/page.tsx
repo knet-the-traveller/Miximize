@@ -149,12 +149,6 @@ function ProductsContent() {
         </div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <span className="text-[11px] uppercase tracking-[0.2em] text-[#C84B09] font-semibold">
-              Catalog
-            </span>
-            <h1 className="font-serif text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
-              Corporate Giveaway Products
-            </h1>
             <p className="text-sm text-[#57534E] mt-1.5 max-w-2xl">
               Browse customizable corporate giveaways with verified tiered pricing, flexible MOQs, and instant quotation basket.
             </p>
@@ -252,7 +246,7 @@ function ProductsContent() {
         {/* Products Grid Area */}
         <div className="lg:col-span-3 space-y-6">
           {/* Top Control Bar */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             {/* Search Input */}
             <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />

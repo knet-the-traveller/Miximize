@@ -334,17 +334,17 @@ export default function ProductDetailPage() {
                       type="button"
                       onClick={handlePrev}
                       aria-label="Previous design"
-                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-white hover:bg-[#1C1917] border border-[#E2DBD0] flex items-center justify-center text-[#1C1917] hover:text-white transition-colors"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-[#1C1917]/75 hover:text-[#1C1917] transition-colors"
                     >
-                      <ChevronLeft className="w-5 h-5" />
+                      <ChevronLeft className="w-6 h-6" />
                     </button>
                     <button
                       type="button"
                       onClick={handleNext}
                       aria-label="Next design"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-white hover:bg-[#1C1917] border border-[#E2DBD0] flex items-center justify-center text-[#1C1917] hover:text-white transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-[#1C1917]/75 hover:text-[#1C1917] transition-colors"
                     >
-                      <ChevronRight className="w-5 h-5" />
+                      <ChevronRight className="w-6 h-6" />
                     </button>
                     <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-[#1C1917] text-[#FAF7F2] text-[10px] uppercase tracking-[0.14em] font-semibold px-3 py-1">
                       <span>
