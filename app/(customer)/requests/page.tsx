@@ -137,15 +137,15 @@ export default function RequestsPage() {
 
   return (
     <main className="container mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-8">
-      <div className="flex flex-col justify-between gap-4 border-b pb-6 sm:flex-row sm:items-end">
+      <div className="flex flex-col justify-between gap-4 border-b border-[#E2DBD0] pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-            Customer portal
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C84B09]">
+            Client Portal
           </p>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="mt-1 font-serif text-4xl font-normal tracking-tight text-[#1C1917]">
             My Requests
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm text-[#57534E]">
             Enter your Order ID to view your order details, track progress, and chat with our team.
           </p>
         </div>
@@ -157,7 +157,7 @@ export default function RequestsPage() {
       </div>
 
       {/* Order ID Lookup Box */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+      <section className="border border-[#E2DBD0] bg-white p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-900">
             Track an Order by Order ID

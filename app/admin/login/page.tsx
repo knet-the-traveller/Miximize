@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "@/lib/auth/client";
+import { BRAND_ASSETS } from "@/lib/products";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,19 +50,21 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-slate-50">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-[#FAF7F2]">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
-          <Link href="/" className="inline-flex items-center gap-2 mb-2">
-            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-lg shadow">
-              M
-            </div>
-            <span className="font-extrabold text-2xl text-slate-900 tracking-tight">
-              Mix<span className="text-amber-500">imize</span>
+          <Link href="/" className="inline-flex items-center gap-3 mb-3">
+            <img
+              src={BRAND_ASSETS.logo}
+              alt="Miximize Corporate Giveaways"
+              className="w-10 h-10 object-cover border border-[#E2DBD0]"
+            />
+            <span className="font-serif text-3xl font-semibold tracking-[0.06em] text-[#1C1917]">
+              MIXIMIZE
             </span>
           </Link>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center justify-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-amber-500" />
+          <h1 className="font-serif text-2xl font-normal text-[#1C1917] flex items-center justify-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#C84B09]" />
             Admin Portal Login
           </h1>
           <p className="text-xs text-muted-foreground mt-1">

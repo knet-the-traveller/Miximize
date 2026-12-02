@@ -11,27 +11,44 @@ const config: Config = {
   theme: {
     container: {
       center: true,
-      padding: "1rem",
+      padding: "1.25rem",
       screens: {
-        "2xl": "1280px",
+        "2xl": "1320px",
       },
     },
     extend: {
+      fontFamily: {
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        serif: ["var(--font-serif)", "Georgia", "serif"],
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        sand: {
+          50: "#FAF7F2",
+          100: "#F2ECE1",
+          200: "#E8DFD1",
+          300: "#D6C9B6",
+        },
+        terracotta: {
+          DEFAULT: "#C84B09",
+          50: "#FFF4ED",
+          100: "#FFE6D5",
+          600: "#C84B09",
+          700: "#9E3905",
+        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
-          50: "#eff6ff",
-          100: "#dbeafe",
-          500: "#3b82f6",
-          700: "#1d4ed8",
-          800: "#1e40af",
-          900: "#1e3a8a",
+          50: "#FAF7F2",
+          100: "#F2ECE1",
+          500: "#44403C",
+          700: "#292524",
+          800: "#1C1917",
+          900: "#1C1917",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -48,8 +65,8 @@ const config: Config = {
         accent: {
           DEFAULT: "hsl(var(--accent))",
           foreground: "hsl(var(--accent-foreground))",
-          500: "#f59e0b",
-          600: "#d97706",
+          500: "#C84B09",
+          600: "#9E3905",
         },
         popover: {
           DEFAULT: "hsl(var(--popover))",
@@ -62,8 +79,8 @@ const config: Config = {
       },
       borderRadius: {
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        md: "var(--radius)",
+        sm: "var(--radius)",
       },
     },
   },

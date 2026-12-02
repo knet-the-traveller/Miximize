@@ -354,7 +354,7 @@ export default function ProductDetailPage() {
               setImageIndex((prev) => (prev + 1) % gallery.length);
 
             return (
-              <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs flex items-center justify-center aspect-square relative group">
+              <div className="bg-[#F5F0E7] border border-[#E2DBD0] p-8 flex items-center justify-center aspect-square relative group">
                 <ProductSvg
                   productId={product.id}
                   colorHex={selectedColorHex}
@@ -463,15 +463,15 @@ export default function ProductDetailPage() {
         </div>
 
         {/* Right Column: Customization & Quotation Request Form (7 cols) */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
-          <div className="pb-6 border-b border-slate-200 mb-6">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+        <div className="lg:col-span-7 bg-white border border-[#E2DBD0] p-6 sm:p-8">
+          <div className="pb-6 border-b border-[#E2DBD0] mb-6">
+            <span className="text-[11px] font-semibold text-[#C84B09] uppercase tracking-[0.2em]">
               {product.category}
             </span>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
               {product.name}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#57534E] mt-2 leading-relaxed">
               {product.description}
             </p>
           </div>

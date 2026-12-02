@@ -1,40 +1,45 @@
 import React from "react";
 import Link from "next/link";
 import { BRAND_ASSETS } from "@/lib/products";
-import { Mail, Phone, MapPin, ShieldCheck, HeartHandshake, Sparkles } from "lucide-react";
+import { Mail, Phone, MapPin, ShieldCheck } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer className="border-t bg-slate-900 text-slate-300 text-sm">
-      <div className="container mx-auto px-4 sm:px-6 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+    <footer className="border-t border-[#E2DBD0] bg-[#1C1917] text-[#D6D0C4] text-sm">
+      <div className="container mx-auto px-4 sm:px-6 py-14">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
           {/* Brand Info */}
           <div className="space-y-4 md:col-span-1">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               <img
                 src={BRAND_ASSETS.logo}
                 alt="Miximize Corporate Giveaways"
-                className="w-9 h-9 rounded-lg object-cover border border-slate-700 shadow"
+                className="w-10 h-10 object-cover border border-[#3A3532]"
               />
-              <span className="font-extrabold text-xl text-white tracking-tight">
-                Mix<span className="text-amber-500">imize</span>
-              </span>
+              <div>
+                <span className="font-serif text-xl font-semibold tracking-[0.06em] text-white block leading-none">
+                  MIXIMIZE
+                </span>
+                <span className="text-[9px] uppercase tracking-[0.2em] text-[#E66C2C] font-semibold mt-1 block">
+                  Corporate Giveaways
+                </span>
+              </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Give more. Brand better. The trusted corporate giveaways and custom merchandise procurement platform for modern businesses in the Philippines.
+            <p className="text-xs text-[#A8A095] leading-relaxed">
+              Give more. Brand better. Precision-crafted corporate giveaways and custom merchandise for forward-thinking Philippine businesses.
             </p>
-            <div className="flex items-center gap-3 text-xs text-slate-400">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>DTI & BIR Registered Supplier</span>
+            <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.1em] text-[#D6D0C4]">
+              <ShieldCheck className="w-4 h-4 text-[#E66C2C]" />
+              <span>DTI &amp; BIR Registered Supplier</span>
             </div>
           </div>
 
-          {/* Quick Links */}
+          {/* Explore */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Explore
+            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+              Catalog
             </h4>
-            <ul className="space-y-2 text-xs">
+            <ul className="space-y-2.5 text-xs text-[#A8A095]">
               <li>
                 <Link href="/" className="hover:text-white transition-colors">
                   Home Overview
@@ -42,7 +47,7 @@ export function Footer() {
               </li>
               <li>
                 <Link href="/products" className="hover:text-white transition-colors">
-                  Products
+                  All Products
                 </Link>
               </li>
               <li>
@@ -55,58 +60,53 @@ export function Footer() {
 
           {/* Customer Portal */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Customer Services
+            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+              Client Portal
             </h4>
-            <ul className="space-y-2 text-xs">
+            <ul className="space-y-2.5 text-xs text-[#A8A095]">
+              <li>
+                <Link href="/requests" className="hover:text-white transition-colors">
+                  Track Orders &amp; Quotations
+                </Link>
+              </li>
               <li>
                 <Link href="/quotations" className="hover:text-white transition-colors">
-                  Track Quotations
+                  Quotations History
                 </Link>
               </li>
               <li>
                 <Link href="/orders" className="hover:text-white transition-colors">
-                  Order Status Timeline
+                  Production Timeline
                 </Link>
-              </li>
-              <li>
-                <Link href="/account" className="hover:text-white transition-colors">
-                  My Profile & History
-                </Link>
-              </li>
-              <li>
-                <span className="text-slate-500">Sample data for demonstration</span>
               </li>
             </ul>
           </div>
 
           {/* Contact Details */}
           <div className="space-y-3">
-            <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Corporate Office
+            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+              Miximize Marketing
             </h4>
-            <div className="space-y-2 text-xs text-slate-400">
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <span>123 Ayala Ave, Makati Central Business District, Metro Manila</span>
+            <div className="space-y-2.5 text-xs text-[#A8A095]">
+              <div className="flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-[#E66C2C] shrink-0 mt-0.5" />
+                <span>Metro Manila &amp; Nationwide PH Delivery</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-amber-500 shrink-0" />
-                <span>+63 2 8888 6494 (Mon-Fri 8:30-5:30)</span>
+              <div className="flex items-center gap-2.5">
+                <Phone className="w-4 h-4 text-[#E66C2C] shrink-0" />
+                <span>0917 598 6162</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-amber-500 shrink-0" />
-                <span>sales@miximize.com</span>
+              <div className="flex items-center gap-2.5">
+                <Mail className="w-4 h-4 text-[#E66C2C] shrink-0" />
+                <span>miximizemarketing@gmail.com</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-12 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
-          <p>© {new Date().getFullYear()} Miximize Corporate Supplies. All rights reserved.</p>
-          <p className="flex items-center gap-1">
-            Built with modern Next.js, Neon PostgreSQL & Tailwind CSS.
-          </p>
+        <div className="mt-12 pt-6 border-t border-[#2E2A27] flex flex-col sm:flex-row items-center justify-between text-[11px] text-[#78716C] gap-4">
+          <p>© {new Date().getFullYear()} Miximize Marketing. All rights reserved.</p>
+          <p className="uppercase tracking-[0.14em]">Give more · Brand better</p>
         </div>
       </div>
     </footer>

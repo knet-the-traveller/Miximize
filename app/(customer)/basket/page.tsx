@@ -153,13 +153,16 @@ export default function BasketPage() {
         <span className="text-slate-900 font-semibold">Quotation Basket</span>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-4 border-b">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-5 border-b border-[#E2DBD0]">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5">
-            <ShoppingBag className="w-7 h-7 text-primary" />
+          <span className="text-[11px] uppercase tracking-[0.2em] text-[#C84B09] font-semibold block mb-1">
+            Order Summary
+          </span>
+          <h1 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight flex items-center gap-3">
+            <ShoppingBag className="w-7 h-7 text-[#1C1917]" />
             Quotation Basket
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          <p className="text-xs sm:text-sm text-[#57534E] mt-1">
             Review your customized giveaways, enter your delivery address, and request verified pricing.
           </p>
         </div>
@@ -187,10 +190,10 @@ export default function BasketPage() {
               {items.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
+                  className="bg-white border border-[#E2DBD0] p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
                 >
                   <div className="flex items-start gap-4">
-                    <div className="w-16 h-16 rounded-lg bg-slate-50 border p-2 shrink-0 flex items-center justify-center">
+                    <div className="w-16 h-16 bg-[#F5F0E7] border border-[#E2DBD0] p-2 shrink-0 flex items-center justify-center">
                       <ProductSvg productId={item.productId} className="w-12 h-12" />
                     </div>
                     <div className="space-y-1">

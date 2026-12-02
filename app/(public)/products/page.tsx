@@ -12,7 +12,16 @@ import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles } fr
 import { FALLBACK_PRODUCTS } from "@/lib/products";
 import { getProductsAction } from "@/lib/actions/products";
 
-const CATEGORIES = ["All", "Accessories", "Stationery", "Drinkware", "Apparel", "Bags"];
+const CATEGORIES = [
+  "All",
+  "Accessories",
+  "Apparel",
+  "Bags",
+  "Corporate Gifts",
+  "Drinkware",
+  "Stationery",
+  "Wellness",
+];
 
 const EVENT_TAGS = [
   "seminar",
@@ -140,11 +149,14 @@ function ProductsContent() {
         </div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">
+            <span className="text-[11px] uppercase tracking-[0.2em] text-[#C84B09] font-semibold">
+              Catalog
+            </span>
+            <h1 className="font-serif text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
               Corporate Giveaway Products
             </h1>
-            <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-              Browse customizable corporate giveaways with verified factory tiered pricing, minimum order quantities, and instant quotation basket.
+            <p className="text-sm text-[#57534E] mt-1.5 max-w-2xl">
+              Browse customizable corporate giveaways with verified tiered pricing, flexible MOQs, and instant quotation basket.
             </p>
           </div>
         </div>
@@ -152,7 +164,7 @@ function ProductsContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Sidebar Filters (Desktop) */}
-        <aside className="hidden lg:block space-y-6 bg-white p-6 rounded-xl border border-slate-200 shadow-xs h-fit sticky top-20">
+        <aside className="hidden lg:block space-y-6 bg-white p-6 border border-[#E2DBD0] h-fit sticky top-20">
           <div className="flex items-center justify-between pb-3 border-b">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-primary" />
@@ -212,22 +224,6 @@ function ProductsContent() {
               <span>₱50</span>
               <span>₱500+</span>
             </div>
-          </div>
-
-          {/* Availability */}
-          <div className="space-y-2 pt-2 border-t">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-              Stock Availability
-            </span>
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={inStockOnly}
-                onChange={(e) => setInStockOnly(e.target.checked)}
-                className="rounded border-slate-300 text-primary focus:ring-primary w-4 h-4"
-              />
-              <span>In stock items only</span>
-            </label>
           </div>
 
           {/* Event Tags */}
@@ -347,31 +343,29 @@ function ProductsContent() {
               {filteredProducts.map((prod) => (
                 <div
                   key={prod.id}
-                  className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all group flex flex-col justify-between"
+                  className="bg-white border border-[#E2DBD0] hover:border-[#1C1917] transition-colors group flex flex-col justify-between"
                 >
                   <div>
-                    {/* Illustration Preview */}
-                    <div className="relative aspect-square p-6 bg-slate-50 flex items-center justify-center">
+                    {/* Illustration / Photo Preview */}
+                    <div className="relative aspect-square p-5 bg-[#F5F0E7] flex items-center justify-center overflow-hidden">
                       <ProductSvg
                         productId={prod.id}
                         imageUrls={(prod as any).imageUrls}
-                        className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform"
+                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                       />
                       {prod.badgeText && (
-                        <span className="absolute top-3 right-3">
-                          <Badge variant="secondary" className="text-[10px] font-semibold bg-white/90 shadow-xs">
-                            {prod.badgeText}
-                          </Badge>
+                        <span className="absolute top-3 left-3 px-2.5 py-1 bg-white border border-[#E2DBD0] text-[10px] uppercase tracking-[0.14em] font-semibold text-[#1C1917]">
+                          {prod.badgeText}
                         </span>
                       )}
                     </div>
 
                     {/* Content */}
                     <div className="p-5 space-y-2">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      <span className="text-[10px] font-semibold text-[#78716C] uppercase tracking-[0.16em]">
                         {prod.category}
                       </span>
-                      <h3 className="font-bold text-slate-900 text-sm line-clamp-1 group-hover:text-primary transition-colors">
+                      <h3 className="font-serif text-lg font-semibold text-[#1C1917] line-clamp-1 group-hover:text-[#C84B09] transition-colors">
                         {prod.name}
                       </h3>
                       <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
@@ -387,9 +381,7 @@ function ProductsContent() {
                       <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
                         <span>MOQ: <strong>{prod.minQty} pcs</strong></span>
                         <span>•</span>
-                        <span className={prod.stock > 0 ? "text-emerald-600 font-medium" : "text-red-500"}>
-                          {prod.stock > 100 ? "In Stock" : prod.stock > 0 ? "Low Stock" : "Out of Stock"}
-                        </span>
+                        <span className="text-emerald-700 font-medium">Available for Custom Order</span>
                       </div>
                     </div>
                   </div>

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { formatPHP, formatDate, formatEventType } from "@/lib/utils";
-import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { BRAND_ASSETS, FALLBACK_PRODUCTS } from "@/lib/products";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { toast } from "sonner";
 import {
@@ -659,18 +659,24 @@ export default function AdminPage() {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#FAF7F2] flex flex-col md:flex-row">
       {/* SIDEBAR NAVIGATION */}
-      <aside className="w-full md:w-64 bg-slate-900 text-white shrink-0 flex flex-col justify-between">
+      <aside className="w-full md:w-64 bg-[#1C1917] text-[#FAF7F2] shrink-0 flex flex-col justify-between border-r border-[#2E2A27]">
         <div>
-          <div className="p-6 border-b border-slate-800">
+          <div className="p-6 border-b border-[#2E2A27]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-500 text-slate-900 font-extrabold flex items-center justify-center text-xl">
-                M
-              </div>
+              <img
+                src={BRAND_ASSETS.logo}
+                alt="Miximize"
+                className="w-10 h-10 object-cover border border-[#3A3532]"
+              />
               <div>
-                <h2 className="font-bold text-lg text-white leading-tight">Admin Console</h2>
-                <p className="text-xs text-slate-400">Miximize Operations</p>
+                <h2 className="font-serif text-xl font-semibold text-white leading-tight tracking-wide">
+                  Admin Console
+                </h2>
+                <p className="text-[10px] uppercase tracking-[0.18em] text-[#E66C2C] mt-0.5">
+                  Miximize Operations
+                </p>
               </div>
             </div>
           </div>
