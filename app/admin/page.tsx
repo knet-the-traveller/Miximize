@@ -29,16 +29,19 @@ import {
   AlertTriangle,
   Send,
   ChevronDown,
+  X,
 } from "lucide-react";
 
 import {
   getAdminOverviewAction,
   respondToQuotationAction,
-  updateProductStockAction,
   saveFaqAction,
   deleteFaqAction,
   replyToInquiryAction,
-  getCustomersAction,
+  getAdminsAction,
+  createAdminAccountAction,
+  changeAdminPasswordAction,
+  deleteAdminAccountAction,
   getFaqsAdminAction,
   getInquiriesAdminAction,
   getAdminConversationsAction,
@@ -46,6 +49,7 @@ import {
   saveProductAction,
   resetDemoDataAction,
 } from "@/lib/actions/admin";
+import { signOut } from "@/lib/auth/client";
 import { getQuotationsAction, sendQuotationMessageAction } from "@/lib/actions/quotations";
 import {
   getOrdersAction,
@@ -57,7 +61,7 @@ import { getProductsAction } from "@/lib/actions/products";
 
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<
-    "overview" | "quotations" | "orders" | "products" | "inventory" | "faqs" | "customers" | "inquiries" | "shipping"
+    "overview" | "quotations" | "orders" | "products" | "faqs" | "admins" | "inquiries" | "shipping"
   >("overview");
 
   // State collections
@@ -73,7 +77,28 @@ export default function AdminPage() {
   const [ordersList, setOrdersList] = useState<any[]>([]);
   const [productsList, setProductsList] = useState<any[]>(FALLBACK_PRODUCTS);
   const [faqsList, setFaqsList] = useState<any[]>([]);
-  const [customersList, setCustomersList] = useState<any[]>([]);
+  const [adminsList, setAdminsList] = useState<any[]>([]);
+  const [currentAdminId, setCurrentAdminId] = useState<string | null>(null);
+  const [superAdminId, setSuperAdminId] = useState<string | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  // Admin Management Modals
+  const [createAdminModalOpen, setCreateAdminModalOpen] = useState(false);
+  const [newAdminForm, setNewAdminForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    password: "",
+  });
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  const [passwordModalAdmin, setPasswordModalAdmin] = useState<any | null>(null);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [changingPassword, setChangingPassword] = useState(false);
   const [inquiriesList, setInquiriesList] = useState<any[]>([]);
   const [orderThreads, setOrderThreads] = useState<any[]>([]);
   const [quotationThreads, setQuotationThreads] = useState<any[]>([]);
@@ -145,14 +170,14 @@ export default function AdminPage() {
     setLoading(true);
     setAuthError(null);
     try {
-      const [overviewRes, quotesRes, ordersRes, prodsRes, faqsRes, custsRes, inqRes, convRes, shipRes] =
+      const [overviewRes, quotesRes, ordersRes, prodsRes, faqsRes, adminsRes, inqRes, convRes, shipRes] =
         await Promise.all([
           getAdminOverviewAction(),
           getQuotationsAction(),
           getOrdersAction(),
           getProductsAction(),
           getFaqsAdminAction(),
-          getCustomersAction(),
+          getAdminsAction(),
           getInquiriesAdminAction(),
           getAdminConversationsAction(),
           getShippingRatesAdminAction(),
@@ -170,7 +195,12 @@ export default function AdminPage() {
       if (ordersRes?.orders) setOrdersList(ordersRes.orders);
       if (Array.isArray(prodsRes) && prodsRes.length > 0) setProductsList(prodsRes);
       if (faqsRes?.faqs) setFaqsList(faqsRes.faqs);
-      if (custsRes?.customers) setCustomersList(custsRes.customers);
+      if (adminsRes?.admins) {
+        setAdminsList(adminsRes.admins);
+        setCurrentAdminId(adminsRes.currentAdminId || null);
+        setSuperAdminId(adminsRes.superAdminId || null);
+        setIsSuperAdmin(Boolean(adminsRes.isSuperAdmin));
+      }
       if (inqRes?.inquiries) setInquiriesList(inqRes.inquiries);
       if (convRes?.orderThreads) {
         setOrderThreads(convRes.orderThreads);
@@ -417,20 +447,6 @@ export default function AdminPage() {
     }
   };
 
-  // Handlers for Stock Adjustment
-  const handleUpdateStock = async (productId: string, currentStock: number, delta: number) => {
-    const newStock = Math.max(0, currentStock + delta);
-    const res = await updateProductStockAction(productId, newStock);
-    if (res.success) {
-      toast.success(`Stock updated to ${newStock}`);
-      setProductsList((prev) =>
-        prev.map((p) => (p.id === productId ? { ...p, stock: newStock } : p))
-      );
-    } else {
-      toast.error(res.error || "Failed to update stock");
-    }
-  };
-
   // Handlers for FAQs
   const handleSaveFaq = async () => {
     if (!faqForm.question || !faqForm.answer) {
@@ -665,9 +681,8 @@ export default function AdminPage() {
               { id: "quotations", label: "Quotations", icon: FileSpreadsheet, badge: metrics.pendingQuotes },
               { id: "orders", label: "Orders & Timeline", icon: Package, badge: metrics.activeOrders },
               { id: "products", label: "Products CRUD", icon: Layers },
-              { id: "inventory", label: "Inventory Stock", icon: Boxes },
               { id: "faqs", label: "AI Knowledge FAQs", icon: HelpCircle },
-              { id: "customers", label: "Customers", icon: Users },
+              { id: "admins", label: "Admins", icon: Users },
               { id: "inquiries", label: "Inquiries", icon: MessageSquare, badge: metrics.openInquiries },
               { id: "shipping", label: "Shipping Rates", icon: Truck },
             ].map((tab) => {
@@ -780,9 +795,9 @@ export default function AdminPage() {
               </div>
 
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Customers</div>
-                <div className="text-2xl font-extrabold text-emerald-600 mt-2">{customersList.length || 1}</div>
-                <div className="text-xs text-slate-400 mt-1">Registered corporate buyers</div>
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Admins</div>
+                <div className="text-2xl font-extrabold text-emerald-600 mt-2">{adminsList.length || 1}</div>
+                <div className="text-xs text-slate-400 mt-1">Authorized admin accounts</div>
               </div>
             </div>
 
@@ -1240,7 +1255,6 @@ export default function AdminPage() {
                       <th className="px-4 py-3">Category</th>
                       <th className="px-4 py-3">Base Price</th>
                       <th className="px-4 py-3">MOQ</th>
-                      <th className="px-4 py-3">Stock Available</th>
                       <th className="px-4 py-3">Colors</th>
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
@@ -1266,19 +1280,6 @@ export default function AdminPage() {
                         <td className="px-4 py-3 capitalize text-slate-600">{p.categorySlug || p.categoryId || p.category}</td>
                         <td className="px-4 py-3 font-semibold text-slate-900">{formatPHP(p.basePrice)}</td>
                         <td className="px-4 py-3 text-slate-600">{p.minQty} pcs</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded font-semibold text-[10px] ${
-                              p.stock > 50
-                                ? "bg-emerald-100 text-emerald-800"
-                                : p.stock > 0
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-rose-100 text-rose-800"
-                            }`}
-                          >
-                            {p.stock} units
-                          </span>
-                        </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">
                             {(p.options?.colors || []).slice(0, 5).map((c: any, idx: number) => (
@@ -1327,83 +1328,6 @@ export default function AdminPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================= TAB: INVENTORY ================= */}
-        {activeTab === "inventory" && (
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Inventory Management &amp; Stock Levels</h1>
-              <p className="text-sm text-slate-500">
-                Direct stock level adjustments for all corporate giveaway items.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {productsList.map((p) => {
-                const isLow = p.stock > 0 && p.stock < 50;
-                const isOut = p.stock === 0;
-                return (
-                  <div
-                    key={p.id}
-                    className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-10 h-10 rounded-lg bg-slate-100 p-1">
-                          <ProductSvg productId={p.id} imageUrls={p.imageUrls} className="w-full h-full" />
-                        </div>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                            isOut
-                              ? "bg-rose-100 text-rose-800"
-                              : isLow
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {isOut ? "OUT OF STOCK" : isLow ? "LOW STOCK" : "IN STOCK"}
-                        </span>
-                      </div>
-                      <h4 className="font-semibold text-slate-900 text-sm line-clamp-1">{p.name}</h4>
-                      <p className="text-xs text-slate-400 font-mono mt-0.5">{p.id}</p>
-                      <div className="mt-4 text-center">
-                        <span className="text-3xl font-extrabold text-slate-900">{p.stock}</span>
-                        <span className="text-xs text-slate-400 ml-1">units in warehouse</span>
-                      </div>
-                    </div>
-
-                    <div className="mt-6 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                      <button
-                        onClick={() => handleUpdateStock(p.id, p.stock, -10)}
-                        className="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
-                      >
-                        -10
-                      </button>
-                      <button
-                        onClick={() => handleUpdateStock(p.id, p.stock, -1)}
-                        className="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
-                      >
-                        -1
-                      </button>
-                      <button
-                        onClick={() => handleUpdateStock(p.id, p.stock, 1)}
-                        className="px-2.5 py-1 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-900 rounded"
-                      >
-                        +1
-                      </button>
-                      <button
-                        onClick={() => handleUpdateStock(p.id, p.stock, 50)}
-                        className="px-2.5 py-1 text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-900 rounded"
-                      >
-                        +50
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           </div>
         )}
@@ -1503,14 +1427,26 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ================= TAB: CUSTOMERS ================= */}
-        {activeTab === "customers" && (
+        {/* ================= TAB: ADMINS ================= */}
+        {activeTab === "admins" && (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">Customer Directory</h1>
-              <p className="text-sm text-slate-500">
-                Registered B2B client accounts, company entities, and contact details.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900">Admin Management</h1>
+                <p className="text-sm text-slate-500">
+                  Manage administrator accounts, passwords, and Super Admin privileges. Only the Super Admin can delete admin accounts.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setNewAdminForm({ fullName: "", email: "", phone: "", password: "" });
+                  setCreateAdminModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-950 hover:bg-blue-900 text-white text-xs font-semibold shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Create Admin Account
+              </button>
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1518,41 +1454,270 @@ export default function AdminPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-100">
                     <tr>
-                      <th className="px-4 py-3">Customer Name</th>
-                      <th className="px-4 py-3">Company</th>
+                      <th className="px-4 py-3">Admin Name</th>
                       <th className="px-4 py-3">Email</th>
                       <th className="px-4 py-3">Phone</th>
-                      <th className="px-4 py-3">Location</th>
                       <th className="px-4 py-3">Role</th>
                       <th className="px-4 py-3">Joined Date</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {customersList.map((c) => (
-                      <tr key={c.id} className="hover:bg-slate-50/50">
-                        <td className="px-4 py-3 font-semibold text-slate-900">{c.fullName}</td>
-                        <td className="px-4 py-3 text-slate-700">{c.company || "N/A"}</td>
-                        <td className="px-4 py-3 text-slate-600">{c.email}</td>
-                        <td className="px-4 py-3 text-slate-600">{c.phone || "N/A"}</td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {c.city ? `${c.city}, ${c.region || ""}` : "Metro Manila"}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold capitalize ${
-                              c.role === "admin" ? "bg-purple-100 text-purple-900" : "bg-blue-100 text-blue-900"
-                            }`}
-                          >
-                            {c.role}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-500">{formatDate(c.createdAt)}</td>
-                      </tr>
-                    ))}
+                    {adminsList.map((admin) => {
+                      const isRowSuperAdmin = admin.id === superAdminId || admin.role === "owner";
+                      const isSelf = admin.id === currentAdminId;
+                      return (
+                        <tr key={admin.id} className="hover:bg-slate-50/50">
+                          <td className="px-4 py-3 font-semibold text-slate-900">
+                            {admin.fullName}
+                            {isSelf && (
+                              <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                You
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">{admin.email}</td>
+                          <td className="px-4 py-3 text-slate-600">{admin.phone || "N/A"}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                isRowSuperAdmin
+                                  ? "bg-amber-100 text-amber-900 border border-amber-200"
+                                  : "bg-purple-100 text-purple-900"
+                              }`}
+                            >
+                              {isRowSuperAdmin ? "Super Admin" : "Admin"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-500">{formatDate(admin.createdAt)}</td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                onClick={() => {
+                                  setPasswordModalAdmin(admin);
+                                  setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200"
+                              >
+                                Change Password
+                              </button>
+                              {isSuperAdmin && adminsList.length > 1 && (
+                                <button
+                                  onClick={async () => {
+                                    const confirmMsg = isSelf
+                                      ? "Delete your Super Admin account? Super Admin privileges will automatically pass to the next earliest admin, and you will be signed out."
+                                      : `Delete admin account "${admin.fullName}" (${admin.email})?`;
+                                    if (!window.confirm(confirmMsg)) return;
+                                    const res = await deleteAdminAccountAction(admin.id);
+                                    if (!res.success) {
+                                      toast.error(res.error || "Failed to delete admin account.");
+                                      return;
+                                    }
+                                    toast.success("Admin account deleted.");
+                                    if (res.selfDeleted) {
+                                      await signOut();
+                                      window.location.href = "/admin/login";
+                                      return;
+                                    }
+                                    const refreshed = await getAdminsAction();
+                                    if (refreshed?.admins) {
+                                      setAdminsList(refreshed.admins);
+                                      setCurrentAdminId(refreshed.currentAdminId || null);
+                                      setSuperAdminId(refreshed.superAdminId || null);
+                                      setIsSuperAdmin(Boolean(refreshed.isSuperAdmin));
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded border border-rose-200"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
+
+            {/* Create Admin Modal */}
+            {createAdminModalOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-slate-900">Create Admin Account</h2>
+                    <button
+                      onClick={() => setCreateAdminModalOpen(false)}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        value={newAdminForm.fullName}
+                        onChange={(e) => setNewAdminForm((p) => ({ ...p, fullName: e.target.value }))}
+                        placeholder="Juan Dela Cruz"
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Email</label>
+                      <input
+                        type="email"
+                        value={newAdminForm.email}
+                        onChange={(e) => setNewAdminForm((p) => ({ ...p, email: e.target.value }))}
+                        placeholder="admin@miximize.com"
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Phone (optional)</label>
+                      <input
+                        type="text"
+                        value={newAdminForm.phone}
+                        onChange={(e) => setNewAdminForm((p) => ({ ...p, phone: e.target.value }))}
+                        placeholder="0917..."
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Initial Password (min 8 chars)</label>
+                      <input
+                        type="password"
+                        value={newAdminForm.password}
+                        onChange={(e) => setNewAdminForm((p) => ({ ...p, password: e.target.value }))}
+                        placeholder="••••••••"
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      onClick={() => setCreateAdminModalOpen(false)}
+                      className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      disabled={creatingAdmin}
+                      onClick={async () => {
+                        setCreatingAdmin(true);
+                        const res = await createAdminAccountAction(newAdminForm);
+                        setCreatingAdmin(false);
+                        if (!res.success) {
+                          toast.error(res.error || "Failed to create admin account.");
+                          return;
+                        }
+                        toast.success("Admin account created!");
+                        setCreateAdminModalOpen(false);
+                        const refreshed = await getAdminsAction();
+                        if (refreshed?.admins) {
+                          setAdminsList(refreshed.admins);
+                          setCurrentAdminId(refreshed.currentAdminId || null);
+                          setSuperAdminId(refreshed.superAdminId || null);
+                          setIsSuperAdmin(Boolean(refreshed.isSuperAdmin));
+                        }
+                      }}
+                      className="px-4 py-2 text-xs font-semibold bg-blue-950 hover:bg-blue-900 text-white rounded-lg disabled:opacity-50"
+                    >
+                      {creatingAdmin ? "Creating..." : "Create Admin"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Change Password Modal */}
+            {passwordModalAdmin && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Change Password — {passwordModalAdmin.fullName}
+                    </h2>
+                    <button
+                      onClick={() => setPasswordModalAdmin(null)}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="space-y-3 text-xs">
+                    {passwordModalAdmin.id === currentAdminId && (
+                      <div>
+                        <label className="block font-medium text-slate-700 mb-1">Current Password</label>
+                        <input
+                          type="password"
+                          value={passwordForm.currentPassword}
+                          onChange={(e) => setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                          placeholder="••••••••"
+                          className="w-full p-2 border border-slate-300 rounded"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">New Password (min 8 chars)</label>
+                      <input
+                        type="password"
+                        value={passwordForm.newPassword}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
+                        placeholder="••••••••"
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-700 mb-1">Confirm New Password</label>
+                      <input
+                        type="password"
+                        value={passwordForm.confirmPassword}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                        placeholder="••••••••"
+                        className="w-full p-2 border border-slate-300 rounded"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      onClick={() => setPasswordModalAdmin(null)}
+                      className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      disabled={changingPassword}
+                      onClick={async () => {
+                        if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+                          toast.error("Passwords do not match.");
+                          return;
+                        }
+                        setChangingPassword(true);
+                        const res = await changeAdminPasswordAction({
+                          targetProfileId: passwordModalAdmin.id,
+                          currentPassword: passwordForm.currentPassword || undefined,
+                          newPassword: passwordForm.newPassword,
+                        });
+                        setChangingPassword(false);
+                        if (!res.success) {
+                          toast.error(res.error || "Failed to update password.");
+                          return;
+                        }
+                        toast.success("Password updated successfully.");
+                        setPasswordModalAdmin(null);
+                      }}
+                      className="px-4 py-2 text-xs font-semibold bg-blue-950 hover:bg-blue-900 text-white rounded-lg disabled:opacity-50"
+                    >
+                      {changingPassword ? "Updating..." : "Update Password"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2313,19 +2478,6 @@ export default function AdminPage() {
                     value={productForm.minQty}
                     onChange={(e) =>
                       setProductForm((prev) => ({ ...prev, minQty: Number(e.target.value) }))
-                    }
-                    className="w-full p-2 border border-slate-300 rounded text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">Initial Stock</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={productForm.stock}
-                    onChange={(e) =>
-                      setProductForm((prev) => ({ ...prev, stock: Number(e.target.value) }))
                     }
                     className="w-full p-2 border border-slate-300 rounded text-xs"
                   />

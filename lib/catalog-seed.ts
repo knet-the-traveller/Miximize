@@ -59,7 +59,7 @@ async function runSeed() {
         priceTiers: p.priceTiers,
         options: p.options as any,
         tags: p.tags,
-        imageUrls: [],
+        imageUrls: (p as any).imageUrls || [],
       })
       .onConflictDoNothing();
   }

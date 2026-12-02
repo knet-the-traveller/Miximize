@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { getProductsAction } from "@/lib/actions/products";
+import { BRAND_ASSETS } from "@/lib/products";
 import {
   Sparkles,
   ArrowRight,
@@ -55,6 +56,15 @@ export default async function HomePage() {
             </Link>
           </div>
 
+          {/* Miximize Hero Banner */}
+          <div className="mt-10 rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-slate-950/60">
+            <img
+              src={BRAND_ASSETS.hero}
+              alt="Miximize Marketing Corporate Giveaways"
+              className="w-full h-auto object-cover"
+            />
+          </div>
+
           {/* Quick Metrics */}
           <div className="mt-14 grid grid-cols-2 md:grid-cols-4 gap-4 border-t border-slate-800/80 pt-8 text-left">
             <div>
@@ -73,6 +83,43 @@ export default async function HomePage() {
               <p className="text-2xl font-black text-emerald-400">Nationwide</p>
               <p className="text-xs text-slate-400 mt-1">Fixed-Rate PH Shipping</p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Promo & Past Projects Showcase */}
+      <section className="py-16 bg-white border-t border-slate-100">
+        <div className="container mx-auto px-4 sm:px-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8">
+            <div>
+              <span className="text-xs font-bold text-amber-600 tracking-wider uppercase">
+                Miximize Showcase
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
+                Featured Campaigns &amp; Services
+              </h2>
+            </div>
+            <Link
+              href="/products"
+              className="mt-4 sm:mt-0 text-sm font-semibold text-primary hover:text-primary/80 flex items-center gap-1"
+            >
+              Browse catalog <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {BRAND_ASSETS.ads.map((adUrl, idx) => (
+              <div
+                key={adUrl}
+                className="group relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-sm hover:shadow-md transition-shadow"
+              >
+                <img
+                  src={adUrl}
+                  alt={`Miximize Marketing Promo ${idx + 1}`}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  loading="lazy"
+                />
+              </div>
+            ))}
           </div>
         </div>
       </section>

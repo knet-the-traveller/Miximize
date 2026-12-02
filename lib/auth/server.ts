@@ -1,7 +1,7 @@
 import { createNeonAuth } from "@neondatabase/auth/next/server";
 import { db } from "@/lib/db";
 import { profiles, type UserRole } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray, isNull, asc } from "drizzle-orm";
 
 const baseUrl = process.env.NEON_AUTH_BASE_URL || "https://auth.neon.tech";
 const cookieSecret =
@@ -60,11 +60,18 @@ export async function getSessionProfile(): Promise<{
       .split(",")
       .map((e) => e.trim().toLowerCase());
 
+    const activeAdmins = await db
+      .select({ id: profiles.id })
+      .from(profiles)
+      .where(inArray(profiles.role, ["admin", "owner"]))
+      .orderBy(asc(profiles.createdAt), asc(profiles.id))
+      .limit(1);
+
     const designatedRole: UserRole = ownerEmails.includes(email)
       ? "owner"
-      : adminEmails.includes(email)
-        ? "admin"
-        : "customer";
+      : activeAdmins.length === 0
+        ? "owner"
+        : "admin";
 
     // Lookup profile in DB
     const existing = await db
@@ -78,7 +85,7 @@ export async function getSessionProfile(): Promise<{
         return { user: null, session: null };
       }
       // Sync owner/admin promotion if newly added to OWNER_EMAILS or ADMIN_EMAILS
-      if (designatedRole !== "customer" && p.role !== designatedRole && p.role !== "owner") {
+      if (p.role !== designatedRole && p.role !== "owner") {
         await db
           .update(profiles)
           .set({ role: designatedRole, updatedAt: new Date() })
