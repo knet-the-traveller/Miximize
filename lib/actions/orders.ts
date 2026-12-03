@@ -11,13 +11,33 @@ import {
   orderMessages,
   notifications,
   type OrderStatusEntry,
+  type ChatAttachment,
 } from "@/lib/db/schema";
 import {
   submitPaymentSchema,
   updateOrderStatusSchema,
 } from "@/lib/validators/orders";
+import crypto from "crypto";
 import { getSessionProfile, requireAdmin, requireOwner } from "@/lib/auth/server";
-import { eq, desc, sql } from "drizzle-orm";
+import {
+  clearClientRequestsCookie,
+  clearOtpChallengeCookie,
+  generateAccessToken,
+  getGrantedClientRequests,
+  getOtpChallengeCookie,
+  grantClientRequestAccess,
+  hasClientRequestAccess,
+  hashOtpCode,
+  setOtpChallengeCookie,
+} from "@/lib/auth/client-token";
+import { isMailerConfigured, sendAccessCodeEmail } from "@/lib/email/mailer";
+import { quotations } from "@/lib/db/schema";
+import {
+  cleanupOrderMediaAndMetrics,
+  loadReferenceImagesForItems,
+  sanitizeAttachments,
+} from "@/lib/chat-media";
+import { eq, desc, sql, inArray } from "drizzle-orm";
 
 const CLOSED_ORDER_STATUSES = new Set(["Delivered", "Completed", "Cancelled"]);
 
@@ -41,17 +61,30 @@ function formatOrderForUi<T extends { history?: OrderStatusEntry[] | null; invoi
 /**
  * Fetches all orders for customer or admin/owner.
  */
-export async function getOrdersAction() {
+export async function getOrdersAction(options?: { clientOnly?: boolean }) {
   try {
     const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const isStaff = !options?.clientOnly && (user?.role === "admin" || user?.role === "owner");
 
-    if (!isStaff && !user) {
+    if (isStaff) {
+      const results = await db.query.orders.findMany({
+        orderBy: [desc(orders.createdAt)],
+        with: {
+          invoices: true,
+          payments: true,
+          documents: true,
+        },
+      });
+      return { success: true, orders: results.map(formatOrderForUi) };
+    }
+
+    const { orderIds } = await getGrantedClientRequests();
+    if (orderIds.length === 0) {
       return { success: true, orders: [] };
     }
 
     const results = await db.query.orders.findMany({
-      where: isStaff ? undefined : eq(orders.email, user!.email),
+      where: inArray(orders.id, orderIds),
       orderBy: [desc(orders.createdAt)],
       with: {
         invoices: true,
@@ -60,11 +93,14 @@ export async function getOrdersAction() {
       },
     });
 
-    const filtered = isStaff
-      ? results
-      : results.filter((o) => !isOrderClosedForCustomer(o.status));
-
-    return { success: true, orders: filtered.map(formatOrderForUi) };
+    const filtered = results.filter((o) => !isOrderClosedForCustomer(o.status));
+    return {
+      success: true,
+      orders: filtered.map((o) => ({
+        ...formatOrderForUi(o),
+        accessToken: generateAccessToken("order", o.id),
+      })),
+    };
   } catch (err: any) {
     return { success: false, orders: [], error: err?.message || "Unable to load orders." };
   }
@@ -72,9 +108,9 @@ export async function getOrdersAction() {
 
 /**
  * Looks up an order by ID from the My Requests tab.
- * Blocks access if the order is completed/delivered/cancelled.
+ * Requires either staff session, signed client cookie, or valid ?access= token.
  */
-export async function lookupOrderByIdAction(rawOrderId: string) {
+export async function lookupOrderByIdAction(rawOrderId: string, accessToken?: string | null) {
   const orderId = rawOrderId.trim().toUpperCase();
   if (!orderId) {
     return { success: false, error: "Please enter an Order ID." };
@@ -83,6 +119,15 @@ export async function lookupOrderByIdAction(rawOrderId: string) {
   try {
     const { user } = await getSessionProfile();
     const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+
+    if (!hasAccess) {
+      return {
+        success: false,
+        requiresVerification: true,
+        error: "Verification required. Request an email access code for this Order ID or open your secret tracking link.",
+      };
+    }
 
     const o = await db.query.orders.findFirst({
       where: eq(orders.id, orderId),
@@ -92,7 +137,7 @@ export async function lookupOrderByIdAction(rawOrderId: string) {
     if (!o) {
       return {
         success: false,
-        error: `No order found with ID "${orderId}". Please double-check your Order ID.`,
+        error: `No order found with ID "${orderId}".`,
       };
     }
 
@@ -105,17 +150,162 @@ export async function lookupOrderByIdAction(rawOrderId: string) {
       };
     }
 
-    return { success: true, orderId: o.id, status: o.status };
+    return {
+      success: true,
+      orderId: o.id,
+      status: o.status,
+      accessToken: generateAccessToken("order", o.id),
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to look up order." };
   }
 }
 
 /**
- * Fetches single order by ID with history, invoice, and payment details.
- * Enforces closed-order lockout for non-staff users.
+ * Sends a 6-digit access code via Nodemailer if both Request ID (ORD-/QT-) and Email match.
+ * Enforces a 60-second cooldown and non-enumerating response.
  */
-export async function getOrderByIdAction(rawOrderId: string) {
+export async function requestAccessCodeAction(input: {
+  requestId: string;
+  email: string;
+}) {
+  const id = (input.requestId || "").trim().toUpperCase();
+  const email = (input.email || "").trim().toLowerCase();
+
+  if (!id || !email) {
+    return { success: false, error: "Please enter both your Order/Quotation ID and email address." };
+  }
+
+  const existingChallenge = await getOtpChallengeCookie();
+  if (
+    existingChallenge &&
+    existingChallenge.id === id &&
+    existingChallenge.email === email &&
+    Date.now() - existingChallenge.sentAt < 60_000
+  ) {
+    const waitSec = Math.ceil((60_000 - (Date.now() - existingChallenge.sentAt)) / 1000);
+    return {
+      success: false,
+      error: `Please wait ${waitSec}s before requesting another access code.`,
+    };
+  }
+
+  const genericMessage =
+    "If that ID and email match our records, a 6-digit access code has been sent to your email.";
+
+  try {
+    let matchedKind: "order" | "quotation" | null = null;
+
+    if (id.startsWith("QT-")) {
+      const q = await db.query.quotations.findFirst({
+        where: eq(quotations.id, id),
+        columns: { id: true, email: true },
+      });
+      if (q && q.email.trim().toLowerCase() === email) {
+        matchedKind = "quotation";
+      }
+    } else {
+      const o = await db.query.orders.findFirst({
+        where: eq(orders.id, id),
+        columns: { id: true, email: true },
+      });
+      if (o && o.email.trim().toLowerCase() === email) {
+        matchedKind = "order";
+      }
+    }
+
+    if (matchedKind) {
+      if (!isMailerConfigured()) {
+        return {
+          success: false,
+          error: "Email delivery is not configured on this server yet. Please use your secret tracking link.",
+        };
+      }
+
+      const code = String(crypto.randomInt(100000, 999999));
+      const now = Date.now();
+      await setOtpChallengeCookie({
+        kind: matchedKind,
+        id,
+        email,
+        codeHash: hashOtpCode(id, email, code),
+        sentAt: now,
+        expiresAt: now + 15 * 60 * 1000,
+        attempts: 0,
+      });
+
+      await sendAccessCodeEmail({ to: email, requestId: id, code });
+    }
+
+    return { success: true, message: genericMessage };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Unable to send access code right now.",
+    };
+  }
+}
+
+/**
+ * Verifies the 6-digit access code and grants the current browser's signed HttpOnly cookie access.
+ */
+export async function verifyAccessCodeAction(input: {
+  requestId: string;
+  email: string;
+  code: string;
+}) {
+  const id = (input.requestId || "").trim().toUpperCase();
+  const email = (input.email || "").trim().toLowerCase();
+  const code = (input.code || "").trim();
+
+  if (!id || !email || !code) {
+    return { success: false, error: "Order/Quotation ID, email, and 6-digit code are required." };
+  }
+
+  const challenge = await getOtpChallengeCookie();
+  if (!challenge || challenge.id !== id || challenge.email !== email) {
+    return { success: false, error: "No active verification challenge found. Please request a new code." };
+  }
+
+  if (Date.now() > challenge.expiresAt) {
+    await clearOtpChallengeCookie();
+    return { success: false, error: "This access code has expired. Please request a new one." };
+  }
+
+  if (challenge.attempts >= 5) {
+    await clearOtpChallengeCookie();
+    return { success: false, error: "Too many failed attempts. Please request a new access code." };
+  }
+
+  if (hashOtpCode(id, email, code) !== challenge.codeHash) {
+    await setOtpChallengeCookie({ ...challenge, attempts: challenge.attempts + 1 });
+    return { success: false, error: "Invalid access code. Please check your email and try again." };
+  }
+
+  await clearOtpChallengeCookie();
+  await grantClientRequestAccess(challenge.kind, challenge.id);
+
+  return {
+    success: true,
+    kind: challenge.kind,
+    id: challenge.id,
+    accessToken: generateAccessToken(challenge.kind, challenge.id),
+  };
+}
+
+/**
+ * Clears the current browser's signed client requests cookie.
+ */
+export async function clearClientRequestsAction() {
+  await clearClientRequestsCookie();
+  return { success: true };
+}
+
+/**
+ * Fetches single order by ID with history, invoice, and payment details.
+ * Enforces signed client cookie / secret ?access= token / staff session, and closed-order lockout.
+ */
+export async function getOrderByIdAction(rawOrderId: string, accessToken?: string | null) {
   const orderId = rawOrderId.trim();
   if (!orderId) {
     return { success: false, error: "Order ID is required." };
@@ -124,6 +314,15 @@ export async function getOrderByIdAction(rawOrderId: string) {
   try {
     const { user } = await getSessionProfile();
     const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+
+    if (!hasAccess) {
+      return {
+        success: false,
+        unauthorized: true,
+        error: "Access denied. Please verify your email with an access code on My Requests or use your secret tracking link.",
+      };
+    }
 
     const o = await db.query.orders.findFirst({
       where: eq(orders.id, orderId),
@@ -148,7 +347,13 @@ export async function getOrderByIdAction(rawOrderId: string) {
       };
     }
 
-    return { success: true, order: formatOrderForUi(o) };
+    return {
+      success: true,
+      order: {
+        ...formatOrderForUi(o),
+        accessToken: generateAccessToken("order", o.id),
+      },
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to load order." };
   }
@@ -257,9 +462,21 @@ export async function updateOrderStatusAction(data: {
       })
       .where(eq(orders.id, parsed.data.orderId));
 
+    // Delete chats, chat images, and reference images when Completed or Cancelled,
+    // while keeping the lightweight order record and updating business_metrics.
+    if (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") {
+      await cleanupOrderMediaAndMetrics(
+        order.id,
+        parsed.data.status,
+        order.status
+      );
+    }
+
     // Preserve the transaction record while ending access for temporary accounts.
     if (
-      (parsed.data.status === "Delivered" || parsed.data.status === "Completed") &&
+      (parsed.data.status === "Delivered" ||
+        parsed.data.status === "Completed" ||
+        parsed.data.status === "Cancelled") &&
       order.customerId
     ) {
       const customer = await db.query.profiles.findFirst({
@@ -283,10 +500,14 @@ export async function updateOrderStatusAction(data: {
 }
 
 /** Customer (by Order ID) or staff reads the order conversation. Closed orders block non-staff access. */
-export async function getOrderMessagesAction(orderId: string) {
+export async function getOrderMessagesAction(orderId: string, accessToken?: string | null) {
   try {
     const { user } = await getSessionProfile();
     const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
 
     const order = await db.query.orders.findFirst({
       where: eq(orders.id, orderId),
@@ -301,25 +522,52 @@ export async function getOrderMessagesAction(orderId: string) {
       };
     }
 
-    const messages = await db.query.orderMessages.findMany({
-      where: eq(orderMessages.orderId, orderId),
-      orderBy: [orderMessages.createdAt],
-    });
-    return { success: true, messages };
+    const [messages, refImagesFromSnapshot] = await Promise.all([
+      db.query.orderMessages.findMany({
+        where: eq(orderMessages.orderId, orderId),
+        orderBy: [orderMessages.createdAt],
+      }),
+      loadReferenceImagesForItems(order.itemsSnapshot),
+    ]);
+
+    let referenceImages = refImagesFromSnapshot;
+    if (referenceImages.length === 0 && order.quotationId && !isOrderClosedForCustomer(order.status)) {
+      const linkedQuote = await db.query.quotations.findFirst({
+        where: eq(quotations.id, order.quotationId),
+        columns: { items: true },
+      });
+      if (linkedQuote) {
+        referenceImages = await loadReferenceImagesForItems(linkedQuote.items);
+      }
+    }
+
+    return { success: true, messages, referenceImages };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to load messages." };
   }
 }
 
-/** Customer (by Order ID) or staff sends a message on an active order. Closed orders block non-staff messaging. */
-export async function sendOrderMessageAction(orderId: string, body: string) {
-  const message = body.trim();
-  if (!message) return { success: false, error: "Message cannot be empty." };
+/** Customer (by Order ID) or staff sends text and/or images on an active order. Closed orders block non-staff messaging. */
+export async function sendOrderMessageAction(
+  orderId: string,
+  body: string,
+  accessToken?: string | null,
+  rawAttachments?: ChatAttachment[]
+) {
+  const message = (body || "").trim();
+  const attachments = sanitizeAttachments(rawAttachments);
+  if (!message && attachments.length === 0) {
+    return { success: false, error: "Message or image attachment is required." };
+  }
   if (message.length > 2000) return { success: false, error: "Message must be 2,000 characters or less." };
 
   try {
     const { user } = await getSessionProfile();
     const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
 
     const order = await db.query.orders.findFirst({
       where: eq(orders.id, orderId),
@@ -342,10 +590,12 @@ export async function sendOrderMessageAction(orderId: string, body: string) {
         senderProfileId: user?.id || null,
         senderRole,
         body: message,
+        attachments,
       })
       .returning();
 
     if (senderRole === "customer") {
+      const preview = message || `Sent ${attachments.length} image${attachments.length === 1 ? "" : "s"}`;
       await db
         .insert(notifications)
         .values({
@@ -353,7 +603,7 @@ export async function sendOrderMessageAction(orderId: string, body: string) {
           type: "order_message",
           orderId,
           title: `New message on ${orderId}`,
-          message: `${order.customerName}: ${message.slice(0, 120)}`,
+          message: `${order.customerName}: ${preview.slice(0, 120)}`,
         })
         .catch(() => undefined);
     }

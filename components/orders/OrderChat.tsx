@@ -1,24 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageCircle, Send } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { MessageCircle } from "lucide-react";
 import { getOrderMessagesAction, sendOrderMessageAction } from "@/lib/actions/orders";
-import { formatDate } from "@/lib/utils";
+import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
+import type { ChatAttachment } from "@/lib/db/schema";
 import { toast } from "sonner";
 
-export function OrderChat({ orderId }: { orderId: string }) {
+export function OrderChat({ orderId, accessToken }: { orderId: string; accessToken?: string | null }) {
   const [messages, setMessages] = useState<any[]>([]);
-  const [body, setBody] = useState("");
+  const [referenceImages, setReferenceImages] = useState<ChatAttachment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [closedError, setClosedError] = useState<string | null>(null);
 
   const loadMessages = async () => {
-    const result = await getOrderMessagesAction(orderId);
+    const result = await getOrderMessagesAction(orderId, accessToken);
     if (result.success) {
       setMessages(result.messages || []);
+      setReferenceImages(result.referenceImages || []);
       setClosedError(null);
     } else if ((result as any).closed) {
       setClosedError(result.error || "This order is closed. Chat is no longer available.");
@@ -30,21 +29,18 @@ export function OrderChat({ orderId }: { orderId: string }) {
     loadMessages();
   }, [orderId]);
 
-  const send = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!body.trim() || closedError) return;
-    setSending(true);
-    const result = await sendOrderMessageAction(orderId, body);
-    setSending(false);
+  const handleSend = async (body: string, attachments: ChatAttachment[]) => {
+    if (closedError) return false;
+    const result = await sendOrderMessageAction(orderId, body, accessToken, attachments);
     if (!result.success) {
       if ((result as any).closed) {
         setClosedError(result.error || "This order is closed.");
       }
       toast.error(result.error || "Could not send message.");
-      return;
+      return false;
     }
     setMessages((current) => [...current, result.message]);
-    setBody("");
+    return true;
   };
 
   if (closedError) {
@@ -63,36 +59,24 @@ export function OrderChat({ orderId }: { orderId: string }) {
         </div>
         <div>
           <h2 className="text-sm font-bold text-slate-900">Messages with Miximize</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Ask about your order, delivery, artwork, or payment.</p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Ask about your order, delivery, artwork, or payment. You can attach reference images too.
+          </p>
         </div>
       </div>
 
-      <div className="min-h-24 max-h-64 overflow-y-auto rounded-xl bg-slate-50 border border-slate-100 p-3 space-y-3">
-        {loading ? (
-          <p className="text-xs text-slate-400 text-center py-5">Loading conversation…</p>
-        ) : messages.length === 0 ? (
-          <p className="text-xs text-slate-500 text-center py-5">No messages yet. Send a message and the team will reply here.</p>
-        ) : messages.map((message) => {
-          const mine = message.senderRole === "customer";
-          return (
-            <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[85%] rounded-xl px-3 py-2 text-xs ${mine ? "bg-primary text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
-                <p className="whitespace-pre-wrap">{message.body}</p>
-                <p className={`mt-1 text-[10px] ${mine ? "text-white/70" : "text-slate-400"}`}>
-                  {mine ? "You" : "Miximize team"} · {formatDate(message.createdAt)}
-                </p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <form onSubmit={send} className="flex gap-2 items-end">
-        <Textarea value={body} onChange={(event) => setBody(event.target.value)} maxLength={2000} placeholder="Write a message…" className="min-h-10 text-xs" />
-        <Button type="submit" size="icon" disabled={sending || !body.trim()} aria-label="Send message">
-          <Send className="w-4 h-4" />
-        </Button>
-      </form>
+      <ChatThreadPanel
+        kind="order"
+        entityId={orderId}
+        accessToken={accessToken}
+        viewerRole="customer"
+        otherPartyLabel="Miximize team"
+        messages={messages}
+        referenceImages={referenceImages}
+        loading={loading}
+        emptyText="No messages yet. Send a message or reference image and the team will reply here."
+        onSendMessage={handleSend}
+      />
     </section>
   );
 }

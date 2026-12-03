@@ -12,6 +12,18 @@ export const quotationItemInputSchema = z
     designNotes: z.string().optional().default(""),
     logoKey: z.string().optional(),
     referenceKey: z.string().optional(),
+    referenceImages: z
+      .array(
+        z.object({
+          url: z.string().min(1),
+          publicId: z.string().nullable().optional(),
+          uploadId: z.string().nullable().optional(),
+          fileName: z.string().nullable().optional(),
+        })
+      )
+      .max(3)
+      .optional()
+      .default([]),
     eventType: z.string().min(1),
     eventTypeOther: z.string().optional().default(""),
     targetDeliveryDate: z.string().optional().default(""),

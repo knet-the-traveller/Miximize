@@ -38,6 +38,7 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<any>(null);
   const [closedInfo, setClosedInfo] = useState<{ status?: string; message: string } | null>(null);
   const [justConfirmed, setJustConfirmed] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Simulated Payment Modal State
@@ -48,10 +49,16 @@ export default function OrderDetailPage() {
   const [payProofKey, setPayProofKey] = useState("");
   const [payLoading, setPayLoading] = useState(false);
 
-  const loadOrder = async () => {
+  const loadOrder = async (tokenOverride?: string | null) => {
     setLoading(true);
     setClosedInfo(null);
-    const res = await getOrderByIdAction(orderId);
+    const token =
+      tokenOverride !== undefined
+        ? tokenOverride
+        : typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("access")
+        : null;
+    const res = await getOrderByIdAction(orderId, token);
     if (res.success && res.order) {
       setOrder(res.order);
     } else if ((res as any).closed) {
@@ -69,11 +76,14 @@ export default function OrderDetailPage() {
   };
 
   useEffect(() => {
+    let token: string | null = null;
     if (typeof window !== "undefined") {
       const qs = new URLSearchParams(window.location.search);
       setJustConfirmed(qs.get("confirmed") === "1");
+      token = qs.get("access");
+      setAccessToken(token);
     }
-    loadOrder();
+    loadOrder(token);
   }, [orderId]);
 
   const copyOrderId = () => {
@@ -433,7 +443,7 @@ export default function OrderDetailPage() {
       </div>
 
       <div className="mb-8">
-        <OrderChat orderId={order.id} />
+        <OrderChat orderId={order.id} accessToken={accessToken || order.accessToken} />
       </div>
 
       {/* Simulated Payment Modal */}

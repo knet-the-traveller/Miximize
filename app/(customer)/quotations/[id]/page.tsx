@@ -38,6 +38,7 @@ export default function QuotationDetailPage() {
   const quotationId = typeof params.id === "string" ? params.id : "";
 
   const [quote, setQuote] = useState<any>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -45,9 +46,15 @@ export default function QuotationDetailPage() {
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
   const [revisionNotes, setRevisionNotes] = useState("");
 
-  const loadQuote = async () => {
+  const loadQuote = async (tokenOverride?: string | null) => {
     setLoading(true);
-    const res = await getQuotationByIdAction(quotationId);
+    const token =
+      tokenOverride !== undefined
+        ? tokenOverride
+        : typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("access")
+        : null;
+    const res = await getQuotationByIdAction(quotationId, token);
     if (res.success && res.quotation) {
       setQuote(res.quotation);
     }
@@ -55,7 +62,12 @@ export default function QuotationDetailPage() {
   };
 
   useEffect(() => {
-    loadQuote();
+    let token: string | null = null;
+    if (typeof window !== "undefined") {
+      token = new URLSearchParams(window.location.search).get("access");
+      setAccessToken(token);
+    }
+    loadQuote(token);
   }, [quotationId]);
 
   const handleAccept = async () => {
@@ -88,16 +100,16 @@ export default function QuotationDetailPage() {
   };
 
   const handleDecline = async () => {
-    if (!confirm("Are you sure you want to decline this quotation proposal?")) {
+    if (!confirm("Are you sure you want to decline this quotation? This will permanently delete the quotation and its chat.")) {
       return;
     }
 
     setActionLoading(true);
     try {
-      const res = await declineQuotationAction(quotationId);
+      const res = await declineQuotationAction(quotationId, accessToken);
       if (res.success) {
-        toast.info("Quotation has been declined.");
-        loadQuote();
+        toast.info("Quotation declined and removed.");
+        router.push("/requests");
       } else {
         toast.error(res.error || "Failed to decline quotation.");
       }
@@ -293,7 +305,7 @@ export default function QuotationDetailPage() {
         </div>
       )}
 
-      <QuotationChat quotationId={quote.id} />
+      <QuotationChat quotationId={quote.id} accessToken={accessToken || quote.accessToken} />
 
       {/* Items Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs mb-8">

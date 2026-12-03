@@ -95,6 +95,13 @@ export interface InquiryItem {
   notes?: string;
 }
 
+export interface ChatAttachment {
+  url: string;
+  publicId?: string | null;
+  uploadId?: string | null;
+  fileName?: string | null;
+}
+
 export interface QuotationItemRecord {
   id: string;
   productId: string | null;
@@ -107,6 +114,7 @@ export interface QuotationItemRecord {
   designNotes?: string;
   logoUploadId?: string | null;
   referenceUploadId?: string | null;
+  referenceImages?: ChatAttachment[];
   eventType: string;
   eventTypeOther?: string;
   targetDeliveryDate?: string | null;
@@ -467,6 +475,7 @@ export const uploads = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     ownerId: uuid("owner_id").references(() => profiles.id, { onDelete: "set null" }),
     objectKey: text("object_key").notNull().unique(),
+    publicId: text("public_id"),
     fileName: text("file_name").notNull(),
     fileSize: integer("file_size").notNull(),
     contentType: text("content_type").notNull(),
@@ -515,7 +524,8 @@ export const orderMessages = pgTable(
       onDelete: "set null",
     }),
     senderRole: text("sender_role").notNull(),
-    body: text("body").notNull(),
+    body: text("body").notNull().default(""),
+    attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -538,7 +548,8 @@ export const quotationMessages = pgTable(
       onDelete: "set null",
     }),
     senderRole: text("sender_role").notNull(),
-    body: text("body").notNull(),
+    body: text("body").notNull().default(""),
+    attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]),
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -546,6 +557,23 @@ export const quotationMessages = pgTable(
     quotationIdx: index("quotation_messages_quotation_id_idx").on(table.quotationId),
   })
 );
+
+// ==========================================
+// 15. BUSINESS METRICS (Persistent summary counters across deletions)
+// ==========================================
+export const businessMetrics = pgTable("business_metrics", {
+  id: text("id").primaryKey().default("global"),
+  completedOrdersCount: integer("completed_orders_count").notNull().default(0),
+  totalCompletedRevenue: numeric("total_completed_revenue", { precision: 12, scale: 2 })
+    .notNull()
+    .default("0.00"),
+  cancelledOrdersCount: integer("cancelled_orders_count").notNull().default(0),
+  declinedQuotesCount: integer("declined_quotes_count").notNull().default(0),
+  expiredQuotesCount: integer("expired_quotes_count").notNull().default(0),
+  lastQuotationSeq: integer("last_quotation_seq").notNull().default(0),
+  lastQuotationYear: integer("last_quotation_year").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // ==========================================
 // 15. AUDIT LOGS (Owner Approvals & Admin Actions)

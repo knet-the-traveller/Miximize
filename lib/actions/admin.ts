@@ -13,10 +13,17 @@ import {
   shippingRates,
   orderMessages,
   quotationMessages,
+  uploads,
 } from "@/lib/db/schema";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { auth, requireAdmin } from "@/lib/auth/server";
 import { ensureCatalogSeeded } from "@/lib/catalog-seed";
+import {
+  collectItemUploadIds,
+  extractReferenceImagesFromItems,
+  getOrCreateBusinessMetrics,
+  sweepExpiredAndDeclinedQuotations,
+} from "@/lib/chat-media";
 import { eq, desc, asc, and, inArray, isNull } from "drizzle-orm";
 
 /**
@@ -26,25 +33,52 @@ export async function getAdminOverviewAction() {
   try {
     await requireAdmin();
 
-    const [allQuotes, allOrders, allInquiries, allOrderMessages] = await Promise.all([
-      db.select().from(quotations),
-      db.select().from(orders),
-      db.select().from(inquiries),
-      db.select().from(orderMessages),
-    ]);
+    await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
-    const totalQuotes = allQuotes.length;
+    const [allQuotes, allOrders, allInquiries, allOrderMessages, persistedMetrics] =
+      await Promise.all([
+        db.select().from(quotations),
+        db.select().from(orders),
+        db.select().from(inquiries),
+        db.select().from(orderMessages),
+        getOrCreateBusinessMetrics(),
+      ]);
+
+    const declinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
+    const expiredQuotesCount = persistedMetrics.expiredQuotesCount || 0;
+
+    const totalQuotes = allQuotes.length + declinedQuotesCount + expiredQuotesCount;
     const pendingQuotes = allQuotes.filter(
-      (q) => q.status === "Submitted" || q.status === "Under Review" || q.status === "Revision Requested"
+      (q) =>
+        q.status === "Submitted" ||
+        q.status === "Under Review" ||
+        q.status === "Revision Requested"
     ).length;
 
     const totalOrders = allOrders.length;
+    const liveCompletedOrders = allOrders.filter((o) => o.status === "Completed").length;
+    const completedOrders = Math.max(
+      liveCompletedOrders,
+      persistedMetrics.completedOrdersCount || 0
+    );
+    const liveCancelledOrders = allOrders.filter((o) => o.status === "Cancelled").length;
+    const cancelledOrdersCount = Math.max(
+      liveCancelledOrders,
+      persistedMetrics.cancelledOrdersCount || 0
+    );
+    const declinedOrExpiredCount =
+      declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
+
     const activeOrders = allOrders.filter(
       (o) => o.status !== "Delivered" && o.status !== "Completed" && o.status !== "Cancelled"
     ).length;
-    const totalRevenue = allOrders
+    const liveRevenue = allOrders
       .filter((o) => o.status !== "Cancelled")
       .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+    const totalRevenue = Math.max(
+      liveRevenue,
+      Number(persistedMetrics.totalCompletedRevenue || 0)
+    );
 
     const openInquiryCount = allInquiries.filter((i) => i.status === "Open").length;
     const activeChatOrderIds = new Set(allOrderMessages.map((m) => m.orderId));
@@ -56,9 +90,14 @@ export async function getAdminOverviewAction() {
         totalQuotes,
         pendingQuotes,
         totalOrders,
+        completedOrders,
         activeOrders,
         openInquiries,
         totalRevenue,
+        declinedQuotesCount,
+        expiredQuotesCount,
+        cancelledOrdersCount,
+        declinedOrExpiredCount,
       },
     };
   } catch (err: any) {
@@ -69,9 +108,14 @@ export async function getAdminOverviewAction() {
         totalQuotes: 0,
         pendingQuotes: 0,
         totalOrders: 0,
+        completedOrders: 0,
         activeOrders: 0,
         openInquiries: 0,
         totalRevenue: 0,
+        declinedQuotesCount: 0,
+        expiredQuotesCount: 0,
+        cancelledOrdersCount: 0,
+        declinedOrExpiredCount: 0,
       },
     };
   }
@@ -578,6 +622,7 @@ export async function getInquiriesAdminAction() {
 export async function getAdminConversationsAction() {
   try {
     await requireAdmin();
+    await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
     const [allOrders, allOrderMsgs, allQuotes, allQuoteMsgs] = await Promise.all([
       db.query.orders.findMany({ orderBy: [desc(orders.updatedAt)] }),
@@ -585,6 +630,18 @@ export async function getAdminConversationsAction() {
       db.query.quotations.findMany({ orderBy: [desc(quotations.updatedAt)] }),
       db.query.quotationMessages.findMany({ orderBy: [asc(quotationMessages.createdAt)] }),
     ]);
+
+    const uploadIds = Array.from(
+      new Set([
+        ...allOrders.flatMap((o) => collectItemUploadIds(o.itemsSnapshot)),
+        ...allQuotes.flatMap((q) => collectItemUploadIds(q.items)),
+      ])
+    );
+    const uploadRows = uploadIds.length
+      ? await db.select().from(uploads).where(inArray(uploads.id, uploadIds))
+      : [];
+    const uploadsById = new Map(uploadRows.map((u) => [u.id, u]));
+    const quotesById = new Map(allQuotes.map((q) => [q.id, q]));
 
     const orderMsgsByOrderId = new Map<string, typeof allOrderMsgs>();
     for (const msg of allOrderMsgs) {
@@ -603,6 +660,13 @@ export async function getAdminConversationsAction() {
       .map((o) => {
         const messages = orderMsgsByOrderId.get(o.id) || [];
         const lastMsg = messages[messages.length - 1] || null;
+        let referenceImages = extractReferenceImagesFromItems(o.itemsSnapshot, uploadsById);
+        if (referenceImages.length === 0 && o.quotationId) {
+          const linkedQ = quotesById.get(o.quotationId);
+          if (linkedQ) {
+            referenceImages = extractReferenceImagesFromItems(linkedQ.items, uploadsById);
+          }
+        }
         return {
           kind: "order" as const,
           id: o.id,
@@ -612,6 +676,7 @@ export async function getAdminConversationsAction() {
           status: o.status,
           grandTotal: o.grandTotal,
           messages,
+          referenceImages,
           lastActivityAt: lastMsg ? lastMsg.createdAt : o.updatedAt,
         };
       })
@@ -628,9 +693,10 @@ export async function getAdminConversationsAction() {
     }
 
     const quotationThreads = allQuotes
-      .filter((q) => (quoteMsgsByQuoteId.get(q.id) || []).length > 0)
+      .filter((q) => q.status !== "Accepted")
       .map((q) => {
         const messages = quoteMsgsByQuoteId.get(q.id) || [];
+        const referenceImages = extractReferenceImagesFromItems(q.items, uploadsById);
         const lastMsg = messages[messages.length - 1] || null;
         return {
           kind: "quotation" as const,
@@ -641,9 +707,11 @@ export async function getAdminConversationsAction() {
           status: q.status,
           grandTotal: q.adminGrandTotal || q.estimatedTotal,
           messages,
+          referenceImages,
           lastActivityAt: lastMsg ? lastMsg.createdAt : q.updatedAt,
         };
       })
+      .filter((t) => t.messages.length > 0 || t.referenceImages.length > 0)
       .sort(
         (a, b) =>
           new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()

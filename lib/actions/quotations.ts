@@ -7,43 +7,37 @@ import {
   notifications,
   uploads,
   quotationMessages,
+  orderMessages,
   orders,
   invoices,
   type QuotationItemRecord,
+  type ChatAttachment,
 } from "@/lib/db/schema";
 import {
   submitQuotationRequestSchema,
   requestRevisionSchema,
 } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
+import {
+  generateAccessToken,
+  getGrantedClientRequests,
+  grantClientRequestAccess,
+  hasClientRequestAccess,
+} from "@/lib/auth/client-token";
+import {
+  allocateNextQuotationId,
+  cleanupAndDeleteQuotation,
+  loadReferenceImagesForItems,
+  sanitizeAttachments,
+  sweepExpiredAndDeclinedQuotations,
+} from "@/lib/chat-media";
 import { eq, desc, sql, inArray } from "drizzle-orm";
 
 /**
  * Generates the next sequence reference code, e.g. QT-2026-0001
  */
 async function generateNextQuotationId(): Promise<string> {
-  const currentYear = new Date().getFullYear();
-  const prefix = `QT-${currentYear}-`;
-
-  try {
-    const latest = await db
-      .select({ id: quotations.id })
-      .from(quotations)
-      .where(sql`id LIKE ${prefix + "%"}`)
-      .orderBy(desc(quotations.id))
-      .limit(1);
-
-    if (latest.length > 0) {
-      const parts = latest[0].id.split("-");
-      const seq = parseInt(parts[2], 10) || 0;
-      return `${prefix}${String(seq + 1).padStart(4, "0")}`;
-    }
-  } catch {
-    // fallback
-  }
-
-  const randomSeq = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}${randomSeq}`;
+  return allocateNextQuotationId();
 }
 
 /**
@@ -113,6 +107,102 @@ async function generateNextInquiryReference(): Promise<string> {
 }
 
 /**
+ * Resolves uploaded reference images for submitted quotation/order items and links upload records.
+ */
+async function buildQuotationItemsWithUploads(
+  rawItems: Array<{
+    productId: string;
+    productName: string;
+    quantity: number;
+    color: string;
+    size?: string | null;
+    printMethod: string;
+    placement: string;
+    designNotes?: string;
+    logoKey?: string;
+    referenceKey?: string;
+    referenceImages?: Array<{
+      url: string;
+      publicId?: string | null;
+      uploadId?: string | null;
+      fileName?: string | null;
+    }>;
+    eventType: string;
+    eventTypeOther?: string;
+    targetDeliveryDate?: string;
+    estimatedUnitPrice: number;
+    estimatedSubtotal: number;
+  }>,
+  includeAdminPricing = false
+) {
+  const attachmentKeys = Array.from(
+    new Set(
+      rawItems.flatMap((item) => [
+        ...[item.logoKey, item.referenceKey].filter((key): key is string => Boolean(key)),
+        ...(item.referenceImages || []).map((img) => img.url).filter(Boolean),
+      ])
+    )
+  );
+  const storedUploads = attachmentKeys.length
+    ? await db.select().from(uploads).where(inArray(uploads.objectKey, attachmentKeys))
+    : [];
+  const uploadsByKey = new Map(storedUploads.map((upload) => [upload.objectKey, upload]));
+
+  const itemsPayload: QuotationItemRecord[] = rawItems.map((item) => {
+    const normalizedRefs: ChatAttachment[] = (item.referenceImages || []).map((img) => {
+      const matched = uploadsByKey.get(img.url);
+      return {
+        url: img.url,
+        publicId: img.publicId || matched?.publicId || null,
+        uploadId: img.uploadId || matched?.id || null,
+        fileName: img.fileName || matched?.fileName || null,
+      };
+    });
+    if (normalizedRefs.length === 0) {
+      for (const fallbackKey of [item.logoKey, item.referenceKey]) {
+        if (fallbackKey && !normalizedRefs.some((r) => r.url === fallbackKey)) {
+          const matched = uploadsByKey.get(fallbackKey);
+          normalizedRefs.push({
+            url: fallbackKey,
+            publicId: matched?.publicId || null,
+            uploadId: matched?.id || null,
+            fileName: matched?.fileName || null,
+          });
+        }
+      }
+    }
+
+    return {
+      id: crypto.randomUUID(),
+      productId: item.productId,
+      productName: item.productName,
+      quantity: item.quantity,
+      color: item.color,
+      size: item.size || null,
+      printMethod: item.printMethod,
+      placement: item.placement,
+      designNotes: item.designNotes || "",
+      logoUploadId: uploadsByKey.get(item.logoKey || "")?.id || normalizedRefs[0]?.uploadId || null,
+      referenceUploadId: uploadsByKey.get(item.referenceKey || "")?.id || normalizedRefs[1]?.uploadId || null,
+      referenceImages: normalizedRefs,
+      eventType: item.eventType,
+      eventTypeOther: item.eventTypeOther || "",
+      targetDeliveryDate: item.targetDeliveryDate || null,
+      estimatedUnitPrice: String(item.estimatedUnitPrice),
+      estimatedSubtotal: String(item.estimatedSubtotal),
+      ...(includeAdminPricing
+        ? {
+            adminUnitPrice: String(item.estimatedUnitPrice),
+            adminSubtotal: String(item.estimatedSubtotal),
+          }
+        : {}),
+    };
+  });
+
+  return { itemsPayload, storedUploads };
+}
+
+/**
  * Submits a new quotation request from customer's basket.
  */
 export async function submitQuotationAction(formData: any) {
@@ -138,32 +228,7 @@ export async function submitQuotationAction(formData: any) {
     // 30 days validity
     const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-    const attachmentKeys = data.items.flatMap((item) =>
-      [item.logoKey, item.referenceKey].filter((key): key is string => Boolean(key))
-    );
-    const storedUploads = attachmentKeys.length
-      ? await db.select().from(uploads).where(inArray(uploads.objectKey, attachmentKeys))
-      : [];
-    const uploadsByKey = new Map(storedUploads.map((upload) => [upload.objectKey, upload]));
-
-    const itemsPayload: QuotationItemRecord[] = data.items.map((item) => ({
-      id: crypto.randomUUID(),
-      productId: item.productId,
-      productName: item.productName,
-      quantity: item.quantity,
-      color: item.color,
-      size: item.size || null,
-      printMethod: item.printMethod,
-      placement: item.placement,
-      designNotes: item.designNotes || "",
-      logoUploadId: uploadsByKey.get(item.logoKey || "")?.id || null,
-      referenceUploadId: uploadsByKey.get(item.referenceKey || "")?.id || null,
-      eventType: item.eventType,
-      eventTypeOther: item.eventTypeOther || "",
-      targetDeliveryDate: item.targetDeliveryDate || null,
-      estimatedUnitPrice: String(item.estimatedUnitPrice),
-      estimatedSubtotal: String(item.estimatedSubtotal),
-    }));
+    const { itemsPayload, storedUploads } = await buildQuotationItemsWithUploads(data.items, false);
 
     // The Neon HTTP driver does not support SQL transactions. Keep the dependent
     // writes explicit, and remove the inquiry if quotation creation fails.
@@ -229,10 +294,13 @@ export async function submitQuotationAction(formData: any) {
       })
       .catch(() => undefined);
 
+    await grantClientRequestAccess("quotation", quote.id);
+
     return {
       success: true,
       quotationId: quote.id,
       inquiryReference,
+      accessToken: generateAccessToken("quotation", quote.id),
     };
   } catch (err: any) {
     return {
@@ -275,34 +343,7 @@ export async function confirmDirectOrderAction(formData: any) {
     const grandTotal = grandTotalNum.toFixed(2);
     const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-    const attachmentKeys = data.items.flatMap((item) =>
-      [item.logoKey, item.referenceKey].filter((key): key is string => Boolean(key))
-    );
-    const storedUploads = attachmentKeys.length
-      ? await db.select().from(uploads).where(inArray(uploads.objectKey, attachmentKeys))
-      : [];
-    const uploadsByKey = new Map(storedUploads.map((upload) => [upload.objectKey, upload]));
-
-    const itemsPayload: QuotationItemRecord[] = data.items.map((item) => ({
-      id: crypto.randomUUID(),
-      productId: item.productId,
-      productName: item.productName,
-      quantity: item.quantity,
-      color: item.color,
-      size: item.size || null,
-      printMethod: item.printMethod,
-      placement: item.placement,
-      designNotes: item.designNotes || "",
-      logoUploadId: uploadsByKey.get(item.logoKey || "")?.id || null,
-      referenceUploadId: uploadsByKey.get(item.referenceKey || "")?.id || null,
-      eventType: item.eventType,
-      eventTypeOther: item.eventTypeOther || "",
-      targetDeliveryDate: item.targetDeliveryDate || null,
-      estimatedUnitPrice: String(item.estimatedUnitPrice),
-      estimatedSubtotal: String(item.estimatedSubtotal),
-      adminUnitPrice: String(item.estimatedUnitPrice),
-      adminSubtotal: String(item.estimatedSubtotal),
-    }));
+    const { itemsPayload, storedUploads } = await buildQuotationItemsWithUploads(data.items, true);
 
     const itemsSnapshot = itemsPayload.map((item) => ({
       ...item,
@@ -416,11 +457,15 @@ export async function confirmDirectOrderAction(formData: any) {
       })
       .catch(() => undefined);
 
+    await grantClientRequestAccess("order", orderId);
+    await grantClientRequestAccess("quotation", quoteId);
+
     return {
       success: true,
       orderId,
       quotationId: quoteId,
       inquiryReference,
+      accessToken: generateAccessToken("order", orderId),
     };
   } catch (err: any) {
     return {
@@ -433,21 +478,37 @@ export async function confirmDirectOrderAction(formData: any) {
 /**
  * Fetches all quotations for current customer or admin.
  */
-export async function getQuotationsAction() {
+export async function getQuotationsAction(options?: { clientOnly?: boolean }) {
   try {
     const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const isStaff = !options?.clientOnly && (user?.role === "admin" || user?.role === "owner");
 
-    if (!isStaff && !user) {
+    await sweepExpiredAndDeclinedQuotations().catch(() => 0);
+
+    if (isStaff) {
+      const results = await db.query.quotations.findMany({
+        orderBy: [desc(quotations.createdAt)],
+      });
+      return { success: true, quotations: results };
+    }
+
+    const { quotationIds } = await getGrantedClientRequests();
+    if (quotationIds.length === 0) {
       return { success: true, quotations: [] };
     }
 
     const results = await db.query.quotations.findMany({
-      where: isStaff ? undefined : eq(quotations.email, user!.email),
+      where: inArray(quotations.id, quotationIds),
       orderBy: [desc(quotations.createdAt)],
     });
 
-    return { success: true, quotations: results };
+    return {
+      success: true,
+      quotations: results.map((q) => ({
+        ...q,
+        accessToken: generateAccessToken("quotation", q.id),
+      })),
+    };
   } catch (err: any) {
     return { success: false, quotations: [], error: err?.message || "Unable to load quotations." };
   }
@@ -456,14 +517,40 @@ export async function getQuotationsAction() {
 /**
  * Fetches a single quotation by ID with its items.
  */
-export async function getQuotationByIdAction(id: string) {
+export async function getQuotationByIdAction(id: string, accessToken?: string | null) {
   try {
+    const { user } = await getSessionProfile();
+    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("quotation", id, accessToken));
+
+    if (!hasAccess) {
+      return {
+        success: false,
+        unauthorized: true,
+        error: "Access denied. Please verify your email with an access code on My Requests or use your secret tracking link.",
+      };
+    }
+
     const q = await db.query.quotations.findFirst({
       where: eq(quotations.id, id),
     });
 
     if (!q) {
       return { success: false, error: "Quotation not found." };
+    }
+
+    if (
+      q.status !== "Accepted" &&
+      (q.status === "Declined" ||
+        q.status === "Expired" ||
+        (q.validUntil && new Date(q.validUntil).getTime() < Date.now()))
+    ) {
+      const reason = q.status === "Declined" ? "Declined" : "Expired";
+      await cleanupAndDeleteQuotation(q.id, reason).catch(() => undefined);
+      return {
+        success: false,
+        error: `This quotation has ${reason.toLowerCase()} and been removed.`,
+      };
     }
 
     const linkedOrder = await db.query.orders.findFirst({
@@ -475,6 +562,7 @@ export async function getQuotationByIdAction(id: string) {
       success: true,
       quotation: {
         ...q,
+        accessToken: generateAccessToken("quotation", q.id),
         orderId: linkedOrder?.id || null,
         orderStatus: linkedOrder?.status || null,
       },
@@ -485,48 +573,84 @@ export async function getQuotationByIdAction(id: string) {
 }
 
 /** Reads the customer/admin conversation for a submitted quotation. */
-export async function getQuotationMessagesAction(quotationId: string) {
+export async function getQuotationMessagesAction(quotationId: string, accessToken?: string | null) {
   try {
-    const messages = await db.query.quotationMessages.findMany({
-      where: eq(quotationMessages.quotationId, quotationId),
-      orderBy: [quotationMessages.createdAt],
+    const { user } = await getSessionProfile();
+    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
+    const quote = await db.query.quotations.findFirst({
+      where: eq(quotations.id, quotationId),
     });
-    return { success: true, messages };
+    if (!quote) {
+      return { success: false, error: "Quotation not found." };
+    }
+
+    const [messages, referenceImages] = await Promise.all([
+      db.query.quotationMessages.findMany({
+        where: eq(quotationMessages.quotationId, quotationId),
+        orderBy: [quotationMessages.createdAt],
+      }),
+      loadReferenceImagesForItems(quote.items),
+    ]);
+    return { success: true, messages, referenceImages };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to load messages." };
   }
 }
 
-/** Lets a customer start a conversation before the quotation becomes an order. */
-export async function sendQuotationMessageAction(quotationId: string, body: string) {
-  const message = body.trim();
-  if (!message) return { success: false, error: "Message cannot be empty." };
+/** Lets a customer or admin send text and/or images on a quotation before it becomes an order. */
+export async function sendQuotationMessageAction(
+  quotationId: string,
+  body: string,
+  accessToken?: string | null,
+  rawAttachments?: ChatAttachment[]
+) {
+  const message = (body || "").trim();
+  const attachments = sanitizeAttachments(rawAttachments);
+  if (!message && attachments.length === 0) {
+    return { success: false, error: "Message or image attachment is required." };
+  }
   if (message.length > 2000) return { success: false, error: "Message must be 2,000 characters or less." };
 
   try {
+    const { user } = await getSessionProfile();
+    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
     const quote = await db.query.quotations.findFirst({ where: eq(quotations.id, quotationId) });
     if (!quote) return { success: false, error: "Quotation not found." };
 
-    const { user } = await getSessionProfile();
+    const senderRole = isStaff ? "admin" : "customer";
     const [created] = await db
       .insert(quotationMessages)
       .values({
         quotationId,
         senderProfileId: user?.id || null,
-        senderRole: user?.role === "admin" || user?.role === "owner" ? "admin" : "customer",
+        senderRole,
         body: message,
+        attachments,
       })
       .returning();
 
-    await db
-      .insert(notifications)
-      .values({
-        channel: "in_app",
-        type: "quotation_message",
-        title: `New message on ${quotationId}`,
-        message: `${quote.customerName} sent a message about their quotation.`,
-      })
-      .catch(() => undefined);
+    if (senderRole === "customer") {
+      const preview = message || `Sent ${attachments.length} image${attachments.length === 1 ? "" : "s"}`;
+      await db
+        .insert(notifications)
+        .values({
+          channel: "in_app",
+          type: "quotation_message",
+          title: `New message on ${quotationId}`,
+          message: `${quote.customerName}: ${preview.slice(0, 120)}`,
+        })
+        .catch(() => undefined);
+    }
 
     return { success: true, message: created };
   } catch (err: any) {
@@ -626,6 +750,25 @@ export async function acceptQuotationAction(quotationId: string) {
           totalPrice: i.subtotal,
         })),
       });
+
+      // Carry over existing quotation chat messages & attachments into the new order chat
+      const priorMessages = await db.query.quotationMessages.findMany({
+        where: eq(quotationMessages.quotationId, quotationId),
+        orderBy: [quotationMessages.createdAt],
+      });
+      if (priorMessages.length > 0) {
+        await db.insert(orderMessages).values(
+          priorMessages.map((msg) => ({
+            orderId,
+            senderProfileId: msg.senderProfileId,
+            senderRole: msg.senderRole,
+            body: msg.body,
+            attachments: msg.attachments || [],
+            readAt: msg.readAt,
+            createdAt: msg.createdAt,
+          }))
+        );
+      }
     } catch (error) {
       await db.delete(orders).where(eq(orders.id, orderId)).catch(() => undefined);
       await db
@@ -647,9 +790,12 @@ export async function acceptQuotationAction(quotationId: string) {
       })
       .catch(() => undefined);
 
+    await grantClientRequestAccess("order", orderId);
+
     return {
       success: true,
       orderId,
+      accessToken: generateAccessToken("order", orderId),
     };
   } catch (err: any) {
     return {
@@ -660,14 +806,22 @@ export async function acceptQuotationAction(quotationId: string) {
 }
 
 /**
- * Customer declines a quotation.
+ * Customer (or staff) declines a quotation -> permanently deletes the quotation,
+ * inquiry, chat, and images while recording the declined count in business_metrics.
  */
-export async function declineQuotationAction(quotationId: string) {
+export async function declineQuotationAction(quotationId: string, accessToken?: string | null) {
   try {
-    await db
-      .update(quotations)
-      .set({ status: "Declined", updatedAt: new Date() })
-      .where(eq(quotations.id, quotationId));
+    const { user } = await getSessionProfile();
+    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
+    const res = await cleanupAndDeleteQuotation(quotationId, "Declined");
+    if (!res.deleted) {
+      return { success: false, error: "Quotation could not be declined or was already accepted." };
+    }
 
     return { success: true };
   } catch (err: any) {

@@ -2,6 +2,13 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 
+export interface BasketReferenceImage {
+  url: string;
+  publicId?: string | null;
+  uploadId?: string | null;
+  fileName?: string | null;
+}
+
 export interface BasketItem {
   id: string;
   productId: string;
@@ -17,6 +24,7 @@ export interface BasketItem {
   referenceKey?: string;
   referenceUrl?: string;
   referenceUrls?: string[];
+  referenceImages?: BasketReferenceImage[];
   eventType: string;
   eventTypeOther?: string;
   targetDeliveryDate?: string;

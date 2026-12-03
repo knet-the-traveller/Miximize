@@ -27,7 +27,6 @@ import {
   ExternalLink,
   ChevronRight,
   AlertTriangle,
-  Send,
   ChevronDown,
   X,
 } from "lucide-react";
@@ -50,7 +49,11 @@ import {
   resetDemoDataAction,
 } from "@/lib/actions/admin";
 import { signOut } from "@/lib/auth/client";
-import { getQuotationsAction, sendQuotationMessageAction } from "@/lib/actions/quotations";
+import {
+  getQuotationsAction,
+  sendQuotationMessageAction,
+  declineQuotationAction,
+} from "@/lib/actions/quotations";
 import {
   getOrdersAction,
   updateOrderStatusAction,
@@ -58,6 +61,8 @@ import {
   sendOrderMessageAction,
 } from "@/lib/actions/orders";
 import { getProductsAction } from "@/lib/actions/products";
+import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
+import type { ChatAttachment } from "@/lib/db/schema";
 
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<
@@ -69,9 +74,14 @@ export default function AdminPage() {
     totalQuotes: 0,
     pendingQuotes: 0,
     totalOrders: 0,
+    completedOrders: 0,
     activeOrders: 0,
     openInquiries: 0,
     totalRevenue: 0,
+    declinedQuotesCount: 0,
+    expiredQuotesCount: 0,
+    cancelledOrdersCount: 0,
+    declinedOrExpiredCount: 0,
   });
   const [quotationsList, setQuotationsList] = useState<any[]>([]);
   const [ordersList, setOrdersList] = useState<any[]>([]);
@@ -103,8 +113,6 @@ export default function AdminPage() {
   const [orderThreads, setOrderThreads] = useState<any[]>([]);
   const [quotationThreads, setQuotationThreads] = useState<any[]>([]);
   const [selectedThread, setSelectedThread] = useState<{ kind: "order" | "quotation"; id: string } | null>(null);
-  const [adminChatReply, setAdminChatReply] = useState("");
-  const [sendingChatReply, setSendingChatReply] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [shippingRatesList, setShippingRatesList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -359,11 +367,16 @@ export default function AdminPage() {
         )
       );
       setOrderThreads((prev) =>
-        prev.map((t) =>
-          t.id === activeOrderDialog.id ? { ...t, status: orderStatusForm.status } : t
-        )
+        orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled"
+          ? prev.filter((t) => t.id !== activeOrderDialog.id)
+          : prev.map((t) =>
+              t.id === activeOrderDialog.id ? { ...t, status: orderStatusForm.status } : t
+            )
       );
       setActiveOrderDialog(null);
+      if (orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled") {
+        loadData();
+      }
     } else {
       toast.error(res.error || "Failed to update order status");
     }
@@ -400,50 +413,65 @@ export default function AdminPage() {
     }
   };
 
-  const handleSendThreadReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedThread || !adminChatReply.trim()) return;
-    setSendingChatReply(true);
-    try {
-      if (selectedThread.kind === "order") {
-        const res = await sendOrderMessageAction(selectedThread.id, adminChatReply);
-        if (res.success && res.message) {
-          setOrderThreads((prev) =>
-            prev.map((t) =>
-              t.id === selectedThread.id
-                ? {
-                    ...t,
-                    messages: [...(t.messages || []), res.message],
-                    lastActivityAt: res.message.createdAt,
-                  }
-                : t
-            )
-          );
-          setAdminChatReply("");
-        } else {
-          toast.error(res.error || "Failed to send message.");
-        }
-      } else {
-        const res = await sendQuotationMessageAction(selectedThread.id, adminChatReply);
-        if (res.success && res.message) {
-          setQuotationThreads((prev) =>
-            prev.map((t) =>
-              t.id === selectedThread.id
-                ? {
-                    ...t,
-                    messages: [...(t.messages || []), res.message],
-                    lastActivityAt: res.message.createdAt,
-                  }
-                : t
-            )
-          );
-          setAdminChatReply("");
-        } else {
-          toast.error(res.error || "Failed to send message.");
-        }
+  const handleSendThreadMessage = async (
+    kind: "order" | "quotation",
+    threadId: string,
+    body: string,
+    attachments: ChatAttachment[]
+  ): Promise<boolean> => {
+    if (kind === "order") {
+      const res = await sendOrderMessageAction(threadId, body, null, attachments);
+      if (res.success && res.message) {
+        setOrderThreads((prev) =>
+          prev.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  messages: [...(t.messages || []), res.message],
+                  lastActivityAt: res.message.createdAt,
+                }
+              : t
+          )
+        );
+        return true;
       }
-    } finally {
-      setSendingChatReply(false);
+      toast.error(res.error || "Failed to send message.");
+      return false;
+    }
+
+    const res = await sendQuotationMessageAction(threadId, body, null, attachments);
+    if (res.success && res.message) {
+      setQuotationThreads((prev) =>
+        prev.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                messages: [...(t.messages || []), res.message],
+                lastActivityAt: res.message.createdAt,
+              }
+            : t
+        )
+      );
+      return true;
+    }
+    toast.error(res.error || "Failed to send message.");
+    return false;
+  };
+
+  const handleDeclineQuoteAdmin = async (quotationId: string) => {
+    if (
+      !confirm(
+        `Decline and permanently delete quotation ${quotationId} (including its chat and images)? The declined count will still be kept in Overview metrics.`
+      )
+    ) {
+      return;
+    }
+    const res = await declineQuotationAction(quotationId);
+    if (res.success) {
+      toast.success(`Quotation ${quotationId} declined and cleaned up.`);
+      loadData();
+    } else {
+      toast.error(res.error || "Failed to decline quotation.");
     }
   };
 
@@ -781,11 +809,17 @@ export default function AdminPage() {
             </div>
 
             {/* Metric KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Confirmed Revenue</div>
                 <div className="text-2xl font-extrabold text-slate-900 mt-2">{formatPHP(metrics.totalRevenue)}</div>
-                <div className="text-xs text-slate-400 mt-1">From verified customer orders</div>
+                <div className="text-xs text-slate-400 mt-1">From non-cancelled customer orders</div>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Completed Orders</div>
+                <div className="text-2xl font-extrabold text-emerald-600 mt-2">{metrics.completedOrders}</div>
+                <div className="text-xs text-slate-400 mt-1">Fulfilled orders (chats &amp; media purged)</div>
               </div>
 
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
@@ -795,14 +829,22 @@ export default function AdminPage() {
               </div>
 
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Awaiting Payment</div>
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Orders</div>
                 <div className="text-2xl font-extrabold text-amber-600 mt-2">{metrics.activeOrders}</div>
-                <div className="text-xs text-slate-400 mt-1">Orders in checkout pipeline</div>
+                <div className="text-xs text-slate-400 mt-1">Orders currently in pipeline</div>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Declined / Expired / Cancelled</div>
+                <div className="text-2xl font-extrabold text-rose-600 mt-2">{metrics.declinedOrExpiredCount}</div>
+                <div className="text-xs text-slate-400 mt-1">
+                  {metrics.declinedQuotesCount} declined · {metrics.expiredQuotesCount} expired · {metrics.cancelledOrdersCount} cancelled
+                </div>
               </div>
 
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">Active Admins</div>
-                <div className="text-2xl font-extrabold text-emerald-600 mt-2">{adminsList.length || 1}</div>
+                <div className="text-2xl font-extrabold text-slate-800 mt-2">{adminsList.length || 1}</div>
                 <div className="text-xs text-slate-400 mt-1">Authorized admin accounts</div>
               </div>
             </div>
@@ -993,13 +1035,21 @@ export default function AdminPage() {
                               {q.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
                             <button
                               onClick={() => handleOpenQuoteDialog(q)}
                               className="px-3 py-1 text-xs font-semibold text-white bg-blue-900 hover:bg-blue-800 rounded shadow-sm"
                             >
                               Price Quote
                             </button>
+                            {q.status !== "Accepted" && (
+                              <button
+                                onClick={() => handleDeclineQuoteAdmin(q.id)}
+                                className="px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded"
+                              >
+                                Decline
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -1804,12 +1854,28 @@ export default function AdminPage() {
                           </div>
                           <p className="text-[11px] text-slate-500 truncate mt-0.5">
                             {lastMsg
-                              ? `${lastMsg.senderRole === "admin" ? "You: " : ""}${lastMsg.body}`
+                              ? `${lastMsg.senderRole === "admin" ? "You: " : ""}${
+                                  lastMsg.body ||
+                                  (lastMsg.attachments?.length
+                                    ? `[${lastMsg.attachments.length} image${
+                                        lastMsg.attachments.length === 1 ? "" : "s"
+                                      }]`
+                                    : "")
+                                }`
+                              : thread.referenceImages?.length
+                              ? `${thread.referenceImages.length} reference image${
+                                  thread.referenceImages.length === 1 ? "" : "s"
+                                } attached`
                               : "No messages yet — click to message customer"}
                           </p>
                           <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1.5">
                             <span>{thread.kind === "order" ? "Order Chat" : "Quote Chat"}</span>
-                            <span>{thread.messages?.length || 0} msgs</span>
+                            <span>
+                              {thread.messages?.length || 0} msgs
+                              {thread.referenceImages?.length
+                                ? ` · ${thread.referenceImages.length} refs`
+                                : ""}
+                            </span>
                           </div>
                         </button>
                       );
@@ -1841,63 +1907,27 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[340px]">
-                        {!activeThread.messages || activeThread.messages.length === 0 ? (
-                          <div className="py-12 text-center text-xs text-slate-400">
-                            No messages in this thread yet. Send a message below to reach the customer.
-                          </div>
-                        ) : (
-                          activeThread.messages.map((msg: any) => {
-                            const isAdminMsg =
-                              msg.senderRole === "admin" || msg.senderRole === "owner";
-                            return (
-                              <div
-                                key={msg.id}
-                                className={`flex ${isAdminMsg ? "justify-end" : "justify-start"}`}
-                              >
-                                <div
-                                  className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-xs ${
-                                    isAdminMsg
-                                      ? "bg-blue-900 text-white"
-                                      : "bg-white border border-slate-200 text-slate-800 shadow-xs"
-                                  }`}
-                                >
-                                  <p className="whitespace-pre-wrap">{msg.body}</p>
-                                  <p
-                                    className={`mt-1 text-[10px] ${
-                                      isAdminMsg ? "text-blue-200" : "text-slate-400"
-                                    }`}
-                                  >
-                                    {isAdminMsg ? "Miximize Admin" : activeThread.customerName} ·{" "}
-                                    {formatDate(msg.createdAt)}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-
-                      <form
-                        onSubmit={handleSendThreadReply}
-                        className="p-3.5 bg-white border-t border-slate-200 flex items-center gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={adminChatReply}
-                          onChange={(e) => setAdminChatReply(e.target.value)}
-                          placeholder={`Reply to ${activeThread.customerName} on ${activeThread.id}...`}
-                          className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-900"
+                      <div className="p-4 flex-1">
+                        <ChatThreadPanel
+                          kind={activeThread.kind}
+                          entityId={activeThread.id}
+                          viewerRole="admin"
+                          otherPartyLabel={activeThread.customerName}
+                          messages={activeThread.messages || []}
+                          referenceImages={activeThread.referenceImages || []}
+                          maxListHeightClass="max-h-[360px]"
+                          placeholder={`Reply or send an image to ${activeThread.customerName} on ${activeThread.id}...`}
+                          emptyText="No messages in this thread yet. Send a message or image below to reach the customer."
+                          onSendMessage={(msgBody, attachments) =>
+                            handleSendThreadMessage(
+                              activeThread.kind,
+                              activeThread.id,
+                              msgBody,
+                              attachments
+                            )
+                          }
                         />
-                        <button
-                          type="submit"
-                          disabled={sendingChatReply || !adminChatReply.trim()}
-                          className="px-4 py-2 bg-blue-900 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          {sendingChatReply ? "Sending..." : "Send"}
-                        </button>
-                      </form>
+                      </div>
                     </>
                   ) : (
                     <div className="flex-1 flex items-center justify-center p-10 text-xs text-slate-400">

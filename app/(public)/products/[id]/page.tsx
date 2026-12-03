@@ -115,7 +115,13 @@ export default function ProductDetailPage() {
 
   // Reference images upload state (up to 3 images)
   const [referenceImages, setReferenceImages] = useState<
-    Array<{ url: string; name: string; uploading?: boolean }>
+    Array<{
+      url: string;
+      publicId?: string | null;
+      uploadId?: string | null;
+      name: string;
+      uploading?: boolean;
+    }>
   >([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -214,7 +220,15 @@ export default function ProductDetailPage() {
         if (res.ok && data.success && data.url) {
           setReferenceImages((prev) =>
             prev.map((img) =>
-              img.url === localUrl ? { url: data.url, name: file.name, uploading: false } : img
+              img.url === localUrl
+                ? {
+                    url: data.url,
+                    publicId: data.publicId || null,
+                    uploadId: data.uploadId || null,
+                    name: file.name,
+                    uploading: false,
+                  }
+                : img
             )
           );
           toast.success(`${file.name} uploaded!`);
@@ -259,7 +273,15 @@ export default function ProductDetailPage() {
     const unitPrice = priceCalculation?.unitPrice || product.basePrice;
     const subtotal = priceCalculation?.subtotal || unitPrice * quantity;
 
-    const uploadedUrls = referenceImages.filter((img) => !img.uploading).map((img) => img.url);
+    const uploadedRefs = referenceImages
+      .filter((img) => !img.uploading)
+      .map((img) => ({
+        url: img.url,
+        publicId: img.publicId || null,
+        uploadId: img.uploadId || null,
+        fileName: img.name || null,
+      }));
+    const uploadedUrls = uploadedRefs.map((img) => img.url);
 
     addItem({
       productId: product.id,
@@ -272,9 +294,10 @@ export default function ProductDetailPage() {
       designNotes,
       logoKey: uploadedUrls[0] || undefined,
       logoUrl: uploadedUrls[0] || undefined,
-      referenceKey: uploadedUrls[1] || uploadedUrls[0] || undefined,
-      referenceUrl: uploadedUrls[1] || uploadedUrls[0] || undefined,
+      referenceKey: uploadedUrls[1] || undefined,
+      referenceUrl: uploadedUrls[1] || undefined,
       referenceUrls: uploadedUrls,
+      referenceImages: uploadedRefs,
       eventType,
       eventTypeOther: eventType === "Others" ? eventTypeOther.trim() : "",
       targetDeliveryDate: "",

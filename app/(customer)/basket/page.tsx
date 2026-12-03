@@ -71,6 +71,10 @@ export default function BasketPage() {
       designNotes: i.designNotes || "",
       logoKey: i.logoKey || undefined,
       referenceKey: i.referenceKey || undefined,
+      referenceImages:
+        i.referenceImages && i.referenceImages.length > 0
+          ? i.referenceImages
+          : (i.referenceUrls || []).map((url) => ({ url })),
       eventType: i.eventType,
       eventTypeOther: i.eventTypeOther || "",
       targetDeliveryDate: i.targetDeliveryDate || "",
@@ -103,10 +107,10 @@ export default function BasketPage() {
     try {
       const res = await confirmDirectOrderAction(buildPayload());
       if (res.success && res.orderId) {
-        rememberOrderId(res.orderId);
         toast.success(`Order ${res.orderId} confirmed!`);
         clearBasket();
-        router.push(`/orders/${res.orderId}?confirmed=1`);
+        const tokenParam = (res as any).accessToken ? `&access=${encodeURIComponent((res as any).accessToken)}` : "";
+        router.push(`/orders/${res.orderId}?confirmed=1${tokenParam}`);
       } else {
         setError(res.error || "Failed to confirm order.");
       }
@@ -131,7 +135,8 @@ export default function BasketPage() {
       if (res.success && res.quotationId) {
         toast.success(`Quotation request ${res.quotationId} submitted!`);
         clearBasket();
-        router.push(`/quotations/${res.quotationId}`);
+        const tokenParam = (res as any).accessToken ? `?access=${encodeURIComponent((res as any).accessToken)}` : "";
+        router.push(`/quotations/${res.quotationId}${tokenParam}`);
       } else {
         setError(res.error || "Failed to submit quotation request.");
       }
