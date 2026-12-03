@@ -58,16 +58,16 @@ export async function sendAccessCodeEmail(params: {
     subject: `Your Miximize Access Code for ${params.requestId}`,
     text: `Your Miximize verification code for ${params.requestId} is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #E2DBD0; background: #FAF7F2; color: #1C1917;">
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #E5E5E5; background: #FFFFFF; color: #171717;">
         <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Corporate Giveaways</p>
         <h2 style="margin: 0 0 12px; font-size: 20px;">Access Code for ${params.requestId}</h2>
-        <p style="font-size: 13px; color: #57534E; line-height: 1.5; margin: 0 0 20px;">
+        <p style="font-size: 13px; color: #525252; line-height: 1.5; margin: 0 0 20px;">
           Use the 6-digit verification code below to unlock your order or quotation on your browser:
         </p>
-        <div style="background: #FFFFFF; border: 1px solid #E2DBD0; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 0.25em; color: #1C1917;">
+        <div style="background: #FFFFFF; border: 1px solid #E5E5E5; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 0.25em; color: #171717;">
           ${params.code}
         </div>
-        <p style="font-size: 11px; color: #78716C; margin: 16px 0 0;">
+        <p style="font-size: 11px; color: #737373; margin: 16px 0 0;">
           This code expires in 15 minutes. If you did not request this code, you can safely ignore this email.
         </p>
       </div>

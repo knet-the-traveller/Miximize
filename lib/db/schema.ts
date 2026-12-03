@@ -38,6 +38,7 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
 
 export const ORDER_STATUSES = [
+  "Pending Review",
   "Pending Payment",
   "Payment Confirmed",
   "In Production",

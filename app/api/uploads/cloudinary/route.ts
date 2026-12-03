@@ -18,6 +18,7 @@ const ALLOWED_CATEGORIES = new Set([
   "reference",
   "mockup",
   "proof_of_payment",
+  "purchase_order",
   "chat",
 ]);
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB

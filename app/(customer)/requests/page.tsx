@@ -143,32 +143,32 @@ export default function RequestsPage() {
   return (
     <main className="container mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8">
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-[#E2DBD0] pb-6 sm:flex-row sm:items-end">
+      <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C84B09]">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
             Client Portal
           </p>
-          <h1 className="mt-1 font-serif text-4xl font-normal tracking-tight text-[#1C1917]">
+          <h1 className="mt-1 font-serif text-4xl font-normal tracking-tight text-neutral-900">
             My Requests
           </h1>
-          <p className="mt-2 text-sm text-[#57534E]">
+          <p className="mt-2 text-sm text-neutral-600">
             Requests placed from this browser appear below automatically. On another device, unlock with your Email Access Code.
           </p>
         </div>
         <Link href="/products">
-          <Button size="sm" className="gap-1.5 bg-[#1C1917] hover:bg-[#292524] text-[#FAF7F2] text-xs uppercase tracking-[0.12em]">
+          <Button size="sm" className="gap-1.5 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.12em]">
             <Plus className="w-4 h-4" /> Start a request
           </Button>
         </Link>
       </div>
 
       {/* Email Access Code Verification */}
-      <section className="border border-[#E2DBD0] bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#1C1917]">
-          <ShieldCheck className="w-4 h-4 text-[#C84B09]" />
+      <section className="border border-neutral-200 bg-white p-6 space-y-4">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-neutral-900">
+          <ShieldCheck className="w-4 h-4 text-accent" />
           <span>Unlock Request via Email Access Code</span>
         </div>
-        <p className="text-xs text-[#57534E]">
+        <p className="text-xs text-neutral-600">
           Enter your Order or Quotation ID along with the email used at checkout to receive a 6-digit verification code.
         </p>
 
@@ -176,10 +176,10 @@ export default function RequestsPage() {
           <form onSubmit={handleSendOtp} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
               type="text"
-              placeholder="Order or Quotation ID (ORD-... / QT-...)"
+              placeholder="Order ID (e.g. MXM-7K9P2A)"
               value={otpRequestId}
               onChange={(e) => setOtpRequestId(e.target.value)}
-              className="font-mono text-xs h-10 uppercase bg-[#FAF7F2] border-[#E2DBD0]"
+              className="font-mono text-xs h-10 uppercase bg-white border-neutral-200"
               required
             />
             <Input
@@ -187,13 +187,13 @@ export default function RequestsPage() {
               placeholder="Checkout Email Address"
               value={otpEmail}
               onChange={(e) => setOtpEmail(e.target.value)}
-              className="text-xs h-10 bg-[#FAF7F2] border-[#E2DBD0]"
+              className="text-xs h-10 bg-white border-neutral-200"
               required
             />
             <Button
               type="submit"
               disabled={otpSending}
-              className="h-10 text-xs uppercase tracking-[0.12em] font-semibold bg-[#1C1917] hover:bg-[#292524] text-[#FAF7F2] gap-1.5"
+              className="h-10 text-xs uppercase tracking-[0.12em] font-semibold bg-neutral-900 hover:bg-neutral-800 text-white gap-1.5"
             >
               <Mail className="w-3.5 h-3.5" />
               {otpSending ? "Sending..." : "Email Access Code"}
@@ -207,13 +207,13 @@ export default function RequestsPage() {
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value)}
               maxLength={6}
-              className="font-mono text-sm tracking-[0.2em] text-center h-10 bg-[#FAF7F2] border-[#E2DBD0]"
+              className="font-mono text-sm tracking-[0.2em] text-center h-10 bg-white border-neutral-200"
               required
             />
             <Button
               type="submit"
               disabled={otpVerifying}
-              className="h-10 text-xs uppercase tracking-[0.12em] font-semibold bg-[#C84B09] hover:bg-[#9E3905] text-white"
+              className="h-10 text-xs uppercase tracking-[0.12em] font-semibold bg-accent hover:bg-accent-600 text-white"
             >
               {otpVerifying ? "Verifying..." : "Verify & Open"}
             </Button>
@@ -224,7 +224,7 @@ export default function RequestsPage() {
                 setOtpCode("");
                 setOtpError(null);
               }}
-              className="text-xs text-[#57534E] hover:text-[#1C1917] underline text-left sm:text-center"
+              className="text-xs text-neutral-600 hover:text-neutral-900 underline text-left sm:text-center"
             >
               Change ID / Resend Code
             </button>
@@ -232,14 +232,14 @@ export default function RequestsPage() {
         )}
 
         {otpMessage && (
-          <div className="flex items-center gap-2 text-xs text-[#1C1917] bg-[#FAF7F2] border border-[#E2DBD0] p-3">
-            <CheckCircle2 className="w-4 h-4 text-[#C84B09] shrink-0" />
+          <div className="flex items-center gap-2 text-xs text-neutral-900 bg-white border border-neutral-200 p-3">
+            <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
             <span>{otpMessage}</span>
           </div>
         )}
 
         {otpError && (
-          <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 p-3">
+          <div className="flex items-center gap-2 text-xs text-destructive bg-white border border-destructive p-3">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{otpError}</span>
           </div>
@@ -250,14 +250,14 @@ export default function RequestsPage() {
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.18em] text-[#57534E]">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-600">
               This Browser&apos;s Requests ({entries.length})
             </h2>
             {entries.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearCookie}
-                className="inline-flex items-center gap-1 text-[11px] text-[#78716C] hover:text-[#C84B09] transition-colors"
+                className="inline-flex items-center gap-1 text-[11px] text-neutral-500 hover:text-accent transition-colors"
               >
                 <Trash2 className="w-3 h-3" />
                 Clear device cookie
@@ -268,42 +268,42 @@ export default function RequestsPage() {
         </div>
 
         {loading ? (
-          <div className="border border-[#E2DBD0] bg-white p-10 text-center text-xs text-[#78716C]">
+          <div className="border border-neutral-200 bg-white p-10 text-center text-xs text-neutral-500">
             Loading your requests...
           </div>
         ) : visibleEntries.length === 0 ? (
-          <div className="border border-[#E2DBD0] bg-white p-10 text-center space-y-2">
-            <p className="font-serif text-xl text-[#1C1917]">No requests in this browser yet</p>
-            <p className="text-xs text-[#57534E] max-w-md mx-auto">
+          <div className="border border-neutral-200 bg-white p-10 text-center space-y-2">
+            <p className="font-serif text-xl text-neutral-900">No requests in this browser yet</p>
+            <p className="text-xs text-neutral-600 max-w-md mx-auto">
               Submit a quotation or order from the catalog, or use <strong>Unlock Request via Email Access Code</strong> above.
             </p>
           </div>
         ) : (
-          <div className="border border-[#E2DBD0] bg-white divide-y divide-[#E2DBD0]">
+          <div className="border border-neutral-200 bg-white divide-y divide-neutral-200">
             {visibleEntries.map((entry) => (
               <Link
                 key={`${entry.kind}-${entry.id}`}
                 href={entry.href}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-[#FAF7F2] transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-neutral-100 transition-colors"
               >
                 <div className="flex items-center gap-3.5">
-                  <div className="flex h-10 w-10 items-center justify-center border border-[#E2DBD0] bg-[#FAF7F2] text-[#1C1917] shrink-0">
+                  <div className="flex h-10 w-10 items-center justify-center border border-neutral-200 bg-white text-neutral-900 shrink-0">
                     {entry.kind === "Order" ? (
-                      <Boxes className="h-4 w-4 text-[#C84B09]" />
+                      <Boxes className="h-4 w-4 text-accent" />
                     ) : (
-                      <FileText className="h-4 w-4 text-[#1C1917]" />
+                      <FileText className="h-4 w-4 text-neutral-900" />
                     )}
                   </div>
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-sm font-bold text-[#1C1917]">
+                      <span className="font-mono text-sm font-bold text-neutral-900">
                         {entry.id}
                       </span>
-                      <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] font-semibold border border-[#E2DBD0] bg-[#FAF7F2] text-[#57534E]">
+                      <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] font-semibold border border-neutral-200 bg-white text-neutral-600">
                         {entry.kind}
                       </span>
                     </div>
-                    <p className="text-xs text-[#78716C] mt-0.5">
+                    <p className="text-xs text-neutral-500 mt-0.5">
                       Created {formatDate(entry.createdAt)}
                     </p>
                   </div>
@@ -311,14 +311,14 @@ export default function RequestsPage() {
 
                 <div className="flex items-center justify-between sm:justify-end gap-4">
                   <div className="sm:text-right">
-                    <span className="inline-block px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] font-semibold bg-[#1C1917] text-[#FAF7F2]">
+                    <span className="inline-block px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] font-semibold bg-neutral-900 text-white">
                       {entry.status}
                     </span>
-                    <div className="mt-1 text-sm font-bold text-[#1C1917]">
+                    <div className="mt-1 text-sm font-bold text-neutral-900">
                       {formatPHP(entry.amount)}
                     </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#78716C]" />
+                  <ArrowRight className="w-4 h-4 text-neutral-500" />
                 </div>
               </Link>
             ))}

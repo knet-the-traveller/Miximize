@@ -107,19 +107,19 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-slate-50">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-neutral-50">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
           <Link href="/" className="inline-flex items-center gap-2 mb-2">
             <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-lg shadow">
               M
             </div>
-            <span className="font-extrabold text-2xl text-slate-900 tracking-tight">
-              Mix<span className="text-amber-500">imize</span>
+            <span className="font-extrabold text-2xl text-neutral-900 tracking-tight">
+              Mix<span className="text-accent">imize</span>
             </span>
           </Link>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center justify-center gap-2">
-            <UserPlus className="w-5 h-5 text-amber-500" />
+          <h1 className="text-xl font-bold text-neutral-900 flex items-center justify-center gap-2">
+            <UserPlus className="w-5 h-5 text-accent" />
             Create Your Account
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
@@ -127,7 +127,7 @@ export default function SignUpPage() {
           </p>
         </div>
 
-        <Card className="shadow-md border-slate-200">
+        <Card className="shadow-md border-neutral-200">
           <CardHeader className="space-y-1 pb-4">
             <CardTitle className="text-base">
               {currentUser ? "Signed In" : "Email Sign Up"}
@@ -145,13 +145,13 @@ export default function SignUpPage() {
               </p>
             ) : currentUser ? (
               <div className="space-y-4">
-                <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1.5">
+                <div className="p-3.5 rounded-lg bg-white border border-neutral-900 text-neutral-900 text-xs space-y-1.5">
                   <div className="flex items-center gap-2 font-semibold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-neutral-900 shrink-0" />
                     <span>Authenticated as {currentUser.name || currentUser.email}</span>
                   </div>
-                  <p className="text-emerald-700">Email: {currentUser.email}</p>
-                  <p className="text-emerald-700 font-mono text-[11px]">
+                  <p className="text-neutral-900">Email: {currentUser.email}</p>
+                  <p className="text-neutral-900 font-mono text-[11px]">
                     ID: {currentUser.id}
                   </p>
                 </div>
@@ -172,7 +172,7 @@ export default function SignUpPage() {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 {error && (
-                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                  <div className="p-3 rounded-lg bg-white border border-destructive text-destructive text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{error}</span>
                   </div>
@@ -183,7 +183,7 @@ export default function SignUpPage() {
                     Full Name
                   </Label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <User className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input
                       id="name"
                       type="text"
@@ -201,7 +201,7 @@ export default function SignUpPage() {
                     Email Address
                   </Label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input
                       id="email"
                       type="email"
@@ -219,7 +219,7 @@ export default function SignUpPage() {
                     Password
                   </Label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input
                       id="password"
                       type="password"

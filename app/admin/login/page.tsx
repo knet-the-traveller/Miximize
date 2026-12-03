@@ -50,21 +50,21 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-[#FAF7F2]">
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12 bg-white">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
           <Link href="/" className="inline-flex items-center gap-3 mb-3">
             <img
               src={BRAND_ASSETS.logo}
               alt="Miximize Corporate Giveaways"
-              className="w-10 h-10 object-cover border border-[#E2DBD0]"
+              className="w-10 h-10 object-cover border border-neutral-200"
             />
-            <span className="font-serif text-3xl font-semibold tracking-[0.06em] text-[#1C1917]">
+            <span className="font-serif text-3xl font-semibold tracking-[0.06em] text-neutral-900">
               MIXIMIZE
             </span>
           </Link>
-          <h1 className="font-serif text-2xl font-normal text-[#1C1917] flex items-center justify-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[#C84B09]" />
+          <h1 className="font-serif text-2xl font-normal text-neutral-900 flex items-center justify-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-accent" />
             Admin Portal Login
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
@@ -72,7 +72,7 @@ export default function AdminLoginPage() {
           </p>
         </div>
 
-        <Card className="shadow-md border-slate-200">
+        <Card className="shadow-md border-neutral-200">
           <CardHeader className="space-y-1 pb-4">
             <CardTitle className="text-base">Administrator Sign In</CardTitle>
             <CardDescription className="text-xs">
@@ -82,7 +82,7 @@ export default function AdminLoginPage() {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-lg bg-white border border-destructive text-destructive text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -93,7 +93,7 @@ export default function AdminLoginPage() {
                   Admin Email
                 </Label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     id="email"
                     type="email"
@@ -111,7 +111,7 @@ export default function AdminLoginPage() {
                   Password
                 </Label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <Input
                     id="password"
                     type="password"

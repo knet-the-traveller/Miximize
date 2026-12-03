@@ -53,6 +53,35 @@ export const submitQuotationRequestSchema = z.object({
   shippingCity: z.string().min(2, "City is required").max(100),
   shippingRegion: z.string().min(2, "Region is required"),
   shippingPostalCode: z.string().min(3, "Postal code is required").max(12),
+  poUpload: z
+    .object({
+      url: z.string().min(1),
+      publicId: z.string().nullable().optional(),
+      fileName: z.string().nullable().optional(),
+    })
+    .optional()
+    .nullable(),
+  paymentMethod: z
+    .enum(["GCash", "Bank Transfer (BPI)", "Cash on Delivery"])
+    .optional()
+    .default("GCash"),
+  paymentTiming: z
+    .enum(["pay_now", "pay_after_review", "cod"])
+    .optional()
+    .default("pay_after_review"),
+  paymentTerms: z
+    .enum(["Full Payment", "50% Downpayment / 50% Upon Delivery"])
+    .optional()
+    .default("Full Payment"),
+  paymentProof: z
+    .object({
+      referenceNumber: z.string().min(3, "Payment reference number is required").max(100),
+      proofUrl: z.string().optional().nullable(),
+      proofPublicId: z.string().optional().nullable(),
+      proofFileName: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
   items: z.array(quotationItemInputSchema).min(1, "Quotation basket cannot be empty"),
 });
 

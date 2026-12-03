@@ -3,6 +3,7 @@ import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { BasketProvider } from "@/context/basket-context";
 import { Navbar } from "@/components/layout/Navbar";
+import { CartDrawer } from "@/components/layout/CartDrawer";
 import { Footer } from "@/components/layout/Footer";
 import { Toaster } from "@/components/ui/sonner";
 import { AssistantWidget } from "@/components/assistant/AssistantWidget";
@@ -32,9 +33,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
-      <body className="min-h-screen flex flex-col bg-[#FAF7F2] font-sans antialiased text-[#1C1917]">
+      <body className="min-h-screen flex flex-col bg-white font-sans antialiased text-neutral-900">
         <BasketProvider>
           <Navbar />
+          <CartDrawer />
           <div className="flex-1">{children}</div>
           <Footer />
           <AssistantWidget />

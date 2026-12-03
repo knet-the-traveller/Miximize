@@ -27,28 +27,9 @@ const config: Config = {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
-        sand: {
-          50: "#FAF7F2",
-          100: "#F2ECE1",
-          200: "#E8DFD1",
-          300: "#D6C9B6",
-        },
-        terracotta: {
-          DEFAULT: "#C84B09",
-          50: "#FFF4ED",
-          100: "#FFE6D5",
-          600: "#C84B09",
-          700: "#9E3905",
-        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
-          50: "#FAF7F2",
-          100: "#F2ECE1",
-          500: "#44403C",
-          700: "#292524",
-          800: "#1C1917",
-          900: "#1C1917",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -78,6 +59,9 @@ const config: Config = {
         },
       },
       borderRadius: {
+        "3xl": "var(--radius)",
+        "2xl": "var(--radius)",
+        xl: "var(--radius)",
         lg: "var(--radius)",
         md: "var(--radius)",
         sm: "var(--radius)",

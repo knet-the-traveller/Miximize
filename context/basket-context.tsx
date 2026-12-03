@@ -40,6 +40,10 @@ interface BasketContextType {
   clearBasket: () => void;
   itemCount: number;
   estimatedTotal: number;
+  isOpen: boolean;
+  openBasket: () => void;
+  closeBasket: () => void;
+  toggleBasket: () => void;
 }
 
 const BasketContext = createContext<BasketContextType | undefined>(undefined);
@@ -49,6 +53,11 @@ const BASKET_STORAGE_KEY = "miximize_quotation_basket";
 export function BasketProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<BasketItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
+
+  const openBasket = () => setIsOpen(true);
+  const closeBasket = () => setIsOpen(false);
+  const toggleBasket = () => setIsOpen((prev) => !prev);
 
   useEffect(() => {
     try {
@@ -118,6 +127,10 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
         clearBasket,
         itemCount,
         estimatedTotal,
+        isOpen,
+        openBasket,
+        closeBasket,
+        toggleBasket,
       }}
     >
       {children}

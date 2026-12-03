@@ -9,6 +9,8 @@ import {
   auditLogs,
   profiles,
   orderMessages,
+  orderDocuments,
+  uploads,
   notifications,
   type OrderStatusEntry,
   type ChatAttachment,
@@ -19,6 +21,7 @@ import {
 } from "@/lib/validators/orders";
 import crypto from "crypto";
 import { getSessionProfile, requireAdmin, requireOwner } from "@/lib/auth/server";
+import { publishChatMessage } from "@/lib/chat-events";
 import {
   clearClientRequestsCookie,
   clearOtpChallengeCookie,
@@ -37,7 +40,7 @@ import {
   loadReferenceImagesForItems,
   sanitizeAttachments,
 } from "@/lib/chat-media";
-import { eq, desc, sql, inArray } from "drizzle-orm";
+import { eq, desc, sql, inArray, and } from "drizzle-orm";
 
 const CLOSED_ORDER_STATUSES = new Set(["Delivered", "Completed", "Cancelled"]);
 
@@ -71,8 +74,8 @@ export async function getOrdersAction(options?: { clientOnly?: boolean }) {
         orderBy: [desc(orders.createdAt)],
         with: {
           invoices: true,
-          payments: true,
-          documents: true,
+          payments: { with: { proofUpload: true } },
+          documents: { with: { upload: true } },
         },
       });
       return { success: true, orders: results.map(formatOrderForUi) };
@@ -88,8 +91,8 @@ export async function getOrdersAction(options?: { clientOnly?: boolean }) {
       orderBy: [desc(orders.createdAt)],
       with: {
         invoices: true,
-        payments: true,
-        documents: true,
+        payments: { with: { proofUpload: true } },
+        documents: { with: { upload: true } },
       },
     });
 
@@ -328,8 +331,8 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
       where: eq(orders.id, orderId),
       with: {
         invoices: true,
-        payments: true,
-        documents: true,
+        payments: { with: { proofUpload: true } },
+        documents: { with: { upload: true } },
       },
     });
 
@@ -372,22 +375,61 @@ export async function submitSimulatedPaymentAction(formData: any) {
     const data = parsed.data;
     const order = await db.query.orders.findFirst({
       where: eq(orders.id, data.orderId),
-      with: { invoices: true },
+      with: { invoices: true, payments: true },
     });
 
     if (!order) return { success: false, error: "Order not found." };
+    if (order.status === "Pending Review") {
+      return { success: false, error: "This order is still pending admin review before payment." };
+    }
     if (isOrderClosedForCustomer(order.status)) {
       return { success: false, error: "This order is already closed." };
     }
 
     const primaryInvoice = order.invoices?.[0];
+    const grandTotalNum = Number(order.grandTotal || 0);
+    const alreadyPaid = (order.payments || [])
+      .filter((p) => p.status === "Confirmed")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const remainingBalance = Math.max(0, grandTotalNum - alreadyPaid);
+
+    const terms = data.terms || order.paymentArrangement?.terms || "Full Payment";
+    const defaultAmount =
+      terms === "50% Downpayment / 50% Upon Delivery" && alreadyPaid === 0
+        ? Math.round(grandTotalNum * 0.5 * 100) / 100
+        : remainingBalance || grandTotalNum;
+    const paymentAmount = data.amount ?? defaultAmount;
+
+    let proofUploadId: string | null = null;
+    if (data.proofKey) {
+      let uploadRow = await db.query.uploads.findFirst({
+        where: eq(uploads.objectKey, data.proofKey),
+      });
+      if (!uploadRow) {
+        const [inserted] = await db
+          .insert(uploads)
+          .values({
+            ownerId: order.customerId || null,
+            objectKey: data.proofKey,
+            fileName: data.proofFileName || `payment-proof-${order.id}`,
+            fileSize: 0,
+            contentType: "image/jpeg",
+            category: "proof_of_payment",
+          })
+          .returning();
+        uploadRow = inserted;
+      }
+      proofUploadId = uploadRow?.id || null;
+    }
 
     await db.insert(payments).values({
       orderId: order.id,
       invoiceId: primaryInvoice?.id || null,
       method: data.method,
+      scheduleLabel: terms,
       referenceNumber: data.referenceNumber,
-      amount: order.grandTotal,
+      proofUploadId,
+      amount: paymentAmount.toFixed(2),
       status: "Pending",
       submittedAt: new Date(),
     });
@@ -396,14 +438,21 @@ export async function submitSimulatedPaymentAction(formData: any) {
       ...(order.history || []),
       {
         status: order.status,
-        note: `Customer submitted payment via ${data.method} (Ref: ${data.referenceNumber}). Awaiting admin verification.`,
+        note: `Customer submitted ${terms} payment of ${paymentAmount.toFixed(2)} via ${data.method} (Ref: ${data.referenceNumber}). Awaiting admin verification.`,
         createdAt: new Date().toISOString(),
       },
     ];
 
     await db
       .update(orders)
-      .set({ history: nextHistory, updatedAt: new Date() })
+      .set({
+        paymentArrangement: {
+          method: data.method,
+          terms,
+        },
+        history: nextHistory,
+        updatedAt: new Date(),
+      })
       .where(eq(orders.id, order.id));
 
     return { success: true };
@@ -552,7 +601,8 @@ export async function sendOrderMessageAction(
   orderId: string,
   body: string,
   accessToken?: string | null,
-  rawAttachments?: ChatAttachment[]
+  rawAttachments?: ChatAttachment[],
+  preferredRole?: "customer" | "admin"
 ) {
   const message = (body || "").trim();
   const attachments = sanitizeAttachments(rawAttachments);
@@ -582,7 +632,7 @@ export async function sendOrderMessageAction(
       };
     }
 
-    const senderRole = isStaff ? "admin" : "customer";
+    const senderRole = isStaff && preferredRole !== "customer" ? "admin" : "customer";
     const [created] = await db
       .insert(orderMessages)
       .values({
@@ -593,6 +643,12 @@ export async function sendOrderMessageAction(
         attachments,
       })
       .returning();
+
+    publishChatMessage({
+      kind: "order",
+      entityId: orderId,
+      message: created,
+    });
 
     if (senderRole === "customer") {
       const preview = message || `Sent ${attachments.length} image${attachments.length === 1 ? "" : "s"}`;
@@ -629,8 +685,15 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
     if (!order) return { success: false, error: "Order not found." };
 
     const primaryInvoice = order.invoices?.[0];
+    const grandTotalNum = Number(order.grandTotal || 0);
+    const alreadyPaid = (order.payments || [])
+      .filter((p) => p.status === "Confirmed")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const remainingBalance = Math.max(0, grandTotalNum - alreadyPaid);
+    const pendingPayments = (order.payments || []).filter((p) => p.status === "Pending");
+    const isCod = order.paymentArrangement?.method === "Cash on Delivery";
 
-    // 1. Confirm existing payment row or create a confirmed manual payment record
+    // 1. Confirm existing pending payment row(s) or record manual/COD collection for remaining balance
     if (paymentId && UUID_REGEX.test(paymentId)) {
       await db
         .update(payments)
@@ -640,7 +703,7 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
           confirmedBy: admin.id,
         })
         .where(eq(payments.id, paymentId));
-    } else if (order.payments && order.payments.length > 0) {
+    } else if (pendingPayments.length > 0) {
       await db
         .update(payments)
         .set({
@@ -648,14 +711,16 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
           confirmedAt: new Date(),
           confirmedBy: admin.id,
         })
-        .where(eq(payments.orderId, orderId));
+        .where(and(eq(payments.orderId, orderId), eq(payments.status, "Pending")));
     } else {
+      const collectAmount = remainingBalance > 0 ? remainingBalance : grandTotalNum;
       await db.insert(payments).values({
         orderId: order.id,
         invoiceId: primaryInvoice?.id || null,
-        method: "Manual Verification",
-        referenceNumber: `ADMIN-${Date.now()}`,
-        amount: order.grandTotal,
+        method: isCod ? "Cash on Delivery" : "Manual Verification",
+        scheduleLabel: isCod ? "Collected on Delivery" : "Manual Verification",
+        referenceNumber: isCod ? `COD-${order.id}` : `ADMIN-${Date.now()}`,
+        amount: collectAmount.toFixed(2),
         status: "Confirmed",
         submittedAt: new Date(),
         confirmedAt: new Date(),
@@ -663,21 +728,31 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
       });
     }
 
-    // 2. Mark invoice as Paid
+    // 2. Mark invoice as Paid or Partial based on confirmed payments
+    const updatedPayments = await db.query.payments.findMany({
+      where: eq(payments.orderId, orderId),
+    });
+    const totalConfirmed = updatedPayments
+      .filter((p) => p.status === "Confirmed")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const invoiceStatus = totalConfirmed + 0.01 >= grandTotalNum ? "Paid" : "Partial";
+
     if (primaryInvoice?.id) {
       await db
         .update(invoices)
-        .set({ status: "Paid", updatedAt: new Date() })
+        .set({ status: invoiceStatus, updatedAt: new Date() })
         .where(eq(invoices.id, primaryInvoice.id));
     }
 
-    // 3. Move order to Payment Confirmed if still Pending Payment
-    if (order.status === "Pending Payment") {
+    // 3. Move order to Payment Confirmed if still Pending Payment or Pending Review
+    if (order.status === "Pending Payment" || order.status === "Pending Review") {
       const nextHistory: OrderStatusEntry[] = [
         ...(order.history || []),
         {
           status: "Payment Confirmed",
-          note: `Payment verified by administrator (${admin.fullName}). Inventory reserved and queued for production.`,
+          note: isCod
+            ? `Cash on Delivery payment collected and confirmed by ${admin.fullName}.`
+            : `Payment verified by administrator (${admin.fullName}). Queued for production.`,
           createdAt: new Date().toISOString(),
           actorId: admin.id,
         },
@@ -691,6 +766,20 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
           history: nextHistory,
           updatedAt: new Date(),
         })
+        .where(eq(orders.id, orderId));
+    } else if (isCod) {
+      const nextHistory: OrderStatusEntry[] = [
+        ...(order.history || []),
+        {
+          status: order.status,
+          note: `Cash on Delivery payment of ${remainingBalance > 0 ? remainingBalance.toFixed(2) : grandTotalNum.toFixed(2)} marked collected by ${admin.fullName}.`,
+          createdAt: new Date().toISOString(),
+          actorId: admin.id,
+        },
+      ];
+      await db
+        .update(orders)
+        .set({ history: nextHistory, updatedAt: new Date() })
         .where(eq(orders.id, orderId));
     }
 
@@ -716,11 +805,231 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
 }
 
 /**
- * OWNER ONLY (Phase 7): Authorize an order to enter Mass Production.
+ * Admin reviews a newly submitted order (anti-spam / validation gate).
+ * Approve moves Pending Review -> Pending Payment (and optionally adjusts pricing/ETA).
+ * Reject cancels the order and cleans up media.
+ */
+export async function reviewOrderAction(input: {
+  orderId: string;
+  decision: "approve" | "reject";
+  note?: string;
+  subtotal?: number;
+  shippingFee?: number;
+  estimatedDelivery?: string;
+  verifyUpfrontPayment?: boolean;
+}) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, input.orderId),
+      with: { invoices: true, payments: true },
+    });
+
+    if (!order) return { success: false, error: "Order not found." };
+    if (order.status !== "Pending Review") {
+      return { success: false, error: "Only orders in Pending Review can be reviewed." };
+    }
+
+    if (input.decision === "reject") {
+      const rejectNote =
+        input.note?.trim() || `Order rejected during admin review by ${admin.fullName}.`;
+      const nextHistory: OrderStatusEntry[] = [
+        ...(order.history || []),
+        {
+          status: "Cancelled",
+          note: rejectNote,
+          createdAt: new Date().toISOString(),
+          actorId: admin.id,
+        },
+      ];
+
+      await db
+        .update(orders)
+        .set({
+          status: "Cancelled",
+          history: nextHistory,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, order.id));
+
+      if (order.quotationId) {
+        await db
+          .update(quotations)
+          .set({ status: "Declined", updatedAt: new Date() })
+          .where(eq(quotations.id, order.quotationId));
+      }
+
+      await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status);
+      return { success: true };
+    }
+
+    const nextSubtotal =
+      input.subtotal !== undefined && input.subtotal >= 0
+        ? input.subtotal
+        : Number(order.subtotal);
+    const nextShipping =
+      input.shippingFee !== undefined && input.shippingFee >= 0
+        ? input.shippingFee
+        : Number(order.shippingFee);
+    const nextGrandTotal = nextSubtotal + nextShipping;
+
+    const isCod = order.paymentArrangement?.method === "Cash on Delivery";
+    const pendingPayments = (order.payments || []).filter((p) => p.status === "Pending");
+    const shouldVerifyUpfront = Boolean(input.verifyUpfrontPayment && pendingPayments.length > 0);
+    const nextStatus = isCod || shouldVerifyUpfront ? "Payment Confirmed" : "Pending Payment";
+
+    const approveNote =
+      input.note?.trim() ||
+      (isCod
+        ? `COD order approved by ${admin.fullName}. Queued for production; cash to be collected on delivery.`
+        : shouldVerifyUpfront
+        ? `Order approved and upfront payment verified by ${admin.fullName}. Queued for production.`
+        : `Order verified and approved by ${admin.fullName}. Payment instructions unlocked.`);
+
+    const nextHistory: OrderStatusEntry[] = [
+      ...(order.history || []),
+      {
+        status: nextStatus,
+        note: approveNote,
+        createdAt: new Date().toISOString(),
+        actorId: admin.id,
+      },
+    ];
+
+    const deliveryUpdate =
+      input.estimatedDelivery !== undefined
+        ? { estimatedDelivery: input.estimatedDelivery.trim() || null }
+        : {};
+
+    await db
+      .update(orders)
+      .set({
+        status: nextStatus,
+        subtotal: nextSubtotal.toFixed(2),
+        shippingFee: nextShipping.toFixed(2),
+        grandTotal: nextGrandTotal.toFixed(2),
+        ...deliveryUpdate,
+        history: nextHistory,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, order.id));
+
+    const primaryInvoice = order.invoices?.[0];
+
+    if (shouldVerifyUpfront) {
+      await db
+        .update(payments)
+        .set({
+          status: "Confirmed",
+          confirmedAt: new Date(),
+          confirmedBy: admin.id,
+        })
+        .where(and(eq(payments.orderId, order.id), eq(payments.status, "Pending")));
+
+      const totalConfirmed = pendingPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+      if (primaryInvoice) {
+        await db
+          .update(invoices)
+          .set({
+            amountDue: nextGrandTotal.toFixed(2),
+            status: totalConfirmed + 0.01 >= nextGrandTotal ? "Paid" : "Partial",
+            updatedAt: new Date(),
+          })
+          .where(eq(invoices.id, primaryInvoice.id));
+      }
+    } else if (primaryInvoice) {
+      await db
+        .update(invoices)
+        .set({ amountDue: nextGrandTotal.toFixed(2), updatedAt: new Date() })
+        .where(eq(invoices.id, primaryInvoice.id));
+    }
+
+    if (order.quotationId) {
+      await db
+        .update(quotations)
+        .set({
+          status: "Accepted",
+          adminSubtotal: nextSubtotal.toFixed(2),
+          adminShippingFee: nextShipping.toFixed(2),
+          adminGrandTotal: nextGrandTotal.toFixed(2),
+          updatedAt: new Date(),
+        })
+        .where(eq(quotations.id, order.quotationId));
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to review order." };
+  }
+}
+
+/**
+ * Customer attaches an optional Purchase Order (PO) document to an existing order.
+ */
+export async function uploadOrderPoAction(input: {
+  orderId: string;
+  url: string;
+  publicId?: string | null;
+  fileName?: string | null;
+  accessToken?: string | null;
+}) {
+  try {
+    const { user } = await getSessionProfile();
+    const isStaff = user?.role === "admin" || user?.role === "owner";
+    const hasAccess = isStaff || (await hasClientRequestAccess("order", input.orderId, input.accessToken));
+    if (!hasAccess) {
+      return { success: false, error: "Access denied." };
+    }
+
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, input.orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (!isStaff && isOrderClosedForCustomer(order.status)) {
+      return { success: false, error: "Order is already closed." };
+    }
+
+    let uploadRow = await db.query.uploads.findFirst({
+      where: eq(uploads.objectKey, input.url),
+    });
+    if (!uploadRow) {
+      const [inserted] = await db
+        .insert(uploads)
+        .values({
+          ownerId: user?.id || order.customerId || null,
+          objectKey: input.url,
+          publicId: input.publicId || null,
+          fileName: input.fileName || `PO-${order.id}`,
+          fileSize: 0,
+          contentType: "application/octet-stream",
+          category: "purchase_order",
+        })
+        .returning();
+      uploadRow = inserted;
+    }
+
+    if (uploadRow) {
+      await db.insert(orderDocuments).values({
+        orderId: order.id,
+        type: "po",
+        title: input.fileName || "Purchase Order",
+        version: 1,
+        uploadId: uploadRow.id,
+        status: "pending",
+        uploadedBy: user?.id || order.customerId || null,
+      });
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to attach Purchase Order." };
+  }
+}
+
+/**
+ * Admin authorizes an order to enter Mass Production.
  */
 export async function authorizeOrderProductionAction(orderId: string, note?: string) {
   try {
-    const owner = await requireOwner();
+    const owner = await requireAdmin();
     const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
     if (!order) return { success: false, error: "Order not found." };
 
@@ -761,11 +1070,11 @@ export async function authorizeOrderProductionAction(orderId: string, note?: str
 }
 
 /**
- * OWNER ONLY (Phase 6): Approve a revised payment arrangement.
+ * Admin approves a revised payment arrangement.
  */
 export async function approvePaymentArrangementAction(orderId: string) {
   try {
-    const owner = await requireOwner();
+    const owner = await requireAdmin();
     const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
     if (!order || !order.paymentArrangement) {
       return { success: false, error: "Order or payment arrangement not found." };
@@ -844,11 +1153,11 @@ export async function archiveOrderAction(orderId: string, reason: string) {
 }
 
 /**
- * OWNER ONLY (Phase 10): Restore an archived order within 3 calendar days of archival.
+ * Admin restores an archived order within 3 calendar days of archival.
  */
 export async function restoreOrderAction(orderId: string) {
   try {
-    const owner = await requireOwner();
+    const owner = await requireAdmin();
     const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
     if (!order || !order.archivedAt) {
       return { success: false, error: "Archived order not found." };

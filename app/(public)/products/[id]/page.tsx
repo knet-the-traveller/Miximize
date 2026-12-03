@@ -47,7 +47,7 @@ const EVENT_OPTIONS = [
 export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { addItem } = useBasket();
+  const { addItem, openBasket } = useBasket();
   const productId = typeof params.id === "string" ? params.id : "";
 
   const fallbackProduct = FALLBACK_PRODUCTS.find((p) => p.id === productId) || null;
@@ -157,7 +157,7 @@ export default function ProductDetailPage() {
 
   if (loadingProduct && !product) {
     return (
-      <div className="container mx-auto px-4 py-20 text-center text-xs text-slate-400">
+      <div className="container mx-auto px-4 py-20 text-center text-xs text-neutral-400">
         Loading product...
       </div>
     );
@@ -166,8 +166,8 @@ export default function ProductDetailPage() {
   if (!product) {
     return (
       <div className="container mx-auto px-4 py-20 text-center space-y-4">
-        <h2 className="text-2xl font-bold text-slate-900">Product not found</h2>
-        <p className="text-sm text-slate-500">The product you are looking for does not exist or has been retired.</p>
+        <h2 className="text-2xl font-bold text-neutral-900">Product not found</h2>
+        <p className="text-sm text-neutral-500">The product you are looking for does not exist or has been retired.</p>
         <Link href="/products">
           <Button variant="outline" className="text-xs">
             Back to Products
@@ -305,8 +305,7 @@ export default function ProductDetailPage() {
       estimatedSubtotal: subtotal,
     });
 
-    toast.success(`${product.name} added to your Quotation Basket!`);
-    router.push("/basket");
+    openBasket();
   };
 
   return (
@@ -321,7 +320,7 @@ export default function ProductDetailPage() {
           Products
         </Link>
         <span>/</span>
-        <span className="text-slate-900 font-semibold">{product.name}</span>
+        <span className="text-neutral-900 font-semibold">{product.name}</span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -343,7 +342,7 @@ export default function ProductDetailPage() {
               setImageIndex((prev) => (prev + 1) % gallery.length);
 
             return (
-              <div className="bg-white border border-[#E2DBD0] aspect-square relative group overflow-hidden">
+              <div className="bg-white border border-neutral-200 aspect-square relative group overflow-hidden">
                 <ProductSvg
                   productId={product.id}
                   colorHex={selectedColorHex}
@@ -357,7 +356,7 @@ export default function ProductDetailPage() {
                       type="button"
                       onClick={handlePrev}
                       aria-label="Previous design"
-                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-[#1C1917]/75 hover:text-[#1C1917] transition-colors"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-neutral-900/75 hover:text-neutral-900 transition-colors"
                     >
                       <ChevronLeft className="w-6 h-6" />
                     </button>
@@ -365,11 +364,11 @@ export default function ProductDetailPage() {
                       type="button"
                       onClick={handleNext}
                       aria-label="Next design"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-[#1C1917]/75 hover:text-[#1C1917] transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 bg-transparent border-0 flex items-center justify-center text-neutral-900/75 hover:text-neutral-900 transition-colors"
                     >
                       <ChevronRight className="w-6 h-6" />
                     </button>
-                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-[#1C1917] text-[#FAF7F2] text-[10px] uppercase tracking-[0.14em] font-semibold px-3 py-1">
+                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-neutral-900 text-white text-[10px] uppercase tracking-[0.14em] font-semibold px-3 py-1">
                       <span>
                         {imageIndex + 1} / {gallery.length}
                       </span>
@@ -382,35 +381,35 @@ export default function ProductDetailPage() {
         </div>
 
         {/* Right Column: Customization & Quotation Request Form (7 cols) */}
-        <div className="lg:col-span-7 bg-white border border-[#E2DBD0] p-6 sm:p-8">
-          <div className="pb-6 border-b border-[#E2DBD0] mb-6">
-            <span className="text-[11px] font-semibold text-[#C84B09] uppercase tracking-[0.2em]">
+        <div className="lg:col-span-7 bg-white border border-neutral-200 p-6 sm:p-8">
+          <div className="pb-6 border-b border-neutral-200 mb-6">
+            <span className="text-[11px] font-semibold text-accent uppercase tracking-[0.2em]">
               {product.category}
             </span>
-            <h1 className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight mt-1">
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal text-neutral-900 tracking-tight mt-1">
               {product.name}
             </h1>
-            <p className="text-xs sm:text-sm text-[#57534E] mt-2 leading-relaxed">
+            <p className="text-xs sm:text-sm text-neutral-600 mt-2 leading-relaxed">
               {product.description}
             </p>
           </div>
 
           <form onSubmit={handleAddToBasket} className="space-y-6">
             {formError && (
-              <div className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-md flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+              <div className="p-3 text-xs bg-white text-destructive border border-destructive rounded-md flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
                 <span>{formError}</span>
               </div>
             )}
 
             {/* 1. Quantity & Live Price Summary */}
-            <div className="p-5 bg-[#FAF7F2] border border-[#E2DBD0] space-y-4">
+            <div className="p-5 bg-white border border-neutral-200 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <Label htmlFor="quantity" className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
+                  <Label htmlFor="quantity" className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
                     Order Quantity (Min: {product.minQty} pcs) *
                   </Label>
-                  <p className="text-[11px] text-[#57534E]">
+                  <p className="text-[11px] text-neutral-600">
                     Tier discounts apply automatically as you increase volume.
                   </p>
                 </div>
@@ -421,28 +420,28 @@ export default function ProductDetailPage() {
                     min={product.minQty}
                     value={quantity}
                     onChange={(e) => setQuantity(parseInt(e.target.value, 10) || product.minQty)}
-                    className="text-center font-bold text-sm bg-white border-[#E2DBD0]"
+                    className="text-center font-bold text-sm bg-white border-neutral-200"
                     required
                   />
                 </div>
               </div>
 
               {/* Live Price Estimation Display */}
-              <div className="pt-3 border-t border-[#E2DBD0] flex items-center justify-between">
+              <div className="pt-3 border-t border-neutral-200 flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-[#78716C] block">Estimated Unit Price</span>
-                  <span className="text-base font-bold text-[#1C1917]">
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">Estimated Unit Price</span>
+                  <span className="text-base font-bold text-neutral-900">
                     {formatPHP(priceCalculation?.unitPrice || product.basePrice)} / pc
                   </span>
                   {priceCalculation?.discountPercent ? (
-                    <span className="ml-2 text-[10px] text-[#C84B09] font-semibold bg-[#FFF4ED] border border-[#C84B09]/20 px-1.5 py-0.5">
+                    <span className="ml-2 text-[10px] text-accent font-semibold bg-white border border-accent px-1.5 py-0.5">
                       -{priceCalculation.discountPercent}% bulk
                     </span>
                   ) : null}
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-[#78716C] block">Estimated Subtotal</span>
-                  <span className="font-serif text-2xl font-semibold text-[#1C1917]">
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">Estimated Subtotal</span>
+                  <span className="font-serif text-2xl font-semibold text-neutral-900">
                     {formatPHP(priceCalculation?.subtotal || product.basePrice * quantity)}
                   </span>
                 </div>
@@ -451,8 +450,8 @@ export default function ProductDetailPage() {
 
             {/* 2. Color Selection */}
             <div className="space-y-2.5">
-              <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
-                Color: <span className="text-[#C84B09]">{selectedColor}</span>
+              <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
+                Color: <span className="text-accent">{selectedColor}</span>
               </Label>
               <div className="flex flex-wrap gap-2">
                 {(product.options?.colors || []).map((c: any) => (
@@ -462,8 +461,8 @@ export default function ProductDetailPage() {
                     onClick={() => setSelectedColor(c.name)}
                     className={`flex items-center gap-2 px-3 py-2 border text-xs font-medium transition-colors ${
                       selectedColor === c.name
-                        ? "border-[#1C1917] bg-[#1C1917] text-[#FAF7F2]"
-                        : "border-[#E2DBD0] bg-white text-[#1C1917] hover:border-[#1C1917]"
+                        ? "border-neutral-900 bg-neutral-900 text-white"
+                        : "border-neutral-200 bg-white text-neutral-900 hover:border-neutral-900"
                     }`}
                   >
                     <span
@@ -479,7 +478,7 @@ export default function ProductDetailPage() {
             {/* Size Selection (If Apparel) */}
             {product.options.sizes && (
               <div className="space-y-2.5">
-                <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
+                <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
                   Size *
                 </Label>
                 <div className="flex flex-wrap gap-2">
@@ -490,8 +489,8 @@ export default function ProductDetailPage() {
                       onClick={() => setSelectedSize(sz)}
                       className={`min-w-[44px] px-3 h-9 border text-xs font-semibold transition-colors ${
                         selectedSize === sz
-                          ? "border-[#1C1917] bg-[#1C1917] text-[#FAF7F2]"
-                          : "border-[#E2DBD0] bg-white text-[#1C1917] hover:border-[#1C1917]"
+                          ? "border-neutral-900 bg-neutral-900 text-white"
+                          : "border-neutral-200 bg-white text-neutral-900 hover:border-neutral-900"
                       }`}
                     >
                       {sz}
@@ -504,10 +503,10 @@ export default function ProductDetailPage() {
             {/* 3. Reference Images Upload (Single box, up to 3 images) */}
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between">
-                <Label htmlFor="refUpload" className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
+                <Label htmlFor="refUpload" className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
                   Reference Images / Logo (Up to 3 images)
                 </Label>
-                <span className="text-[11px] text-[#78716C]">{referenceImages.length} / 3 uploaded</span>
+                <span className="text-[11px] text-neutral-500">{referenceImages.length} / 3 uploaded</span>
               </div>
 
               {referenceImages.length > 0 && (
@@ -515,7 +514,7 @@ export default function ProductDetailPage() {
                   {referenceImages.map((img, idx) => (
                     <div
                       key={`${img.url}-${idx}`}
-                      className="relative aspect-square border border-[#E2DBD0] bg-[#FAF7F2] overflow-hidden"
+                      className="relative aspect-square border border-neutral-200 bg-white overflow-hidden"
                     >
                       <img
                         src={img.url}
@@ -523,7 +522,7 @@ export default function ProductDetailPage() {
                         className="w-full h-full object-cover"
                       />
                       {img.uploading && (
-                        <div className="absolute inset-0 bg-[#1C1917]/60 text-white text-[10px] uppercase tracking-wider flex items-center justify-center font-semibold">
+                        <div className="absolute inset-0 bg-neutral-900/60 text-white text-[10px] uppercase tracking-wider flex items-center justify-center font-semibold">
                           Uploading...
                         </div>
                       )}
@@ -531,7 +530,7 @@ export default function ProductDetailPage() {
                         type="button"
                         onClick={() => removeReferenceImage(idx)}
                         aria-label="Remove image"
-                        className="absolute top-1.5 right-1.5 w-6 h-6 bg-[#1C1917] text-white flex items-center justify-center hover:bg-[#C84B09] transition-colors"
+                        className="absolute top-1.5 right-1.5 w-6 h-6 bg-neutral-900 text-white flex items-center justify-center hover:bg-accent transition-colors"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -543,13 +542,13 @@ export default function ProductDetailPage() {
               {referenceImages.length < 3 && (
                 <label
                   htmlFor="refUpload"
-                  className="border border-dashed border-[#C7BEB0] hover:border-[#1C1917] p-5 flex flex-col items-center justify-center cursor-pointer transition-colors text-center bg-[#FAF7F2] hover:bg-[#F2ECE1]"
+                  className="border border-dashed border-neutral-300 hover:border-neutral-900 p-5 flex flex-col items-center justify-center cursor-pointer transition-colors text-center bg-white hover:bg-neutral-100"
                 >
-                  <Upload className="w-5 h-5 text-[#57534E] mb-1.5" />
-                  <span className="text-xs font-semibold text-[#1C1917]">
+                  <Upload className="w-5 h-5 text-neutral-600 mb-1.5" />
+                  <span className="text-xs font-semibold text-neutral-900">
                     Upload Reference Images ({3 - referenceImages.length} remaining)
                   </span>
-                  <span className="text-[10px] text-[#78716C] mt-0.5">
+                  <span className="text-[10px] text-neutral-500 mt-0.5">
                     PNG, JPG, or WebP · Max 5 MB each
                   </span>
                   <input
@@ -562,17 +561,17 @@ export default function ProductDetailPage() {
                   />
                 </label>
               )}
-              {uploadError && <p className="text-[11px] text-red-600 mt-1">{uploadError}</p>}
+              {uploadError && <p className="text-[11px] text-destructive mt-1">{uploadError}</p>}
             </div>
 
             {/* 4. Intended Corporate Event + Conditional "Others" Input */}
             <div className="space-y-3 pt-1">
               <div className="space-y-1.5">
-                <Label htmlFor="eventType" className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
+                <Label htmlFor="eventType" className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
                   Intended Corporate Event *
                 </Label>
                 <Select value={eventType} onValueChange={handleEventTypeChange}>
-                  <SelectTrigger id="eventType" className="text-xs h-10 bg-white border-[#E2DBD0]">
+                  <SelectTrigger id="eventType" className="text-xs h-10 bg-white border-neutral-200">
                     <SelectValue placeholder="Select your event" />
                   </SelectTrigger>
                   <SelectContent>
@@ -586,8 +585,8 @@ export default function ProductDetailPage() {
               </div>
 
               {eventType === "Others" && (
-                <div className="space-y-1.5 p-3.5 bg-[#FAF7F2] border border-[#E2DBD0]">
-                  <Label htmlFor="eventTypeOther" className="text-xs font-semibold text-[#1C1917]">
+                <div className="space-y-1.5 p-3.5 bg-white border border-neutral-200">
+                  <Label htmlFor="eventTypeOther" className="text-xs font-semibold text-neutral-900">
                     Please specify your event *
                   </Label>
                   <Input
@@ -600,11 +599,11 @@ export default function ProductDetailPage() {
                       if (eventTypeOtherError) setEventTypeOtherError(null);
                     }}
                     maxLength={60}
-                    className="text-xs bg-white border-[#E2DBD0]"
+                    className="text-xs bg-white border-neutral-200"
                     required
                   />
                   {eventTypeOtherError && (
-                    <p className="text-[11px] text-red-600 font-medium mt-1">
+                    <p className="text-[11px] text-destructive font-medium mt-1">
                       {eventTypeOtherError}
                     </p>
                   )}
@@ -614,7 +613,7 @@ export default function ProductDetailPage() {
 
             {/* 5. Design Notes */}
             <div className="space-y-1.5">
-              <Label htmlFor="designNotes" className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1C1917]">
+              <Label htmlFor="designNotes" className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
                 Design Notes / Instructions
               </Label>
               <Textarea
@@ -622,14 +621,14 @@ export default function ProductDetailPage() {
                 placeholder="e.g. Centered logo on front, PMS 286 Blue color matching"
                 value={designNotes}
                 onChange={(e) => setDesignNotes(e.target.value)}
-                className="text-xs min-h-[80px] bg-white border-[#E2DBD0]"
+                className="text-xs min-h-[80px] bg-white border-neutral-200"
               />
             </div>
 
             {/* Submit Button */}
             <Button
               type="submit"
-              className="w-full bg-[#1C1917] hover:bg-[#292524] text-[#FAF7F2] text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
+              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" />
               Add to Quotation Basket
