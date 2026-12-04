@@ -1,0 +1,78 @@
+import nodemailer from "nodemailer";
+
+function getTransporter() {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    return nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      },
+    });
+  }
+
+  if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+    return nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD,
+      },
+    });
+  }
+
+  return null;
+}
+
+export function isMailerConfigured(): boolean {
+  return Boolean(
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
+      (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+  );
+}
+
+export async function sendAccessCodeEmail(params: {
+  to: string;
+  requestId: string;
+  code: string;
+}): Promise<{ sent: boolean; error?: string }> {
+  const transporter = getTransporter();
+  if (!transporter) {
+    return {
+      sent: false,
+      error: "Email service is not configured (set GMAIL_USER/GMAIL_APP_PASSWORD or SMTP_* env vars).",
+    };
+  }
+
+  const from =
+    process.env.SMTP_FROM ||
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    "miximizemarketing@gmail.com";
+
+  await transporter.sendMail({
+    from: `"Miximize Corporate Giveaways" <${from}>`,
+    to: params.to,
+    subject: `Your Miximize Access Code for ${params.requestId}`,
+    text: `Your Miximize verification code for ${params.requestId} is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #E5E5E5; background: #FFFFFF; color: #171717;">
+        <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Corporate Giveaways</p>
+        <h2 style="margin: 0 0 12px; font-size: 20px;">Access Code for ${params.requestId}</h2>
+        <p style="font-size: 13px; color: #525252; line-height: 1.5; margin: 0 0 20px;">
+          Use the 6-digit verification code below to unlock your order or quotation on your browser:
+        </p>
+        <div style="background: #FFFFFF; border: 1px solid #E5E5E5; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 0.25em; color: #171717;">
+          ${params.code}
+        </div>
+        <p style="font-size: 11px; color: #737373; margin: 16px 0 0;">
+          This code expires in 15 minutes. If you did not request this code, you can safely ignore this email.
+        </p>
+      </div>
+    `,
+  });
+
+  return { sent: true };
+}

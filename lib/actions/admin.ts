@@ -3,24 +3,28 @@
 import { db } from "@/lib/db";
 import {
   products,
-  productPriceTiers,
-  productOptions,
-  productTags,
+  categories,
   quotations,
-  quotationItems,
   orders,
-  orderStatusHistory,
   invoices,
-  payments,
   faqs,
   inquiries,
   profiles,
   shippingRates,
+  orderMessages,
+  quotationMessages,
+  uploads,
 } from "@/lib/db/schema";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
-import { requireAdmin, getSessionProfile } from "@/lib/auth/server";
-import { eq, desc, sql, count } from "drizzle-orm";
-import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { auth, requireAdmin } from "@/lib/auth/server";
+import { ensureCatalogSeeded } from "@/lib/catalog-seed";
+import {
+  collectItemUploadIds,
+  extractReferenceImagesFromItems,
+  getOrCreateBusinessMetrics,
+  sweepExpiredAndDeclinedQuotations,
+} from "@/lib/chat-media";
+import { eq, desc, asc, and, inArray, isNull } from "drizzle-orm";
 
 /**
  * Fetches admin overview analytics and counts.
@@ -29,48 +33,89 @@ export async function getAdminOverviewAction() {
   try {
     await requireAdmin();
 
-    let totalQuotes = 0;
-    let pendingQuotes = 0;
-    let totalOrders = 0;
-    let activeOrders = 0;
-    let openInquiries = 0;
-    let totalRevenue = 0;
+    await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
-    if (process.env.DATABASE_URL) {
-      const allQuotes = await db.select().from(quotations);
-      totalQuotes = allQuotes.length;
-      pendingQuotes = allQuotes.filter((q) => q.status === "Submitted" || q.status === "Under Review").length;
+    const [allQuotes, allOrders, allInquiries, allOrderMessages, persistedMetrics] =
+      await Promise.all([
+        db.select().from(quotations),
+        db.select().from(orders),
+        db.select().from(inquiries),
+        db.select().from(orderMessages),
+        getOrCreateBusinessMetrics(),
+      ]);
 
-      const allOrders = await db.select().from(orders);
-      totalOrders = allOrders.length;
-      activeOrders = allOrders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled").length;
-      totalRevenue = allOrders.reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+    const declinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
+    const expiredQuotesCount = persistedMetrics.expiredQuotesCount || 0;
 
-      const allInquiries = await db.select().from(inquiries);
-      openInquiries = allInquiries.filter((i) => i.status === "Open").length;
-    }
+    const totalQuotes = allQuotes.length + declinedQuotesCount + expiredQuotesCount;
+    const pendingQuotes = allQuotes.filter(
+      (q) =>
+        q.status === "Submitted" ||
+        q.status === "Under Review" ||
+        q.status === "Revision Requested"
+    ).length;
+
+    const totalOrders = allOrders.length;
+    const liveCompletedOrders = allOrders.filter((o) => o.status === "Completed").length;
+    const completedOrders = Math.max(
+      liveCompletedOrders,
+      persistedMetrics.completedOrdersCount || 0
+    );
+    const liveCancelledOrders = allOrders.filter((o) => o.status === "Cancelled").length;
+    const cancelledOrdersCount = Math.max(
+      liveCancelledOrders,
+      persistedMetrics.cancelledOrdersCount || 0
+    );
+    const declinedOrExpiredCount =
+      declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
+
+    const activeOrders = allOrders.filter(
+      (o) => o.status !== "Delivered" && o.status !== "Completed" && o.status !== "Cancelled"
+    ).length;
+    const liveRevenue = allOrders
+      .filter((o) => o.status !== "Cancelled")
+      .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+    const totalRevenue = Math.max(
+      liveRevenue,
+      Number(persistedMetrics.totalCompletedRevenue || 0)
+    );
+
+    const openInquiryCount = allInquiries.filter((i) => i.status === "Open").length;
+    const activeChatOrderIds = new Set(allOrderMessages.map((m) => m.orderId));
+    const openInquiries = Math.max(openInquiryCount, activeChatOrderIds.size);
 
     return {
       success: true,
       metrics: {
-        totalQuotes: totalQuotes || 12,
-        pendingQuotes: pendingQuotes || 2,
-        totalOrders: totalOrders || 8,
-        activeOrders: activeOrders || 3,
-        openInquiries: openInquiries || 1,
-        totalRevenue: totalRevenue || 184500,
+        totalQuotes,
+        pendingQuotes,
+        totalOrders,
+        completedOrders,
+        activeOrders,
+        openInquiries,
+        totalRevenue,
+        declinedQuotesCount,
+        expiredQuotesCount,
+        cancelledOrdersCount,
+        declinedOrExpiredCount,
       },
     };
   } catch (err: any) {
     return {
-      success: true,
+      success: false,
+      error: err?.message || "Failed to load admin overview.",
       metrics: {
-        totalQuotes: 12,
-        pendingQuotes: 2,
-        totalOrders: 8,
-        activeOrders: 3,
-        openInquiries: 1,
-        totalRevenue: 184500,
+        totalQuotes: 0,
+        pendingQuotes: 0,
+        totalOrders: 0,
+        completedOrders: 0,
+        activeOrders: 0,
+        openInquiries: 0,
+        totalRevenue: 0,
+        declinedQuotesCount: 0,
+        expiredQuotesCount: 0,
+        cancelledOrdersCount: 0,
+        declinedOrExpiredCount: 0,
       },
     };
   }
@@ -91,33 +136,88 @@ export async function respondToQuotationAction(formData: any) {
 
     const validUntil = new Date(Date.now() + data.validUntilDays * 24 * 60 * 60 * 1000);
 
-    await db.transaction(async (tx) => {
-      // 1. Update quotation summary
-      await tx
-        .update(quotations)
+    const existing = await db.query.quotations.findFirst({
+      where: eq(quotations.id, data.quotationId),
+    });
+    if (!existing) {
+      return { success: false, error: "Quotation not found." };
+    }
+
+    const pricingMap = new Map(
+      data.itemPricings.map((itemP) => [itemP.itemId, itemP])
+    );
+    const updatedItems = (existing.items || []).map((item) => {
+      const match = pricingMap.get(item.id);
+      return match
+        ? {
+            ...item,
+            adminUnitPrice: String(match.adminUnitPrice),
+            adminSubtotal: String(match.adminSubtotal),
+          }
+        : item;
+    });
+
+    const deliveryValue = data.estimatedDelivery?.trim() || null;
+
+    await db
+      .update(quotations)
+      .set({
+        status: existing.status === "Accepted" ? "Accepted" : "Quoted",
+        items: updatedItems,
+        adminSubtotal: String(data.adminSubtotal),
+        adminShippingFee: String(data.adminShippingFee),
+        adminDiscount: String(data.adminDiscount),
+        adminGrandTotal: String(data.adminGrandTotal),
+        adminNotes: data.adminNotes,
+        estimatedDelivery: deliveryValue,
+        validUntil,
+        updatedAt: new Date(),
+      })
+      .where(eq(quotations.id, data.quotationId));
+
+    // Sync pricing & delivery date to linked order & invoice if an order already exists
+    const linkedOrder = await db.query.orders.findFirst({
+      where: eq(orders.quotationId, data.quotationId),
+      with: { invoices: true },
+    });
+
+    if (linkedOrder) {
+      const syncedItemsSnapshot = updatedItems.map((item) => ({
+        ...item,
+        unitPrice: Number(item.adminUnitPrice || item.estimatedUnitPrice),
+        subtotal: Number(item.adminSubtotal || item.estimatedSubtotal),
+      }));
+
+      await db
+        .update(orders)
         .set({
-          status: "Quoted",
-          adminSubtotal: String(data.adminSubtotal),
-          adminShippingFee: String(data.adminShippingFee),
-          adminDiscount: String(data.adminDiscount),
-          adminGrandTotal: String(data.adminGrandTotal),
-          adminNotes: data.adminNotes,
-          validUntil,
+          subtotal: String(data.adminSubtotal),
+          shippingFee: String(data.adminShippingFee),
+          grandTotal: String(data.adminGrandTotal),
+          itemsSnapshot: syncedItemsSnapshot,
+          ...(deliveryValue !== null ? { estimatedDelivery: deliveryValue } : {}),
           updatedAt: new Date(),
         })
-        .where(eq(quotations.id, data.quotationId));
+        .where(eq(orders.id, linkedOrder.id));
 
-      // 2. Update individual item pricings
-      for (const itemP of data.itemPricings) {
-        await tx
-          .update(quotationItems)
+      const primaryInvoice = linkedOrder.invoices?.[0];
+      if (primaryInvoice) {
+        await db
+          .update(invoices)
           .set({
-            adminUnitPrice: String(itemP.adminUnitPrice),
-            adminSubtotal: String(itemP.adminSubtotal),
+            amountDue: String(data.adminGrandTotal),
+            items: syncedItemsSnapshot.map((i) => ({
+              productId: i.productId || undefined,
+              productName: i.productName,
+              quantity: i.quantity,
+              unitPrice: i.unitPrice,
+              totalPrice: i.subtotal,
+            })),
+            updatedAt: new Date(),
           })
-          .where(eq(quotationItems.id, itemP.itemId));
+          .where(eq(invoices.id, primaryInvoice.id));
       }
-    });
+    }
 
     return { success: true };
   } catch (err: any) {
@@ -218,52 +318,246 @@ export async function replyToInquiryAction(inquiryId: string, replyText: string)
 }
 
 /**
- * Fetches all registered customer profiles.
+ * Ensures there is a Super Admin ("owner") among active admins,
+ * promoting the earliest-created active admin if none exists.
  */
-export async function getCustomersAction() {
+async function ensureSuperAdminExists() {
+  const activeAdmins = await db
+    .select()
+    .from(profiles)
+    .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt)))
+    .orderBy(asc(profiles.createdAt), asc(profiles.id));
+
+  if (activeAdmins.length > 0 && !activeAdmins.some((a) => a.role === "owner")) {
+    const first = activeAdmins[0];
+    await db
+      .update(profiles)
+      .set({ role: "owner", updatedAt: new Date() })
+      .where(eq(profiles.id, first.id));
+    first.role = "owner";
+  }
+
+  return activeAdmins;
+}
+
+/**
+ * Fetches all active admin accounts (ordered earliest-first so Super Admin is first).
+ */
+export async function getAdminsAction() {
   try {
-    await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      const custs = await db.query.profiles.findMany({
-        orderBy: [desc(profiles.createdAt)],
-      });
-      if (custs && custs.length > 0) {
-        return { success: true, customers: custs };
-      }
-    }
+    const currentUser = await requireAdmin();
+    const admins = await ensureSuperAdminExists();
+    const superAdmin = admins.find((a) => a.role === "owner") || admins[0] || null;
     return {
       success: true,
-      customers: [
-        {
-          id: "usr-customer-01",
-          fullName: "Maria Santos",
-          company: "Acme Innovations Philippines Inc.",
-          email: "customer@miximize.com",
-          phone: "+63 928 987 6543",
-          role: "customer",
-          city: "Taguig City (BGC)",
-          region: "Metro Manila",
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      admins,
+      currentAdminId: currentUser.id,
+      superAdminId: superAdmin?.id || null,
+      isSuperAdmin: Boolean(superAdmin && superAdmin.id === currentUser.id),
     };
   } catch (err: any) {
     return {
-      success: true,
-      customers: [
-        {
-          id: "usr-customer-01",
-          fullName: "Maria Santos",
-          company: "Acme Innovations Philippines Inc.",
-          email: "customer@miximize.com",
-          phone: "+63 928 987 6543",
-          role: "customer",
-          city: "Taguig City (BGC)",
-          region: "Metro Manila",
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      success: false,
+      error: err?.message || "Failed to load admin accounts.",
+      admins: [],
+      currentAdminId: null,
+      superAdminId: null,
+      isSuperAdmin: false,
     };
+  }
+}
+
+/**
+ * Creates a new admin account in Neon Auth and provisions its admin profile.
+ * All newly created accounts are admins; if none exist yet, the first is Super Admin ("owner").
+ */
+export async function createAdminAccountAction(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  phone?: string;
+}) {
+  try {
+    await requireAdmin();
+    const fullName = (input.fullName || "").trim();
+    const email = (input.email || "").trim().toLowerCase();
+    const password = input.password || "";
+    const phone = (input.phone || "").trim() || null;
+
+    if (!fullName || !email || !password) {
+      return { success: false, error: "Full name, email, and password are required." };
+    }
+    if (password.length < 8) {
+      return { success: false, error: "Password must be at least 8 characters." };
+    }
+
+    const existingActive = await db
+      .select()
+      .from(profiles)
+      .where(and(eq(profiles.email, email), isNull(profiles.accessRevokedAt)));
+    if (existingActive.length > 0) {
+      return { success: false, error: "An active account with this email already exists." };
+    }
+
+    const baseUrl = process.env.NEON_AUTH_BASE_URL;
+    if (!baseUrl) {
+      return { success: false, error: "NEON_AUTH_BASE_URL is not configured." };
+    }
+
+    const signUpRes = await fetch(`${baseUrl.replace(/\/$/, "")}/sign-up/email`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+      },
+      body: JSON.stringify({ email, password, name: fullName }),
+    });
+
+    const signUpData = await signUpRes.json().catch(() => ({}));
+    if (!signUpRes.ok || !signUpData?.user?.id) {
+      return {
+        success: false,
+        error: signUpData?.message || signUpData?.error?.message || "Failed to create auth account.",
+      };
+    }
+
+    const existingAdmins = await ensureSuperAdminExists();
+    const assignedRole = existingAdmins.length === 0 ? "owner" : "admin";
+
+    const [created] = await db
+      .insert(profiles)
+      .values({
+        userId: signUpData.user.id,
+        email,
+        fullName,
+        phone,
+        role: assignedRole,
+        accessRevokedAt: null,
+      })
+      .onConflictDoUpdate({
+        target: profiles.email,
+        set: {
+          userId: signUpData.user.id,
+          fullName,
+          phone,
+          role: assignedRole,
+          accessRevokedAt: null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+
+    return { success: true, admin: created };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to create admin account." };
+  }
+}
+
+/**
+ * Changes password for the current admin (using currentPassword) or another admin (via Neon Auth admin API).
+ */
+export async function changeAdminPasswordAction(input: {
+  targetProfileId: string;
+  currentPassword?: string;
+  newPassword: string;
+}) {
+  try {
+    const currentUser = await requireAdmin();
+    const newPassword = input.newPassword || "";
+    if (newPassword.length < 8) {
+      return { success: false, error: "New password must be at least 8 characters." };
+    }
+
+    if (input.targetProfileId === currentUser.id) {
+      if (!input.currentPassword) {
+        return { success: false, error: "Current password is required to change your own password." };
+      }
+      const res: any = await auth.changePassword({
+        currentPassword: input.currentPassword,
+        newPassword,
+        revokeOtherSessions: false,
+      });
+      if (res?.error) {
+        return { success: false, error: res.error.message || "Failed to change password." };
+      }
+      return { success: true };
+    }
+
+    const [target] = await db
+      .select()
+      .from(profiles)
+      .where(and(eq(profiles.id, input.targetProfileId), isNull(profiles.accessRevokedAt)));
+    if (!target) {
+      return { success: false, error: "Admin account not found." };
+    }
+
+    const res: any = await auth.admin.setUserPassword({
+      userId: target.userId,
+      newPassword,
+    });
+    if (res?.error) {
+      return {
+        success: false,
+        error: res.error.message || "Failed to update admin password.",
+      };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to update password." };
+  }
+}
+
+/**
+ * Deletes/revokes an admin account. Only the Super Admin ("owner") may delete admin accounts.
+ * If the Super Admin deletes their own account, Super Admin is passed to the next earliest admin.
+ */
+export async function deleteAdminAccountAction(targetProfileId: string) {
+  try {
+    const currentUser = await requireAdmin();
+    const admins = await ensureSuperAdminExists();
+    const superAdmin = admins.find((a) => a.role === "owner") || admins[0];
+
+    if (!superAdmin || superAdmin.id !== currentUser.id) {
+      return { success: false, error: "Only the Super Admin can delete admin accounts." };
+    }
+
+    const target = admins.find((a) => a.id === targetProfileId);
+    if (!target) {
+      return { success: false, error: "Admin account not found." };
+    }
+
+    if (admins.length <= 1) {
+      return { success: false, error: "Cannot delete the only remaining admin account." };
+    }
+
+    // Revoke profile access and demote role
+    await db
+      .update(profiles)
+      .set({
+        accessRevokedAt: new Date(),
+        role: "customer",
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, target.id));
+
+    // Best-effort removal from Neon Auth
+    try {
+      await auth.admin.removeUser({ userId: target.userId });
+    } catch {
+      // Access is already revoked in profiles
+    }
+
+    // Re-run ensureSuperAdminExists so if Super Admin was deleted, the next earliest admin becomes Super Admin
+    const remaining = await ensureSuperAdminExists();
+    const nextSuperAdmin = remaining.find((a) => a.role === "owner") || remaining[0] || null;
+
+    return {
+      success: true,
+      selfDeleted: target.id === currentUser.id,
+      nextSuperAdminId: nextSuperAdmin?.id || null,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to delete admin account." };
   }
 }
 
@@ -313,33 +607,128 @@ export async function getFaqsAdminAction() {
 export async function getInquiriesAdminAction() {
   try {
     await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      const allInquiries = await db.query.inquiries.findMany({
-        orderBy: [desc(inquiries.createdAt)],
-      });
-      if (allInquiries && allInquiries.length > 0) {
-        return { success: true, inquiries: allInquiries };
-      }
+    const allInquiries = await db.query.inquiries.findMany({
+      orderBy: [desc(inquiries.createdAt)],
+    });
+    return { success: true, inquiries: allInquiries };
+  } catch (err: any) {
+    return { success: false, inquiries: [], error: err?.message };
+  }
+}
+
+/**
+ * Fetches all customer-admin chat threads (Order Chats and Quotation Chats) for the Inquiries tab.
+ */
+export async function getAdminConversationsAction() {
+  try {
+    await requireAdmin();
+    await sweepExpiredAndDeclinedQuotations().catch(() => 0);
+
+    const [allOrders, allOrderMsgs, allQuotes, allQuoteMsgs] = await Promise.all([
+      db.query.orders.findMany({ orderBy: [desc(orders.updatedAt)] }),
+      db.query.orderMessages.findMany({ orderBy: [asc(orderMessages.createdAt)] }),
+      db.query.quotations.findMany({ orderBy: [desc(quotations.updatedAt)] }),
+      db.query.quotationMessages.findMany({ orderBy: [asc(quotationMessages.createdAt)] }),
+    ]);
+
+    const uploadIds = Array.from(
+      new Set([
+        ...allOrders.flatMap((o) => collectItemUploadIds(o.itemsSnapshot)),
+        ...allQuotes.flatMap((q) => collectItemUploadIds(q.items)),
+      ])
+    );
+    const uploadRows = uploadIds.length
+      ? await db.select().from(uploads).where(inArray(uploads.id, uploadIds))
+      : [];
+    const uploadsById = new Map(uploadRows.map((u) => [u.id, u]));
+    const quotesById = new Map(allQuotes.map((q) => [q.id, q]));
+
+    const orderMsgsByOrderId = new Map<string, typeof allOrderMsgs>();
+    for (const msg of allOrderMsgs) {
+      const list = orderMsgsByOrderId.get(msg.orderId) || [];
+      list.push(msg);
+      orderMsgsByOrderId.set(msg.orderId, list);
     }
+
+    const orderThreads = allOrders
+      .filter((o) => {
+        const msgs = orderMsgsByOrderId.get(o.id) || [];
+        const isClosed =
+          o.status === "Delivered" || o.status === "Completed" || o.status === "Cancelled";
+        return msgs.length > 0 || !isClosed;
+      })
+      .map((o) => {
+        const messages = orderMsgsByOrderId.get(o.id) || [];
+        const lastMsg = messages[messages.length - 1] || null;
+        let referenceImages = extractReferenceImagesFromItems(o.itemsSnapshot, uploadsById);
+        if (referenceImages.length === 0 && o.quotationId) {
+          const linkedQ = quotesById.get(o.quotationId);
+          if (linkedQ) {
+            referenceImages = extractReferenceImagesFromItems(linkedQ.items, uploadsById);
+          }
+        }
+        return {
+          kind: "order" as const,
+          id: o.id,
+          customerName: o.customerName,
+          company: o.company,
+          email: o.email,
+          status: o.status,
+          grandTotal: o.grandTotal,
+          messages,
+          referenceImages,
+          lastActivityAt: lastMsg ? lastMsg.createdAt : o.updatedAt,
+        };
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
+
+    const quoteMsgsByQuoteId = new Map<string, typeof allQuoteMsgs>();
+    for (const msg of allQuoteMsgs) {
+      const list = quoteMsgsByQuoteId.get(msg.quotationId) || [];
+      list.push(msg);
+      quoteMsgsByQuoteId.set(msg.quotationId, list);
+    }
+
+    const quotationThreads = allQuotes
+      .filter((q) => q.status !== "Accepted")
+      .map((q) => {
+        const messages = quoteMsgsByQuoteId.get(q.id) || [];
+        const referenceImages = extractReferenceImagesFromItems(q.items, uploadsById);
+        const lastMsg = messages[messages.length - 1] || null;
+        return {
+          kind: "quotation" as const,
+          id: q.id,
+          customerName: q.customerName,
+          company: q.company,
+          email: q.email,
+          status: q.status,
+          grandTotal: q.adminGrandTotal || q.estimatedTotal,
+          messages,
+          referenceImages,
+          lastActivityAt: lastMsg ? lastMsg.createdAt : q.updatedAt,
+        };
+      })
+      .filter((t) => t.messages.length > 0 || t.referenceImages.length > 0)
+      .sort(
+        (a, b) =>
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
 
     return {
       success: true,
-      inquiries: [
-        {
-          id: "inq-01",
-          name: "Carlo Mendoza",
-          email: "carlo@techsummit.ph",
-          phone: "+63 917 111 2233",
-          subject: "Rush inquiry for 500 tech tumblers",
-          message: "Hi Miximize team, we have an upcoming tech summit on Dec 15 and need 500 engraved tumblers. Is rush turnaround feasible?",
-          status: "Open",
-          adminReply: null,
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      orderThreads,
+      quotationThreads,
     };
   } catch (err: any) {
-    return { success: false, error: err?.message };
+    return {
+      success: false,
+      orderThreads: [],
+      quotationThreads: [],
+      error: err?.message || "Failed to load conversations.",
+    };
   }
 }
 
@@ -376,34 +765,81 @@ export async function getShippingRatesAdminAction() {
 export async function saveProductAction(productData: any) {
   try {
     await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      if (productData.id) {
-        await db
-          .update(products)
-          .set({
-            name: productData.name,
-            basePrice: String(productData.basePrice),
-            minQty: productData.minQty,
-            stock: productData.stock,
-            leadTimeDays: String(productData.leadTimeDays),
-            description: productData.description,
-            updatedAt: new Date(),
-          })
-          .where(eq(products.id, productData.id));
-      } else {
-        const prodId = `prod-${Date.now()}`;
-        await db.insert(products).values({
+    await ensureCatalogSeeded();
+
+    const colors = Array.isArray(productData.colors)
+      ? productData.colors.filter((c: any) => c?.name && c?.hex)
+      : [];
+    const imageUrls = Array.isArray(productData.imageUrls)
+      ? productData.imageUrls.filter((u: any) => typeof u === "string" && u.trim().length > 0)
+      : [];
+
+    let resolvedCategoryId: string | null = null;
+    if (productData.categoryId) {
+      const cat = await db.query.categories.findFirst({
+        where: eq(categories.slug, String(productData.categoryId).toLowerCase()),
+      });
+      resolvedCategoryId = cat?.id || null;
+    }
+
+    if (productData.id) {
+      const existing = await db.query.products.findFirst({
+        where: eq(products.id, productData.id),
+      });
+
+      const mergedOptions = {
+        colors,
+        printMethods: existing?.options?.printMethods?.length
+          ? existing.options.printMethods
+          : ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+        placements: existing?.options?.placements?.length
+          ? existing.options.placements
+          : ["Front Center", "Side", "Back"],
+        sizes: existing?.options?.sizes ?? null,
+      };
+
+      const [updated] = await db
+        .update(products)
+        .set({
+          name: productData.name,
+          ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
+          basePrice: String(productData.basePrice),
+          minQty: productData.minQty,
+          stock: productData.stock,
+          description: productData.description,
+          options: mergedOptions,
+          imageUrls,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, productData.id))
+        .returning();
+
+      return { success: true, product: updated };
+    } else {
+      const prodId = `prod-${Date.now()}`;
+      const [created] = await db
+        .insert(products)
+        .values({
           id: prodId,
+          categoryId: resolvedCategoryId,
           name: productData.name,
           basePrice: String(productData.basePrice),
           minQty: productData.minQty || 25,
           stock: productData.stock || 100,
-          leadTimeDays: String(productData.leadTimeDays || 7),
+          leadTimeDays: "TBD",
           description: productData.description || "",
-        });
-      }
+          imageUrls,
+          options: {
+            colors: colors.length > 0 ? colors : [{ name: "Default", hex: "#1e3a8a" }],
+            printMethods: ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+            placements: ["Front Center", "Side", "Back"],
+            sizes: null,
+          },
+        })
+        .returning();
+
+      return { success: true, product: created };
     }
-    return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to save product" };
   }

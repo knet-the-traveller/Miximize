@@ -4,8 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBasket } from "@/context/basket-context";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { BRAND_ASSETS } from "@/lib/products";
 import {
   ShoppingBag,
   Menu,
@@ -13,56 +12,49 @@ import {
   Shield,
   User,
   Package,
-  FileText,
   Boxes,
   Home,
-  Sparkles,
 } from "lucide-react";
 
 interface NavbarProps {
   user?: {
     id: string;
     email: string;
-    role: "customer" | "admin";
+    role: "customer" | "admin" | "owner";
     fullName: string;
   } | null;
 }
 
 export function Navbar({ user }: NavbarProps) {
   const pathname = usePathname();
-  const { itemCount } = useBasket();
+  const { itemCount, openBasket } = useBasket();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === "admin" || user?.role === "owner";
 
   const navLinks = [
     { href: "/", label: "Home", icon: Home },
     { href: "/products", label: "Products", icon: Package },
-    { href: "/mockups", label: "3D Mockups", icon: Sparkles },
-    { href: "/quotations", label: "Quotations", icon: FileText },
-    { href: "/orders", label: "Orders", icon: Boxes },
+    { href: "/requests", label: "My Requests", icon: Boxes },
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-white/95 backdrop-blur shadow-sm">
+    <header className="sticky top-0 z-40 w-full border-b border-neutral-200 bg-white/95 backdrop-blur-md">
       <div className="container mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
-        {/* Brand Logo & Tagline */}
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-white font-bold text-lg shadow-md group-hover:scale-105 transition-transform">
-            M
-          </div>
+        {/* Swiss Editorial Brand Mark */}
+        <Link href="/" className="flex items-center gap-3 group">
           <div className="flex flex-col">
-            <span className="font-extrabold text-xl leading-none text-slate-900 tracking-tight">
-              Mix<span className="text-amber-500">imize</span>
+            <span className="font-serif text-2xl font-semibold leading-none tracking-[0.06em] text-neutral-900">
+              MIXIMIZE
             </span>
-            <span className="text-[10px] text-muted-foreground font-medium tracking-wide">
-              Give more. Brand better.
+            <span className="text-[9px] uppercase tracking-[0.22em] text-accent font-semibold mt-0.5">
+              Corporate Giveaways
             </span>
           </div>
         </Link>
 
-        {/* Desktop Navigation */}
-        <nav className="hidden md:flex items-center gap-1 lg:gap-2">
+        {/* Centered Minimalist Navigation */}
+        <nav className="hidden md:flex items-center gap-8">
           {navLinks.map((link) => {
             const isActive =
               link.href === "/"
@@ -72,10 +64,10 @@ export function Navbar({ user }: NavbarProps) {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`relative py-1 text-xs uppercase tracking-[0.14em] transition-colors ${
                   isActive
-                    ? "text-primary font-semibold bg-primary/10"
-                    : "text-slate-600 hover:text-slate-950 hover:bg-slate-100"
+                    ? "text-neutral-900 font-semibold after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[1.5px] after:bg-accent"
+                    : "text-neutral-600 hover:text-neutral-900 font-medium"
                 }`}
               >
                 {link.label}
@@ -86,10 +78,10 @@ export function Navbar({ user }: NavbarProps) {
           {isAdmin && (
             <Link
               href="/admin"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs uppercase tracking-[0.12em] font-semibold border transition-colors ${
                 pathname.startsWith("/admin")
-                  ? "bg-amber-500 text-white shadow-sm"
-                  : "text-amber-700 bg-amber-50 hover:bg-amber-100"
+                  ? "bg-neutral-900 text-white border-neutral-900"
+                  : "text-accent border-accent hover:bg-accent hover:text-white"
               }`}
             >
               <Shield className="w-3.5 h-3.5" />
@@ -98,69 +90,69 @@ export function Navbar({ user }: NavbarProps) {
           )}
         </nav>
 
-        {/* Right Action Icons: Basket & Account */}
+        {/* Right Action Icons */}
         <div className="hidden md:flex items-center gap-3">
-          <Link href="/basket">
-            <Button
-              variant="outline"
-              size="sm"
-              className="relative flex items-center gap-2 border-slate-300 hover:border-primary"
-            >
-              <ShoppingBag className="w-4 h-4 text-slate-700" />
-              <span className="text-xs font-semibold">Basket</span>
-              {itemCount > 0 && (
-                <span className="ml-1 inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-bold leading-none text-white bg-amber-500 rounded-full shadow-sm">
-                  {itemCount}
-                </span>
-              )}
-            </Button>
-          </Link>
+          <button
+            type="button"
+            onClick={openBasket}
+            aria-label="Open cart"
+            className="inline-flex items-center gap-2.5 px-3.5 py-2 transition-colors text-xs uppercase tracking-[0.12em] font-semibold text-neutral-900 hover:text-accent"
+          >
+            <ShoppingBag className="w-5 h-5" />
 
-          {user ? (
-            <Link href="/account">
-              <Button variant="ghost" size="sm" className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-xs font-bold text-slate-700">
-                  {user.fullName ? user.fullName[0].toUpperCase() : "U"}
-                </div>
-                <span className="text-xs font-medium max-w-[100px] truncate text-slate-700">
-                  {user.fullName || user.email}
-                </span>
-              </Button>
-            </Link>
-          ) : (
-            <Link href="/auth/sign-in">
-              <Button size="sm" className="bg-primary hover:bg-primary/90 text-xs">
-                <User className="w-3.5 h-3.5 mr-1" />
-                Sign In
-              </Button>
-            </Link>
-          )}
-        </div>
-
-        {/* Mobile Menu Button */}
-        <div className="flex md:hidden items-center gap-2">
-          <Link href="/basket" className="relative p-2">
-            <ShoppingBag className="w-5 h-5 text-slate-700" />
             {itemCount > 0 && (
-              <span className="absolute top-1 right-1 w-4 h-4 text-[10px] font-bold text-white bg-amber-500 rounded-full flex items-center justify-center">
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-accent">
                 {itemCount}
               </span>
             )}
-          </Link>
-          <Button
-            variant="ghost"
-            size="icon"
+          </button>
+
+          {user ? (
+            <Link
+              href="/account"
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 border border-transparent hover:border-neutral-200 transition-colors"
+            >
+              <div className="w-7 h-7 bg-neutral-900 text-white flex items-center justify-center text-xs font-semibold">
+                {user.fullName ? user.fullName[0].toUpperCase() : "A"}
+              </div>
+              <span className="text-xs font-medium max-w-[110px] truncate text-neutral-900">
+                {user.fullName || user.email}
+              </span>
+            </Link>
+          ) : null}
+        </div>
+
+        {/* Mobile Controls */}
+        <div className="flex md:hidden items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openBasket();
+            }}
+            aria-label="Open cart"
+            className="relative p-2 border border-neutral-200 bg-white"
+          >
+            <ShoppingBag className="w-4 h-4 text-neutral-900" />
+            {itemCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 w-4 h-4 text-[10px] font-bold text-white bg-accent flex items-center justify-center">
+                {itemCount}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle navigation"
+            className="p-2 border border-neutral-200 text-neutral-900"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </Button>
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-b bg-white px-4 pt-2 pb-6 space-y-2 shadow-lg animate-in slide-in-from-top-2">
+        <div className="md:hidden border-b border-neutral-200 bg-white px-4 pt-3 pb-6 space-y-1">
           {navLinks.map((link) => {
             const Icon = link.icon;
             const isActive =
@@ -172,10 +164,10 @@ export function Navbar({ user }: NavbarProps) {
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium ${
+                className={`flex items-center gap-3 px-3 py-2.5 text-xs uppercase tracking-[0.14em] ${
                   isActive
-                    ? "bg-primary/10 text-primary font-bold"
-                    : "text-slate-700 hover:bg-slate-100"
+                    ? "bg-white text-neutral-900 font-semibold border-l-2 border-accent"
+                    : "text-neutral-600 hover:bg-neutral-100"
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -188,44 +180,25 @@ export function Navbar({ user }: NavbarProps) {
             <Link
               href="/admin"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-bold text-amber-700 bg-amber-50"
+              className="flex items-center gap-3 px-3 py-2.5 text-xs uppercase tracking-[0.14em] font-semibold text-accent bg-white border-l-2 border-accent"
             >
               <Shield className="w-4 h-4" />
-              Admin Dashboard
+              Admin Console
             </Link>
           )}
 
-          <div className="pt-3 border-t mt-2 flex flex-col gap-2">
-            {user ? (
+          {user ? (
+            <div className="pt-2 border-t border-neutral-200 mt-2">
               <Link
                 href="/account"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-700"
+                className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-neutral-900"
               >
                 <User className="w-4 h-4" />
                 Account ({user.fullName || user.email})
               </Link>
-            ) : (
-              <div className="flex gap-2">
-                <Link
-                  href="/auth/sign-in"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1"
-                >
-                  <Button variant="outline" className="w-full text-xs">
-                    Sign In
-                  </Button>
-                </Link>
-                <Link
-                  href="/auth/sign-up"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex-1"
-                >
-                  <Button className="w-full bg-primary text-xs">Register</Button>
-                </Link>
-              </div>
-            )}
-          </div>
+            </div>
+          ) : null}
         </div>
       )}
     </header>

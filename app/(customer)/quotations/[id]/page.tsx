@@ -30,6 +30,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { QuotationChat } from "@/components/quotations/QuotationChat";
 
 export default function QuotationDetailPage() {
   const params = useParams();
@@ -37,6 +38,7 @@ export default function QuotationDetailPage() {
   const quotationId = typeof params.id === "string" ? params.id : "";
 
   const [quote, setQuote] = useState<any>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -44,9 +46,15 @@ export default function QuotationDetailPage() {
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
   const [revisionNotes, setRevisionNotes] = useState("");
 
-  const loadQuote = async () => {
+  const loadQuote = async (tokenOverride?: string | null) => {
     setLoading(true);
-    const res = await getQuotationByIdAction(quotationId);
+    const token =
+      tokenOverride !== undefined
+        ? tokenOverride
+        : typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("access")
+        : null;
+    const res = await getQuotationByIdAction(quotationId, token);
     if (res.success && res.quotation) {
       setQuote(res.quotation);
     }
@@ -54,7 +62,12 @@ export default function QuotationDetailPage() {
   };
 
   useEffect(() => {
-    loadQuote();
+    let token: string | null = null;
+    if (typeof window !== "undefined") {
+      token = new URLSearchParams(window.location.search).get("access");
+      setAccessToken(token);
+    }
+    loadQuote(token);
   }, [quotationId]);
 
   const handleAccept = async () => {
@@ -66,8 +79,16 @@ export default function QuotationDetailPage() {
     try {
       const res = await acceptQuotationAction(quotationId);
       if (res.success && res.orderId) {
+        try {
+          const key = "miximize_recent_orders";
+          const prev = JSON.parse(localStorage.getItem(key) || "[]");
+          const next = [res.orderId, ...(Array.isArray(prev) ? prev.filter((id) => id !== res.orderId) : [])].slice(0, 10);
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
         toast.success(`Quotation accepted! Order ${res.orderId} created.`);
-        router.push(`/orders/${res.orderId}`);
+        router.push(`/orders/${res.orderId}?confirmed=1`);
       } else {
         toast.error(res.error || "Failed to accept quotation.");
       }
@@ -79,16 +100,16 @@ export default function QuotationDetailPage() {
   };
 
   const handleDecline = async () => {
-    if (!confirm("Are you sure you want to decline this quotation proposal?")) {
+    if (!confirm("Are you sure you want to decline this quotation? This will permanently delete the quotation and its chat.")) {
       return;
     }
 
     setActionLoading(true);
     try {
-      const res = await declineQuotationAction(quotationId);
+      const res = await declineQuotationAction(quotationId, accessToken);
       if (res.success) {
-        toast.info("Quotation has been declined.");
-        loadQuote();
+        toast.info("Quotation declined and removed.");
+        router.push("/requests");
       } else {
         toast.error(res.error || "Failed to decline quotation.");
       }
@@ -129,7 +150,7 @@ export default function QuotationDetailPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto px-4 py-20 text-center text-xs text-slate-400">
+      <div className="container mx-auto px-4 py-20 text-center text-xs text-neutral-400">
         Loading quotation details...
       </div>
     );
@@ -138,7 +159,7 @@ export default function QuotationDetailPage() {
   if (!quote) {
     return (
       <div className="container mx-auto px-4 py-20 text-center space-y-4">
-        <h2 className="text-xl font-bold text-slate-900">Quotation not found</h2>
+        <h2 className="text-xl font-bold text-neutral-900">Quotation not found</h2>
         <Link href="/quotations">
           <Button variant="outline" size="sm" className="text-xs">
             Back to Quotations
@@ -148,68 +169,77 @@ export default function QuotationDetailPage() {
     );
   }
 
-  const isQuoted = quote.status === "Quoted";
+  const canConfirm = quote.status === "Quoted" || quote.status === "Submitted";
   const isAccepted = quote.status === "Accepted";
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
-        <Link href="/quotations" className="hover:text-primary transition-colors flex items-center gap-1">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Quotations
+        <Link href="/requests" className="hover:text-primary transition-colors flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to My Requests
         </Link>
         <span>/</span>
-        <span className="font-mono font-bold text-slate-900">{quote.id}</span>
+        <span className="font-mono font-bold text-neutral-900">{quote.id}</span>
       </div>
 
       {/* Header Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs mb-8">
+      <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs mb-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+              <h1 className="text-2xl sm:text-3xl font-black font-mono text-neutral-900">
                 {quote.id}
               </h1>
               <Badge
                 className={
                   quote.status === "Quoted"
-                    ? "bg-emerald-100 text-emerald-800 border-emerald-200 text-xs"
+                    ? "bg-neutral-900 text-white border-neutral-900 text-xs"
                     : quote.status === "Accepted"
-                    ? "bg-emerald-600 text-white text-xs"
-                    : "bg-blue-100 text-blue-800 text-xs"
+                    ? "bg-neutral-900 text-white text-xs"
+                    : "bg-white border border-neutral-900 text-neutral-800 text-xs"
                 }
               >
                 {quote.status}
               </Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              Requested on {formatDate(quote.createdAt)}
+            <p className="text-xs text-neutral-500 mt-1 flex flex-wrap items-center gap-2">
+              <Calendar className="w-3.5 h-3.5 text-neutral-400" />
+              <span>Requested on {formatDate(quote.createdAt)}</span>
               {quote.validUntil && (
                 <>
                   <span>•</span>
                   <span>Valid until {formatDate(quote.validUntil)}</span>
                 </>
               )}
+              <span>•</span>
+              <span>
+                Delivery Date:{" "}
+                <strong className={quote.estimatedDelivery ? "text-neutral-800" : "text-accent"}>
+                  {quote.estimatedDelivery
+                    ? formatDate(quote.estimatedDelivery)
+                    : "Pending (awaiting admin confirmation)"}
+                </strong>
+              </span>
             </p>
           </div>
 
-          {/* Action buttons if Quoted */}
-          {isQuoted && (
+          {/* Action buttons if Quoted or Submitted */}
+          {canConfirm && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={handleAccept}
                 disabled={actionLoading}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+                className="bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Accept Proposal
+                {quote.status === "Quoted" ? "Accept Proposal & Get Order ID" : "Confirm Order & Get Order ID"}
               </Button>
               <Button
                 variant="outline"
                 onClick={() => setRevisionModalOpen(true)}
                 disabled={actionLoading}
-                className="text-xs border-slate-300"
+                className="text-xs border-neutral-300"
               >
                 Request Revision
               </Button>
@@ -217,7 +247,7 @@ export default function QuotationDetailPage() {
                 variant="ghost"
                 onClick={handleDecline}
                 disabled={actionLoading}
-                className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                className="text-xs text-destructive hover:text-destructive hover:bg-neutral-100"
               >
                 Decline
               </Button>
@@ -225,9 +255,18 @@ export default function QuotationDetailPage() {
           )}
 
           {isAccepted && (
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-200">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Quotation accepted and converted to order</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 bg-white px-3 py-2 rounded-lg border border-neutral-900">
+                <CheckCircle2 className="w-4 h-4 text-neutral-900" />
+                <span>Confirmed{quote.orderId ? ` — Order ${quote.orderId}` : ""}</span>
+              </div>
+              {quote.orderId && (
+                <Link href={`/orders/${quote.orderId}`}>
+                  <Button size="sm" className="text-xs gap-1.5">
+                    View Order <ArrowRight className="w-3.5 h-3.5" />
+                  </Button>
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -235,21 +274,21 @@ export default function QuotationDetailPage() {
         {/* Client & Delivery Info */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 text-xs">
           <div className="space-y-1.5">
-            <span className="font-bold text-slate-400 uppercase tracking-wider block text-[10px]">
+            <span className="font-bold text-neutral-400 uppercase tracking-wider block text-[10px]">
               Customer Details
             </span>
-            <p className="font-bold text-slate-900 text-sm">{quote.customerName}</p>
-            {quote.company && <p className="text-slate-600">{quote.company}</p>}
-            <p className="text-slate-600">{quote.email}</p>
-            <p className="text-slate-600">{quote.phone}</p>
+            <p className="font-bold text-neutral-900 text-sm">{quote.customerName}</p>
+            {quote.company && <p className="text-neutral-600">{quote.company}</p>}
+            <p className="text-neutral-600">{quote.email}</p>
+            <p className="text-neutral-600">{quote.phone}</p>
           </div>
 
           <div className="space-y-1.5">
-            <span className="font-bold text-slate-400 uppercase tracking-wider block text-[10px]">
+            <span className="font-bold text-neutral-400 uppercase tracking-wider block text-[10px]">
               Destination Address
             </span>
-            <div className="flex items-start gap-1.5 text-slate-700">
-              <MapPin className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-1.5 text-neutral-700">
+              <MapPin className="w-4 h-4 text-accent shrink-0 mt-0.5" />
               <span>
                 {quote.shippingStreet}, {quote.shippingCity}, {quote.shippingRegion} {quote.shippingPostalCode}
               </span>
@@ -260,16 +299,18 @@ export default function QuotationDetailPage() {
 
       {/* Revision notes banner if present */}
       {quote.revisionNotes && (
-        <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 mb-8 text-xs text-purple-900 space-y-1">
+        <div className="p-4 rounded-xl bg-white border border-neutral-900 mb-8 text-xs text-neutral-900 space-y-1">
           <span className="font-bold block">Revision Requested:</span>
           <p className="italic">{quote.revisionNotes}</p>
         </div>
       )}
 
+      <QuotationChat quotationId={quote.id} accessToken={accessToken || quote.accessToken} />
+
       {/* Items Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs mb-8">
-        <div className="p-5 border-b bg-slate-50">
-          <h2 className="font-bold text-sm text-slate-900 uppercase tracking-wider">
+      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden shadow-xs mb-8">
+        <div className="p-5 border-b bg-neutral-50">
+          <h2 className="font-bold text-sm text-neutral-900 uppercase tracking-wider">
             Quoted Products Breakdown
           </h2>
         </div>
@@ -289,40 +330,40 @@ export default function QuotationDetailPage() {
               const subtotal = Number(item.adminSubtotal || item.estimatedSubtotal);
 
               return (
-                <TableRow key={idx} className="text-xs hover:bg-slate-50/50">
+                <TableRow key={idx} className="text-xs hover:bg-neutral-50/50">
                   <TableCell className="py-4">
                     <div className="flex items-start gap-3">
-                      <div className="w-12 h-12 rounded-lg bg-slate-50 border p-1 shrink-0 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-lg bg-neutral-50 border p-1 shrink-0 flex items-center justify-center">
                         <ProductSvg productId={item.productId} className="w-9 h-9" />
                       </div>
                       <div className="space-y-0.5">
-                        <span className="font-bold text-slate-900 block">{item.productName}</span>
-                        <div className="text-[11px] text-slate-500">
+                        <span className="font-bold text-neutral-900 block">{item.productName}</span>
+                        <div className="text-[11px] text-neutral-500">
                           Color: <strong>{item.color}</strong>
                           {item.size && ` • Size: ${item.size}`}
                           {` • ${item.printMethod}`}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-neutral-400">
                           Placement: {item.placement}
                         </div>
                         {item.designNotes && (
-                          <div className="text-[10px] text-slate-400 italic">
+                          <div className="text-[10px] text-neutral-400 italic">
                             Notes: &quot;{item.designNotes}&quot;
                           </div>
                         )}
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="py-4 font-medium text-slate-700">
+                  <TableCell className="py-4 font-medium text-neutral-700">
                     {formatEventType(item.eventType, item.eventTypeOther)}
                   </TableCell>
-                  <TableCell className="py-4 text-center font-bold text-slate-900">
+                  <TableCell className="py-4 text-center font-bold text-neutral-900">
                     {item.quantity}
                   </TableCell>
-                  <TableCell className="py-4 text-right font-semibold text-slate-900">
+                  <TableCell className="py-4 text-right font-semibold text-neutral-900">
                     {formatPHP(unitPrice)}
                   </TableCell>
-                  <TableCell className="py-4 text-right font-extrabold text-slate-900">
+                  <TableCell className="py-4 text-right font-extrabold text-neutral-900">
                     {formatPHP(subtotal)}
                   </TableCell>
                 </TableRow>
@@ -332,8 +373,8 @@ export default function QuotationDetailPage() {
         </Table>
 
         {/* Pricing Summary Footer */}
-        <div className="p-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="text-xs text-slate-500 max-w-sm">
+        <div className="p-6 bg-neutral-50 border-t border-neutral-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div className="text-xs text-neutral-500 max-w-sm">
             {quote.adminNotes ? (
               <p>
                 <strong>Admin Notes:</strong> {quote.adminNotes}
@@ -343,27 +384,27 @@ export default function QuotationDetailPage() {
             )}
           </div>
           <div className="space-y-1.5 text-xs text-right w-full sm:w-64">
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between text-neutral-600">
               <span>Items Subtotal:</span>
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-neutral-900">
                 {formatPHP(quote.adminSubtotal || quote.estimatedTotal)}
               </span>
             </div>
             {quote.adminShippingFee && (
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-neutral-600">
                 <span>Shipping Fee:</span>
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-neutral-900">
                   {formatPHP(quote.adminShippingFee)}
                 </span>
               </div>
             )}
             {Number(quote.adminDiscount) > 0 && (
-              <div className="flex justify-between text-emerald-600 font-semibold">
+              <div className="flex justify-between text-neutral-900 font-semibold">
                 <span>Volume Discount:</span>
                 <span>-{formatPHP(quote.adminDiscount)}</span>
               </div>
             )}
-            <div className="flex justify-between text-base font-extrabold text-slate-900 pt-2 border-t">
+            <div className="flex justify-between text-base font-extrabold text-neutral-900 pt-2 border-t">
               <span>Total Quoted:</span>
               <span className="text-primary font-black">
                 {formatPHP(quote.adminGrandTotal || quote.estimatedTotal)}

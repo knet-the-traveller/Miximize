@@ -47,11 +47,37 @@ async function runSeed() {
 
   // 2. Demo Profiles
   console.log("➡️ Seeding demo profiles...");
+  const ownerEmails = (process.env.OWNER_EMAILS || "owner@miximize.com")
+    .split(",")
+    .map((e) => e.trim().toLowerCase());
   const adminEmails = (process.env.ADMIN_EMAILS || "admin@miximize.com")
     .split(",")
     .map((e) => e.trim().toLowerCase());
 
-  const demoProfiles = [
+  const demoProfiles: Array<{
+    userId: string;
+    email: string;
+    role: schema.UserRole;
+    fullName: string;
+    company: string;
+    phone: string;
+    street: string;
+    city: string;
+    region: string;
+    postalCode: string;
+  }> = [
+    {
+      userId: "demo-owner-sub",
+      email: "owner@miximize.com",
+      role: "owner",
+      fullName: "Miximize Owner",
+      company: "Miximize Corporate Supplies",
+      phone: "+63 917 000 0001",
+      street: "123 Ayala Avenue, Makati Central Business District",
+      city: "Makati City",
+      region: "Metro Manila",
+      postalCode: "1226",
+    },
     {
       userId: "demo-admin-sub",
       email: "admin@miximize.com",
@@ -80,9 +106,15 @@ async function runSeed() {
 
   let customerProfileId = "";
   let adminProfileId = "";
+  let ownerProfileId = "";
 
   for (const prof of demoProfiles) {
-    const role = adminEmails.includes(prof.email.toLowerCase()) ? "admin" : prof.role;
+    const emailLower = prof.email.toLowerCase();
+    const role: schema.UserRole = ownerEmails.includes(emailLower)
+      ? "owner"
+      : adminEmails.includes(emailLower)
+        ? "admin"
+        : prof.role;
     const existing = await db
       .select()
       .from(schema.profiles)
@@ -90,6 +122,7 @@ async function runSeed() {
     if (existing.length > 0) {
       if (prof.email === "customer@miximize.com") customerProfileId = existing[0].id;
       if (prof.email === "admin@miximize.com") adminProfileId = existing[0].id;
+      if (prof.email === "owner@miximize.com") ownerProfileId = existing[0].id;
     } else {
       const inserted = await db
         .insert(schema.profiles)
@@ -97,6 +130,7 @@ async function runSeed() {
         .returning();
       if (prof.email === "customer@miximize.com") customerProfileId = inserted[0].id;
       if (prof.email === "admin@miximize.com") adminProfileId = inserted[0].id;
+      if (prof.email === "owner@miximize.com") ownerProfileId = inserted[0].id;
     }
   }
 
@@ -390,6 +424,9 @@ async function runSeed() {
         featured: p.featured,
         leadTimeDays: p.leadTimeDays,
         badgeText: p.badgeText,
+        priceTiers: p.priceTiers,
+        options: p.options,
+        tags: p.tags,
       })
       .onConflictDoUpdate({
         target: schema.products.id,
@@ -404,51 +441,27 @@ async function runSeed() {
           featured: p.featured,
           leadTimeDays: p.leadTimeDays,
           badgeText: p.badgeText,
+          priceTiers: p.priceTiers,
+          options: p.options,
+          tags: p.tags,
           updatedAt: new Date(),
         },
       });
-
-    // Price tiers
-    await db.delete(schema.productPriceTiers).where(eq(schema.productPriceTiers.productId, p.id));
-    for (const tier of p.priceTiers) {
-      await db.insert(schema.productPriceTiers).values({
-        productId: p.id,
-        minQty: tier.minQty,
-        discountPercent: tier.discountPercent,
-        unitPrice: tier.unitPrice,
-      });
-    }
-
-    // Options
-    await db
-      .insert(schema.productOptions)
-      .values({
-        productId: p.id,
-        colors: p.options.colors,
-        printMethods: p.options.printMethods,
-        placements: p.options.placements,
-        sizes: p.options.sizes,
-      })
-      .onConflictDoUpdate({
-        target: schema.productOptions.productId,
-        set: {
-          colors: p.options.colors,
-          printMethods: p.options.printMethods,
-          placements: p.options.placements,
-          sizes: p.options.sizes,
-          updatedAt: new Date(),
-        },
-      });
-
-    // Tags
-    await db.delete(schema.productTags).where(eq(schema.productTags.productId, p.id));
-    for (const tag of p.tags) {
-      await db.insert(schema.productTags).values({
-        productId: p.id,
-        tag,
-      });
-    }
   }
+
+  // 4b. Demo Supplier
+  console.log("➡️ Seeding demo supplier...");
+  await db.insert(schema.suppliers).values({
+    name: "Manila Prime Promotional Manufacturing",
+    contactPerson: "Elena Reyes",
+    email: "orders@manilaprime.ph",
+    phone: "+63 917 888 2211",
+    notes: "Primary local partner for drinkware laser engraving and canvas tote silkscreen.",
+    offerings: [
+      { productId: "prod-tumbler", leadTimeDays: 7, unitPrice: 175, minimumOrder: 30 },
+      { productId: "prod-totebag", leadTimeDays: 7, unitPrice: 82, minimumOrder: 50 },
+    ],
+  });
 
   // 5. FAQs
   console.log("➡️ Seeding 14 FAQs...");
@@ -555,6 +568,7 @@ async function runSeed() {
     .insert(schema.quotations)
     .values({
       id: "QT-2026-0001",
+      version: 1,
       customerId: customerProfileId || null,
       customerName: "Maria Santos",
       company: "Acme Innovations Philippines Inc.",
@@ -565,6 +579,44 @@ async function runSeed() {
       shippingRegion: "Metro Manila",
       shippingPostalCode: "1634",
       status: "Quoted",
+      items: [
+        {
+          id: "seed-item-1",
+          productId: "prod-tumbler",
+          productName: "Insulated Stainless Steel Matte Tumbler (500ml)",
+          quantity: 100,
+          color: "Matte Black",
+          size: null,
+          printMethod: "Precision Laser Engraving",
+          placement: "Vertical Side (Laser)",
+          designNotes: "Engrave company logo on front side, tagline on lower back side.",
+          eventType: "Company Anniversary",
+          eventTypeOther: "",
+          targetDeliveryDate: "2026-02-28",
+          estimatedUnitPrice: "240.00",
+          estimatedSubtotal: "24000.00",
+          adminUnitPrice: "235.00",
+          adminSubtotal: "23500.00",
+        },
+        {
+          id: "seed-item-2",
+          productId: "prod-notebook",
+          productName: "Hardbound Eco Leatherette Notebook",
+          quantity: 100,
+          color: "Charcoal Gray",
+          size: null,
+          printMethod: "Blind Debossing",
+          placement: "Center Front Cover",
+          designNotes: "Subtle blind deboss of emblem logo on bottom right.",
+          eventType: "Company Anniversary",
+          eventTypeOther: "",
+          targetDeliveryDate: "2026-02-28",
+          estimatedUnitPrice: "162.00",
+          estimatedSubtotal: "16200.00",
+          adminUnitPrice: "160.00",
+          adminSubtotal: "16000.00",
+        },
+      ],
       estimatedTotal: "40200.00",
       adminSubtotal: "39500.00",
       adminShippingFee: "150.00",
@@ -574,44 +626,6 @@ async function runSeed() {
       validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     })
     .onConflictDoNothing();
-
-  await db.delete(schema.quotationItems).where(eq(schema.quotationItems.quotationId, "QT-2026-0001"));
-  await db.insert(schema.quotationItems).values([
-    {
-      quotationId: "QT-2026-0001",
-      productId: "prod-tumbler",
-      productName: "Insulated Stainless Steel Matte Tumbler (500ml)",
-      quantity: 100,
-      color: "Matte Black",
-      printMethod: "Precision Laser Engraving",
-      placement: "Vertical Side (Laser)",
-      designNotes: "Engrave company logo on front side, tagline on lower back side.",
-      eventType: "Company Anniversary",
-      eventTypeOther: "",
-      targetDeliveryDate: "2026-02-28",
-      estimatedUnitPrice: "240.00",
-      estimatedSubtotal: "24000.00",
-      adminUnitPrice: "235.00",
-      adminSubtotal: "23500.00",
-    },
-    {
-      quotationId: "QT-2026-0001",
-      productId: "prod-notebook",
-      productName: "Hardbound Eco Leatherette Notebook",
-      quantity: 100,
-      color: "Charcoal Gray",
-      printMethod: "Blind Debossing",
-      placement: "Center Front Cover",
-      designNotes: "Subtle blind deboss of emblem logo on bottom right.",
-      eventType: "Company Anniversary",
-      eventTypeOther: "",
-      targetDeliveryDate: "2026-02-28",
-      estimatedUnitPrice: "162.00",
-      estimatedSubtotal: "16200.00",
-      adminUnitPrice: "160.00",
-      adminSubtotal: "16000.00",
-    },
-  ]);
 
   // 7. Demo Order
   console.log("➡️ Seeding demo order ORD-2026-0001...");
@@ -649,28 +663,28 @@ async function runSeed() {
           designNotes: "2-color silkscreen print: navy and gold accent.",
         },
       ],
+      history: [
+        {
+          status: "Pending Payment",
+          note: "Quotation accepted and order created.",
+          createdAt: "2026-01-10T11:00:00.000Z",
+        },
+        {
+          status: "Payment Confirmed",
+          note: "Bank transfer payment verified by admin. Inventory reserved.",
+          createdAt: "2026-01-11T14:00:00.000Z",
+        },
+        {
+          status: "In Production",
+          note: "Silkscreen screens prepared. Canvas printing underway.",
+          createdAt: "2026-01-12T09:30:00.000Z",
+        },
+      ],
+      productionAuthorizedBy: ownerProfileId || null,
+      productionAuthorizedAt: new Date("2026-01-12T09:00:00.000Z"),
       estimatedDelivery: "2026-01-25",
     })
     .onConflictDoNothing();
-
-  await db.delete(schema.orderStatusHistory).where(eq(schema.orderStatusHistory.orderId, "ORD-2026-0001"));
-  await db.insert(schema.orderStatusHistory).values([
-    {
-      orderId: "ORD-2026-0001",
-      status: "Pending Payment",
-      note: "Quotation accepted and order created.",
-    },
-    {
-      orderId: "ORD-2026-0001",
-      status: "Payment Confirmed",
-      note: "Bank transfer payment verified by admin. Inventory reserved.",
-    },
-    {
-      orderId: "ORD-2026-0001",
-      status: "In Production",
-      note: "Silkscreen screens prepared. Canvas printing underway.",
-    },
-  ]);
 
   // Invoice & Payment
   await db
@@ -699,14 +713,19 @@ async function runSeed() {
 
   // 8. Demo Inquiry
   console.log("➡️ Seeding demo inquiries...");
-  await db.insert(schema.inquiries).values({
-    customerName: "David Lee",
-    email: "david.lee@innovatecorp.ph",
-    phone: "+63 917 555 4321",
-    subject: "Custom Wooden USB & Pen Gift Box",
-    message: "Do you offer custom wooden pen sets or tech boxes with branded USB flash drives for 250 VIP conference attendees?",
-    status: "Open",
-  });
+  await db
+    .insert(schema.inquiries)
+    .values({
+      referenceNo: "INQ-2026-0001",
+      customerName: "David Lee",
+      email: "david.lee@innovatecorp.ph",
+      phone: "+63 917 555 4321",
+      subject: "Custom Wooden USB & Pen Gift Box",
+      message: "Do you offer custom wooden pen sets or tech boxes with branded USB flash drives for 250 VIP conference attendees?",
+      items: [{ productName: "Custom Wooden USB & Pen Gift Box", quantity: 250 }],
+      status: "Open",
+    })
+    .onConflictDoNothing();
 
   console.log("✅ Miximize database seeding completed successfully!");
 }

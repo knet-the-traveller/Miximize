@@ -12,6 +12,18 @@ export const quotationItemInputSchema = z
     designNotes: z.string().optional().default(""),
     logoKey: z.string().optional(),
     referenceKey: z.string().optional(),
+    referenceImages: z
+      .array(
+        z.object({
+          url: z.string().min(1),
+          publicId: z.string().nullable().optional(),
+          uploadId: z.string().nullable().optional(),
+          fileName: z.string().nullable().optional(),
+        })
+      )
+      .max(3)
+      .optional()
+      .default([]),
     eventType: z.string().min(1),
     eventTypeOther: z.string().optional().default(""),
     targetDeliveryDate: z.string().optional().default(""),
@@ -41,6 +53,35 @@ export const submitQuotationRequestSchema = z.object({
   shippingCity: z.string().min(2, "City is required").max(100),
   shippingRegion: z.string().min(2, "Region is required"),
   shippingPostalCode: z.string().min(3, "Postal code is required").max(12),
+  poUpload: z
+    .object({
+      url: z.string().min(1),
+      publicId: z.string().nullable().optional(),
+      fileName: z.string().nullable().optional(),
+    })
+    .optional()
+    .nullable(),
+  paymentMethod: z
+    .enum(["GCash", "Bank Transfer (BPI)", "Cash on Delivery"])
+    .optional()
+    .default("GCash"),
+  paymentTiming: z
+    .enum(["pay_now", "pay_after_review", "cod"])
+    .optional()
+    .default("pay_after_review"),
+  paymentTerms: z
+    .enum(["Full Payment", "50% Downpayment / 50% Upon Delivery"])
+    .optional()
+    .default("Full Payment"),
+  paymentProof: z
+    .object({
+      referenceNumber: z.string().min(3, "Payment reference number is required").max(100),
+      proofUrl: z.string().optional().nullable(),
+      proofPublicId: z.string().optional().nullable(),
+      proofFileName: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
   items: z.array(quotationItemInputSchema).min(1, "Quotation basket cannot be empty"),
 });
 
@@ -51,6 +92,7 @@ export const adminQuotationPricingSchema = z.object({
   adminDiscount: z.number().min(0).default(0),
   adminGrandTotal: z.number().positive("Grand total must be positive"),
   adminNotes: z.string().max(1000).optional().default(""),
+  estimatedDelivery: z.string().optional().default(""),
   validUntilDays: z.number().int().min(1).max(90).default(30),
   itemPricings: z.array(
     z.object({

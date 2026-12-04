@@ -1,128 +1,137 @@
 import React from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
-import {
-  Sparkles,
-  ArrowRight,
-  ShieldCheck,
-  Truck,
-  Percent,
-  CheckCircle,
-  Clock,
-  Layers,
-} from "lucide-react";
+import { CampaignShowcase } from "@/components/home/CampaignShowcase";
+import { getProductsAction } from "@/lib/actions/products";
+import { BRAND_ASSETS } from "@/lib/products";
+import { ArrowRight, Plus, CheckCircle } from "lucide-react";
 
-export default function HomePage() {
-  const featured = [
-    {
-      id: "prod-umbrella",
-      name: "Automatic Executive Golf Umbrella",
-      category: "Accessories",
-      price: 320,
-      minQty: 30,
-      leadTime: "10-14 days",
-      badge: "Best Seller",
-    },
-    {
-      id: "prod-tumbler",
-      name: "Insulated Stainless Steel Matte Tumbler",
-      category: "Drinkware",
-      price: 290,
-      minQty: 30,
-      leadTime: "7-12 days",
-      badge: "Eco-Friendly",
-    },
-    {
-      id: "prod-tshirt",
-      name: "Combed Cotton Crew-Neck Corporate T-Shirt",
-      category: "Apparel",
-      price: 220,
-      minQty: 40,
-      leadTime: "10-14 days",
-      badge: "Popular",
-    },
-    {
-      id: "prod-totebag",
-      name: "Heavy-Duty Canvas Gusseted Tote Bag",
-      category: "Bags",
-      price: 140,
-      minQty: 50,
-      leadTime: "7-10 days",
-      badge: "Eco-Trend",
-    },
-  ];
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const allProducts = await getProductsAction();
+  const featured = (allProducts.filter((p) => p.featured).length > 0
+    ? allProducts.filter((p) => p.featured)
+    : allProducts
+  )
+    .slice(0, 4)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      price: p.basePrice,
+      minQty: p.minQty,
+      badge: p.badgeText || "Featured",
+      imageUrls: (p as any).imageUrls as string[] | undefined,
+    }));
+
+  const heroSpotlight = featured[0] || null;
 
   return (
-    <div className="flex flex-col min-h-screen">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-primary-900 to-slate-900 text-white py-20 lg:py-28">
-        <div className="absolute inset-0 bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:24px_24px] opacity-10"></div>
-        <div className="container mx-auto px-4 sm:px-6 relative z-10 text-center max-w-4xl">
-          <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/30 mb-6 px-3 py-1 font-semibold text-xs tracking-wider uppercase inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> Modern B2B Merchandising Platform
-          </Badge>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
-            Give more. <span className="text-amber-400">Brand better.</span>
-          </h1>
-          <p className="mt-6 text-base sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
-            Elevate your corporate gifting with premium customizable merchandise. Transparent tiered wholesale pricing, instant quotation basket, and real-time factory order tracking.
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
-            <Link href="/products">
-              <Button size="lg" className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-8 shadow-lg shadow-amber-500/20">
-                Explore Products
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-            </Link>
-            <Link href="/mockups">
-              <Button size="lg" variant="outline" className="border-slate-600 text-white hover:bg-white/10 px-6">
-                <Sparkles className="w-4 h-4 mr-2 text-amber-400" />
-                3D Mockup Studio
-              </Button>
-            </Link>
-          </div>
+    <div className="flex flex-col min-h-screen bg-white text-neutral-900">
+      {/* Swiss Architectural Hero */}
+      <section className="relative border-b border-neutral-200 bg-white">
+        <div className="container mx-auto px-4 sm:px-6 py-12 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+            {/* Left Column: Editorial Display Headline + Floating Product Spotlight */}
+            <div className="lg:col-span-6 flex flex-col justify-between space-y-10">
+              <div>
+                <h1 className="font-serif text-5xl sm:text-6xl lg:text-[4.5rem] font-normal leading-[1.03] tracking-[-0.02em] text-neutral-900">
+                  Give More.
+                  <br />
+                  Brand Better.
+                </h1>
+              </div>
 
-          {/* Quick Metrics */}
-          <div className="mt-14 grid grid-cols-2 md:grid-cols-4 gap-4 border-t border-slate-800/80 pt-8 text-left">
-            <div>
-              <p className="text-2xl font-black text-amber-400">100%</p>
-              <p className="text-xs text-slate-400 mt-1">Grounded Pricing</p>
+              {/* Floating Spotlight Card (Swiss Editorial Pattern) */}
+              {heroSpotlight && (
+                <div className="max-w-[270px] bg-white border border-neutral-200 p-4 relative group">
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+                        {heroSpotlight.category}
+                      </p>
+                      <h3 className="text-xs font-semibold text-neutral-900 line-clamp-1 mt-0.5">
+                        {heroSpotlight.name}
+                      </h3>
+                      <p className="text-sm font-bold text-neutral-900 mt-1">
+                        ₱{heroSpotlight.price}
+                        <span className="text-[11px] font-normal text-neutral-500"> / pc</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="aspect-[4/3] bg-white overflow-hidden">
+                    <ProductSvg
+                      productId={heroSpotlight.id}
+                      imageUrls={heroSpotlight.imageUrls}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <Link
+                    href={`/products/${heroSpotlight.id}`}
+                    aria-label={`Customize ${heroSpotlight.name}`}
+                    className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white border border-neutral-200 shadow-sm flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </Link>
+                </div>
+              )}
             </div>
-            <div>
-              <p className="text-2xl font-black text-white">30-100</p>
-              <p className="text-xs text-slate-400 mt-1">Flexible Factory MOQs</p>
-            </div>
-            <div>
-              <p className="text-2xl font-black text-white">Up to 35%</p>
-              <p className="text-xs text-slate-400 mt-1">Bulk Volume Discounts</p>
-            </div>
-            <div>
-              <p className="text-2xl font-black text-emerald-400">Nationwide</p>
-              <p className="text-xs text-slate-400 mt-1">Fixed-Rate PH Shipping</p>
+
+            {/* Right Column: Hero Visual + Editorial Copy + Rectangular CTAs */}
+            <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
+              <div className="relative p-2">
+                <img
+                  src={BRAND_ASSETS.hero}
+                  alt="Miximize Marketing Corporate Giveaways"
+                  className="w-full h-auto object-cover"
+                />
+                <div className="hidden sm:flex items-center gap-2.5 bg-neutral-900 text-white px-3.5 py-2 absolute -bottom-4 right-4 border border-neutral-700">
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+                    Corporate Orders
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2 space-y-5">
+                <p className="text-sm text-neutral-700 leading-relaxed max-w-lg">
+                  Precision-crafted corporate merchandise with transparent tiered wholesale pricing, instant quotation baskets, and live production tracking from mockup to delivery.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    href="/products"
+                    className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.16em] font-semibold transition-colors"
+                  >
+                    Start Your Quote
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                  <a
+                    href="#campaigns"
+                    className="inline-flex items-center justify-center px-7 py-3.5 bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 text-xs uppercase tracking-[0.16em] font-semibold transition-colors"
+                  >
+                    View Campaigns
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Featured Products */}
-      <section className="py-16 bg-slate-50">
+      {/* Featured Corporate Giveaways */}
+      <section className="py-16 bg-white">
         <div className="container mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 pb-4 border-b border-neutral-200">
             <div>
-              <span className="text-xs font-bold text-amber-600 tracking-wider uppercase">
-                Curated Selection
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
+              <h2 className="font-serif text-3xl sm:text-4xl font-normal text-neutral-900 tracking-tight mt-1">
                 Featured Corporate Giveaways
               </h2>
             </div>
             <Link
               href="/products"
-              className="mt-4 sm:mt-0 text-sm font-semibold text-primary hover:text-primary/80 flex items-center gap-1"
+              className="mt-4 sm:mt-0 text-xs uppercase tracking-[0.14em] font-semibold text-neutral-900 hover:text-accent inline-flex items-center gap-1.5 transition-colors"
             >
-              View all products <ArrowRight className="w-4 h-4" />
+              View all products <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
@@ -130,42 +139,38 @@ export default function HomePage() {
             {featured.map((item) => (
               <div
                 key={item.id}
-                className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all group flex flex-col"
+                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col"
               >
-                <div className="relative aspect-square p-6 bg-slate-50 flex items-center justify-center">
-                  <ProductSvg productId={item.id} className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform" />
-                  <span className="absolute top-3 right-3">
-                    <Badge variant="secondary" className="text-[10px] font-semibold bg-white/90 shadow-xs">
-                      {item.badge}
-                    </Badge>
-                  </span>
+                <div className="relative aspect-square bg-neutral-100 overflow-hidden">
+                  <ProductSvg
+                    productId={item.id}
+                    imageUrls={item.imageUrls}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-[0.16em]">
                       {item.category}
                     </span>
-                    <h3 className="font-bold text-slate-900 text-sm mt-0.5 line-clamp-1">
+                    <h3 className="font-serif text-lg font-semibold text-neutral-900 mt-1 line-clamp-1">
                       {item.name}
                     </h3>
-                    <div className="mt-3 flex items-baseline gap-1">
-                      <span className="text-xs text-slate-500">From</span>
-                      <span className="text-lg font-extrabold text-slate-900">
-                        ₱{item.price}
-                      </span>
-                      <span className="text-xs text-slate-500">/ pc</span>
+                    <div className="mt-3 flex items-baseline gap-1.5">
+                      <span className="text-[11px] uppercase tracking-wider text-neutral-500">From</span>
+                      <span className="text-lg font-bold text-neutral-900">₱{item.price}</span>
+                      <span className="text-xs text-neutral-500">/ pc</span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500 flex items-center gap-2">
-                      <span>MOQ: <strong>{item.minQty} pcs</strong></span>
-                      <span>•</span>
-                      <span>{item.leadTime}</span>
+                    <div className="mt-1.5 text-[11px] text-neutral-600">
+                      MOQ: <strong className="text-neutral-900">{item.minQty} pcs</strong>
                     </div>
                   </div>
-                  <div className="mt-4 pt-3 border-t border-slate-100">
-                    <Link href={`/products/${item.id}`} className="w-full">
-                      <Button variant="outline" className="w-full text-xs font-semibold hover:bg-primary hover:text-white transition-colors">
-                        Customize & Quote
-                      </Button>
+                  <div className="mt-5 pt-4 border-t border-neutral-100">
+                    <Link
+                      href={`/products/${item.id}`}
+                      className="w-full inline-flex items-center justify-center py-2.5 px-4 border border-neutral-900 text-[11px] uppercase tracking-[0.14em] font-semibold text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors"
+                    >
+                      Customize &amp; Quote
                     </Link>
                   </div>
                 </div>
@@ -175,61 +180,57 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* How It Works */}
-      <section className="py-16 bg-white border-t border-slate-200">
-        <div className="container mx-auto px-4 sm:px-6 max-w-5xl">
-          <div className="text-center mb-12">
-            <span className="text-xs font-bold text-amber-600 tracking-wider uppercase">
-              Streamlined Procurement
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
+      {/* Featured Campaigns & Services */}
+      <CampaignShowcase ads={BRAND_ASSETS.ads} />
+
+      {/* How Miximize Works */}
+      <section className="py-16 bg-white">
+        <div className="container mx-auto px-4 sm:px-6">
+          <div className="mb-12 pb-4 border-b border-neutral-200">
+            <h2 className="font-serif text-3xl sm:text-4xl font-normal text-neutral-900 tracking-tight mt-1">
               How Miximize Works
             </h2>
-            <p className="mt-2 text-sm text-slate-600 max-w-xl mx-auto">
-              From inquiry to nationwide delivery in 4 clear steps.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-100 flex flex-col items-center text-center">
-              <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-lg mb-4">
-                1
+            {[
+              {
+                step: "01",
+                title: "Select & Customize",
+                desc: "Choose colors, print methods, placements, upload your logo, and add items to your basket.",
+              },
+              {
+                step: "02",
+                title: "Receive Price Quote",
+                desc: "Our sales team verifies factory schedules and issues formal pricing within 1–2 business days.",
+              },
+              {
+                step: "03",
+                title: "Confirm & Pay",
+                desc: "Accept your quote to generate an official order, pay via Bank Transfer or GCash, and upload proof.",
+              },
+              {
+                step: "04",
+                title: "Track Production",
+                desc: "Follow your order across 8 production stages from Quality Check to door-to-door delivery.",
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="p-6 bg-white border border-neutral-200 flex flex-col justify-between"
+              >
+                <div>
+                  <span className="font-serif text-3xl font-semibold text-accent block mb-4">
+                    {item.step}
+                  </span>
+                  <h3 className="font-serif text-xl font-semibold text-neutral-900 mb-2">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs text-neutral-600 leading-relaxed">{item.desc}</p>
+                </div>
+             
               </div>
-              <h3 className="font-bold text-sm text-slate-900 mb-1">Select & Customize</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Choose colors, print methods, placements, upload your logo, and add to your basket.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-100 flex flex-col items-center text-center">
-              <div className="w-12 h-12 rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold text-lg mb-4">
-                2
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 mb-1">Receive Price Quote</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Our sales admins verify factory schedules and provide formal pricing within 1-2 business days.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-100 flex flex-col items-center text-center">
-              <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-lg mb-4">
-                3
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 mb-1">Accept & Simulate Pay</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Accept quote to generate an official order, simulate Bank Transfer or GCash payment, and upload proof.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-100 flex flex-col items-center text-center">
-              <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-bold text-lg mb-4">
-                4
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 mb-1">Track Production</h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Follow your order across all 8 production stages from Quality Check to door-to-door delivery.
-              </p>
-            </div>
+            ))}
           </div>
         </div>
       </section>

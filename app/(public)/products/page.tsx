@@ -10,8 +10,18 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles } from "lucide-react";
 import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { getProductsAction } from "@/lib/actions/products";
 
-const CATEGORIES = ["All", "Accessories", "Stationery", "Drinkware", "Apparel", "Bags"];
+const CATEGORIES = [
+  "All",
+  "Accessories",
+  "Apparel",
+  "Bags",
+  "Corporate Gifts",
+  "Drinkware",
+  "Stationery",
+  "Wellness",
+];
 
 const EVENT_TAGS = [
   "seminar",
@@ -36,6 +46,15 @@ function ProductsContent() {
   const [selectedTag, setSelectedTag] = useState(searchParams.get("tag") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [products, setProducts] = useState<any[]>(FALLBACK_PRODUCTS);
+
+  useEffect(() => {
+    getProductsAction().then((res) => {
+      if (Array.isArray(res) && res.length > 0) {
+        setProducts(res);
+      }
+    });
+  }, []);
 
   // Sync state to URL searchParams
   useEffect(() => {
@@ -69,7 +88,7 @@ function ProductsContent() {
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
-    let list = [...FALLBACK_PRODUCTS];
+    let list = [...products];
 
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -77,7 +96,7 @@ function ProductsContent() {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
+          (p.tags || []).some((t: string) => t.toLowerCase().includes(q))
       );
     }
 
@@ -94,7 +113,7 @@ function ProductsContent() {
 
     if (selectedTag) {
       const t = selectedTag.toLowerCase();
-      list = list.filter((p) => p.tags.some((tag) => tag.toLowerCase() === t));
+      list = list.filter((p) => (p.tags || []).some((tag: string) => tag.toLowerCase() === t));
     }
 
     switch (sort) {
@@ -115,7 +134,7 @@ function ProductsContent() {
     }
 
     return list;
-  }, [search, category, maxPrice, inStockOnly, selectedTag, sort]);
+  }, [products, search, category, maxPrice, inStockOnly, selectedTag, sort]);
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8">
@@ -126,40 +145,29 @@ function ProductsContent() {
             Home
           </Link>
           <span>/</span>
-          <span className="text-slate-900 font-semibold">Products</span>
+          <span className="text-neutral-900 font-semibold">Products</span>
         </div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">
-              Corporate Giveaway Products
-            </h1>
-            <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-              Browse customizable corporate giveaways with verified factory tiered pricing, minimum order quantities, and instant quotation basket.
+            <p className="text-sm text-neutral-600 mt-1.5 max-w-2xl">
+              Browse customizable corporate giveaways with verified tiered pricing, flexible MOQs, and instant quotation basket.
             </p>
-          </div>
-          <div className="flex items-center gap-2 self-start md:self-auto">
-            <Link href="/mockups">
-              <Button variant="outline" size="sm" className="text-xs flex items-center gap-1.5 border-slate-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                Launch 3D Studio
-              </Button>
-            </Link>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Sidebar Filters (Desktop) */}
-        <aside className="hidden lg:block space-y-6 bg-white p-6 rounded-xl border border-slate-200 shadow-xs h-fit sticky top-20">
+        <aside className="hidden lg:block space-y-6 bg-white p-6 border border-neutral-200 h-fit sticky top-20">
           <div className="flex items-center justify-between pb-3 border-b">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+            <h2 className="font-bold text-sm text-neutral-900 flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-primary" />
               Filter Products
             </h2>
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
-                className="text-[11px] font-semibold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                className="text-[11px] font-semibold text-accent hover:text-neutral-900 flex items-center gap-1"
               >
                 Clear all
               </button>
@@ -168,7 +176,7 @@ function ProductsContent() {
 
           {/* Categories */}
           <div className="space-y-2">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+            <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider block">
               Categories
             </span>
             <div className="space-y-1">
@@ -179,7 +187,7 @@ function ProductsContent() {
                   className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center justify-between ${
                     category === cat
                       ? "bg-primary text-white font-semibold"
-                      : "text-slate-600 hover:bg-slate-100"
+                      : "text-neutral-600 hover:bg-neutral-100"
                   }`}
                 >
                   <span>{cat}</span>
@@ -192,7 +200,7 @@ function ProductsContent() {
           {/* Price Range */}
           <div className="space-y-2 pt-2 border-t">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
                 Max Price
               </span>
               <span className="text-xs font-extrabold text-primary">₱{maxPrice}</span>
@@ -212,25 +220,9 @@ function ProductsContent() {
             </div>
           </div>
 
-          {/* Availability */}
-          <div className="space-y-2 pt-2 border-t">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-              Stock Availability
-            </span>
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={inStockOnly}
-                onChange={(e) => setInStockOnly(e.target.checked)}
-                className="rounded border-slate-300 text-primary focus:ring-primary w-4 h-4"
-              />
-              <span>In stock items only</span>
-            </label>
-          </div>
-
           {/* Event Tags */}
           <div className="space-y-2 pt-2 border-t">
-            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+            <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider block">
               Suitable Events
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -240,8 +232,8 @@ function ProductsContent() {
                   onClick={() => setSelectedTag(selectedTag === tag ? "" : tag)}
                   className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors border ${
                     selectedTag === tag
-                      ? "bg-amber-500 text-white border-amber-500"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300"
+                      ? "bg-accent text-white border-accent"
+                      : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:border-neutral-300"
                   }`}
                 >
                   #{tag}
@@ -254,10 +246,10 @@ function ProductsContent() {
         {/* Products Grid Area */}
         <div className="lg:col-span-3 space-y-6">
           {/* Top Control Bar */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             {/* Search Input */}
             <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
               <Input
                 placeholder="Search products, materials, tags..."
                 value={search}
@@ -267,7 +259,7 @@ function ProductsContent() {
               {search && (
                 <button
                   onClick={() => setSearch("")}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-2.5 text-neutral-400 hover:text-neutral-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -305,7 +297,7 @@ function ProductsContent() {
           </div>
 
           {/* Results count & Active filters badges */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
             <span>
               Showing <strong>{filteredProducts.length}</strong> products
             </span>
@@ -331,7 +323,7 @@ function ProductsContent() {
                 )}
                 <button
                   onClick={clearFilters}
-                  className="text-[11px] text-amber-600 font-semibold hover:underline ml-1"
+                  className="text-[11px] text-accent font-semibold hover:underline ml-1"
                 >
                   Clear all
                 </button>
@@ -345,48 +337,40 @@ function ProductsContent() {
               {filteredProducts.map((prod) => (
                 <div
                   key={prod.id}
-                  className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all group flex flex-col justify-between"
+                  className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
                 >
                   <div>
-                    {/* Illustration Preview */}
-                    <div className="relative aspect-square p-6 bg-slate-50 flex items-center justify-center">
+                    {/* Illustration / Photo Preview */}
+                    <div className="relative aspect-square bg-neutral-100 overflow-hidden">
                       <ProductSvg
                         productId={prod.id}
-                        className="w-44 h-44 drop-shadow-sm group-hover:scale-105 transition-transform"
+                        imageUrls={(prod as any).imageUrls}
+                        className="w-full h-full object-cover"
                       />
-                      {prod.badgeText && (
-                        <span className="absolute top-3 right-3">
-                          <Badge variant="secondary" className="text-[10px] font-semibold bg-white/90 shadow-xs">
-                            {prod.badgeText}
-                          </Badge>
-                        </span>
-                      )}
                     </div>
 
                     {/* Content */}
                     <div className="p-5 space-y-2">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-[0.16em]">
                         {prod.category}
                       </span>
-                      <h3 className="font-bold text-slate-900 text-sm line-clamp-1 group-hover:text-primary transition-colors">
+                      <h3 className="font-serif text-lg font-semibold text-neutral-900 line-clamp-1 group-hover:text-accent transition-colors">
                         {prod.name}
                       </h3>
-                      <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
                         {prod.description}
                       </p>
 
                       <div className="pt-2 flex items-baseline gap-1">
-                        <span className="text-xs text-slate-500">From</span>
-                        <span className="text-lg font-black text-slate-900">₱{prod.basePrice}</span>
-                        <span className="text-xs text-slate-500">/ pc</span>
+                        <span className="text-xs text-neutral-500">From</span>
+                        <span className="text-lg font-black text-neutral-900">₱{prod.basePrice}</span>
+                        <span className="text-xs text-neutral-500">/ pc</span>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
+                      <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
                         <span>MOQ: <strong>{prod.minQty} pcs</strong></span>
                         <span>•</span>
-                        <span className={prod.stock > 0 ? "text-emerald-600 font-medium" : "text-red-500"}>
-                          {prod.stock > 100 ? "In Stock" : prod.stock > 0 ? "Low Stock" : "Out of Stock"}
-                        </span>
+                        <span className="text-neutral-900 font-medium">Available for Custom Order</span>
                       </div>
                     </div>
                   </div>
@@ -403,13 +387,13 @@ function ProductsContent() {
             </div>
           ) : (
             /* Empty State */
-            <div className="bg-white rounded-xl border border-slate-200 p-12 text-center space-y-4">
-              <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto text-xl font-bold">
+            <div className="bg-white rounded-xl border border-neutral-200 p-12 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-white border border-accent text-accent flex items-center justify-center mx-auto text-xl font-bold">
                 🔍
               </div>
               <div>
-                <h3 className="font-bold text-base text-slate-900">No products match your filters</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                <h3 className="font-bold text-base text-neutral-900">No products match your filters</h3>
+                <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
                   Try adjusting your search query, price limit, or clear active tags to view available giveaway items.
                 </p>
               </div>
@@ -426,7 +410,7 @@ function ProductsContent() {
 
 export default function ProductsPage() {
   return (
-    <Suspense fallback={<div className="container mx-auto px-4 py-20 text-center text-xs text-slate-400">Loading products...</div>}>
+    <Suspense fallback={<div className="container mx-auto px-4 py-20 text-center text-xs text-neutral-400">Loading products...</div>}>
       <ProductsContent />
     </Suspense>
   );
