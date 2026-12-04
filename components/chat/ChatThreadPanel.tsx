@@ -305,7 +305,7 @@ export function ChatThreadPanel({
               ? viewerRole === "admin"
                 ? "bg-neutral-900 text-white"
                 : "bg-primary text-white"
-              : "bg-white border border-neutral-200 text-neutral-800 shadow-xs";
+              : "bg-white border border-neutral-200 text-neutral-800 shadow-sm";
 
             return (
               <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
@@ -449,7 +449,7 @@ export function ChatThreadPanel({
       {/* Lightbox Modal */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setLightboxUrl(null)}
         >
           <div

@@ -65,7 +65,7 @@ export function QuotationChat({ quotationId, accessToken }: { quotationId: strin
   };
 
   return (
-    <section className="mb-8 rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs space-y-4">
+    <section className="mb-8 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm space-y-4">
       <div className="flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <MessageCircle className="h-4 w-4" />

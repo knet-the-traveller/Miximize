@@ -4,6 +4,7 @@ import { uploads } from "@/lib/db/schema";
 import { getSessionProfile } from "@/lib/auth/server";
 import { hasClientRequestAccess } from "@/lib/auth/client-token";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
+import { checkUploadRateLimit, verifyMagicBytes } from "@/lib/upload-validation";
 
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/png",
@@ -32,18 +33,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const clientIp =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "anonymous";
+    if (!checkUploadRateLimit(clientIp)) {
+      return NextResponse.json(
+        { success: false, error: "Too many uploads. Please try again in a few minutes." },
+        { status: 429 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get("file");
     const rawCategory = String(formData.get("category") || "reference");
-    const category = ALLOWED_CATEGORIES.has(rawCategory)
-      ? rawCategory
-      : "reference";
+    const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : "reference";
 
     if (!(file instanceof File)) {
-      return NextResponse.json(
-        { success: false, error: "No file provided." },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: "No file provided." }, { status: 400 });
     }
 
     const { user } = await getSessionProfile();
@@ -97,6 +104,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const magic = await verifyMagicBytes(file, category !== "chat");
+    if (!magic.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "File content does not match an allowed image or PDF format.",
+        },
+        { status: 400 }
+      );
+    }
+
     const uploaded = await uploadToCloudinary(file, `miximize/${category}`);
 
     let uploadId: string | null = null;
@@ -109,7 +127,7 @@ export async function POST(req: NextRequest) {
           publicId: uploaded.publicId,
           fileName: file.name,
           fileSize: file.size,
-          contentType: file.type,
+          contentType: magic.detectedType || file.type,
           category,
         })
         .returning({ id: uploads.id });

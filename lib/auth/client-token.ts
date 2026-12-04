@@ -13,11 +13,12 @@ const OTP_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const emailRateLimitMap = new Map<string, number[]>();
 
 function getSecret(): string {
-  return (
-    process.env.CLIENT_TOKEN_SECRET ||
-    process.env.NEON_AUTH_COOKIE_SECRET ||
-    "miximize-client-token-dev-secret-change-in-production"
-  );
+  const secret = process.env.CLIENT_TOKEN_SECRET || process.env.NEON_AUTH_COOKIE_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("CLIENT_TOKEN_SECRET or NEON_AUTH_COOKIE_SECRET must be configured in production.");
+  }
+  return "miximize-client-token-dev-secret-change-in-production";
 }
 
 function signPayload(payloadJson: string): string {
@@ -53,15 +54,14 @@ function verifyAndParse<T>(raw: string | undefined): T | null {
 }
 
 /**
- * Generates an unguessable 24-char HMAC access token for a specific order or quotation.
- * Used for secret tracking links (?access=...) shared or bookmarked across devices.
+ * Generates an unguessable 32-char HMAC access token for a specific order or quotation.
  */
 export function generateAccessToken(kind: RequestKind, id: string): string {
   return crypto
     .createHmac("sha256", getSecret())
     .update(`access:${kind}:${id.trim().toUpperCase()}`)
     .digest("hex")
-    .slice(0, 24);
+    .slice(0, 32);
 }
 
 /**
@@ -127,7 +127,7 @@ export async function grantClientRequestAccess(
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: 60 * 60 * 24 * 30,
   });
 }
 
@@ -154,7 +154,7 @@ export async function grantMultipleClientRequests(
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: 60 * 60 * 24 * 30,
   });
 }
 
@@ -191,6 +191,15 @@ export function hashOtpCode(email: string, code: string): string {
     .digest("hex");
 }
 
+function pruneExpiredRateLimits(cutoff: number) {
+  if (emailRateLimitMap.size <= 500) return;
+  for (const [k, stamps] of emailRateLimitMap.entries()) {
+    const active = stamps.filter((t) => t > cutoff);
+    if (active.length === 0) emailRateLimitMap.delete(k);
+    else emailRateLimitMap.set(k, active);
+  }
+}
+
 /**
  * Enforces max 3 OTP requests per 1 hour (both per browser cookie and per target email).
  */
@@ -201,7 +210,8 @@ export async function checkAndRecordOtpRateLimit(
   const cutoff = now - OTP_RATE_LIMIT_WINDOW_MS;
   const normalizedEmail = email.trim().toLowerCase();
 
-  // 1. Per-browser signed cookie limit (prevents spamming random emails from one browser)
+  pruneExpiredRateLimits(cutoff);
+
   const cookieStore = await cookies();
   const parsed = verifyAndParse<{ timestamps?: number[] }>(
     cookieStore.get(OTP_RATE_LIMIT_COOKIE)?.value
@@ -212,15 +222,20 @@ export async function checkAndRecordOtpRateLimit(
 
   if (browserTimestamps.length >= OTP_RATE_LIMIT_MAX) {
     const oldest = Math.min(...browserTimestamps);
-    const retryAfterMinutes = Math.max(1, Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000));
+    const retryAfterMinutes = Math.max(
+      1,
+      Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000)
+    );
     return { allowed: false, retryAfterMinutes };
   }
 
-  // 2. Per-target-email limit (prevents spamming one inbox across sessions)
   const emailTimestamps = (emailRateLimitMap.get(normalizedEmail) || []).filter((t) => t > cutoff);
   if (emailTimestamps.length >= OTP_RATE_LIMIT_MAX) {
     const oldest = Math.min(...emailTimestamps);
-    const retryAfterMinutes = Math.max(1, Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000));
+    const retryAfterMinutes = Math.max(
+      1,
+      Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000)
+    );
     return { allowed: false, retryAfterMinutes };
   }
 
@@ -236,7 +251,7 @@ export async function checkAndRecordOtpRateLimit(
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60, // 1 hour
+      maxAge: 60 * 60,
     }
   );
 
@@ -255,7 +270,7 @@ export async function setOtpChallengeCookie(challenge: OtpChallenge): Promise<vo
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 15, // 15 minutes
+    maxAge: 60 * 15,
   });
 }
 

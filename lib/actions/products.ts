@@ -1,17 +1,11 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { products } from "@/lib/db/schema";
+import { categories, products } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { FALLBACK_PRODUCTS, calculateTierPrice } from "@/lib/products";
+import { FALLBACK_PRODUCTS } from "@/lib/products";
 import { ensureCatalogSeeded } from "@/lib/catalog-seed";
-
-/**
- * Server action to calculate tier price asynchronously.
- */
-export async function calculateTierPriceAction(product: any, quantity: number) {
-  return calculateTierPrice(product, quantity);
-}
+import { requireAdmin } from "@/lib/auth/server";
 
 /**
  * Fetches products list with filtering, searching, and sorting.
@@ -229,4 +223,90 @@ export async function getProductByIdAction(productId: string) {
 
   const found = FALLBACK_PRODUCTS.find((p) => p.id === productId);
   return found || null;
+}
+
+/**
+ * Admin creates or updates a catalog product.
+ */
+export async function saveProductAction(productData: any) {
+  try {
+    await requireAdmin();
+    await ensureCatalogSeeded();
+
+    const colors = Array.isArray(productData.colors)
+      ? productData.colors.filter((c: any) => c?.name && c?.hex)
+      : [];
+    const imageUrls = Array.isArray(productData.imageUrls)
+      ? productData.imageUrls.filter((u: any) => typeof u === "string" && u.trim().length > 0)
+      : [];
+
+    let resolvedCategoryId: string | null = null;
+    if (productData.categoryId) {
+      const cat = await db.query.categories.findFirst({
+        where: eq(categories.slug, String(productData.categoryId).toLowerCase()),
+      });
+      resolvedCategoryId = cat?.id || null;
+    }
+
+    if (productData.id) {
+      const existing = await db.query.products.findFirst({
+        where: eq(products.id, productData.id),
+      });
+
+      const mergedOptions = {
+        colors,
+        printMethods: existing?.options?.printMethods?.length
+          ? existing.options.printMethods
+          : ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+        placements: existing?.options?.placements?.length
+          ? existing.options.placements
+          : ["Front Center", "Side", "Back"],
+        sizes: existing?.options?.sizes ?? null,
+      };
+
+      const [updated] = await db
+        .update(products)
+        .set({
+          name: productData.name,
+          ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
+          basePrice: String(productData.basePrice),
+          minQty: productData.minQty,
+          stock: productData.stock,
+          description: productData.description,
+          options: mergedOptions,
+          imageUrls,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, productData.id))
+        .returning();
+
+      return { success: true, product: updated };
+    }
+
+    const prodId = `prod-${Date.now()}`;
+    const [created] = await db
+      .insert(products)
+      .values({
+        id: prodId,
+        categoryId: resolvedCategoryId,
+        name: productData.name,
+        basePrice: String(productData.basePrice),
+        minQty: productData.minQty || 25,
+        stock: productData.stock || 100,
+        leadTimeDays: "TBD",
+        description: productData.description || "",
+        imageUrls,
+        options: {
+          colors: colors.length > 0 ? colors : [{ name: "Default", hex: "#1e3a8a" }],
+          printMethods: ["Silkscreen Print", "Laser Engraving", "Heat Transfer"],
+          placements: ["Front Center", "Side", "Back"],
+          sizes: null,
+        },
+      })
+      .returning();
+
+    return { success: true, product: created };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to save product" };
+  }
 }

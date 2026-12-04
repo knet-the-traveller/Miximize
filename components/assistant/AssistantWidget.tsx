@@ -114,7 +114,7 @@ export function AssistantWidget() {
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 leading-relaxed ${
                     m.role === "user"
                       ? "bg-primary text-white rounded-br-none"
-                      : "bg-white text-neutral-800 border shadow-xs rounded-bl-none"
+                      : "bg-white text-neutral-800 border shadow-sm rounded-bl-none"
                   }`}
                 >
                   <p className="whitespace-pre-wrap">{m.text}</p>
@@ -126,7 +126,7 @@ export function AssistantWidget() {
                     {m.recommendations.map((rec: any, rIdx: number) => (
                       <div
                         key={rIdx}
-                        className="bg-white border rounded-lg p-2.5 shadow-xs flex items-center justify-between gap-2"
+                        className="bg-white border rounded-lg p-2.5 shadow-sm flex items-center justify-between gap-2"
                       >
                         <div className="truncate">
                           <p className="font-semibold text-neutral-900 truncate">

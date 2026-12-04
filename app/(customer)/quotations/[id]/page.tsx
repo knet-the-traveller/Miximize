@@ -77,7 +77,7 @@ export default function QuotationDetailPage() {
 
     setActionLoading(true);
     try {
-      const res = await acceptQuotationAction(quotationId);
+      const res = await acceptQuotationAction(quotationId, accessToken);
       if (res.success && res.orderId) {
         try {
           const key = "miximize_recent_orders";
@@ -88,7 +88,10 @@ export default function QuotationDetailPage() {
           // ignore storage errors
         }
         toast.success(`Quotation accepted! Order ${res.orderId} created.`);
-        router.push(`/orders/${res.orderId}?confirmed=1`);
+        const tokenParam = (res as any).accessToken
+          ? `&access=${encodeURIComponent((res as any).accessToken)}`
+          : "";
+        router.push(`/orders/${res.orderId}?confirmed=1${tokenParam}`);
       } else {
         toast.error(res.error || "Failed to accept quotation.");
       }
@@ -132,6 +135,7 @@ export default function QuotationDetailPage() {
       const res = await requestRevisionAction({
         quotationId,
         revisionNotes: revisionNotes.trim(),
+        accessToken,
       });
       if (res.success) {
         toast.success("Revision request sent to our sales team!");
@@ -160,9 +164,9 @@ export default function QuotationDetailPage() {
     return (
       <div className="container mx-auto px-4 py-20 text-center space-y-4">
         <h2 className="text-xl font-bold text-neutral-900">Quotation not found</h2>
-        <Link href="/quotations">
+        <Link href="/requests">
           <Button variant="outline" size="sm" className="text-xs">
-            Back to Quotations
+            Back to My Requests
           </Button>
         </Link>
       </div>
@@ -184,7 +188,7 @@ export default function QuotationDetailPage() {
       </div>
 
       {/* Header Card */}
-      <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-xs mb-8">
+      <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm mb-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b">
           <div>
             <div className="flex items-center gap-3">
@@ -308,7 +312,7 @@ export default function QuotationDetailPage() {
       <QuotationChat quotationId={quote.id} accessToken={accessToken || quote.accessToken} />
 
       {/* Items Table */}
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden shadow-xs mb-8">
+      <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden shadow-sm mb-8">
         <div className="p-5 border-b bg-neutral-50">
           <h2 className="font-bold text-sm text-neutral-900 uppercase tracking-wider">
             Quoted Products Breakdown

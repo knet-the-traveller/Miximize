@@ -81,7 +81,7 @@ export function OrderChat({ orderId, accessToken }: { orderId: string; accessTok
   }
 
   return (
-    <section className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-xs space-y-4">
+    <section className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm space-y-4">
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
           <MessageCircle className="w-4 h-4" />

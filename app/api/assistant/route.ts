@@ -6,7 +6,7 @@ import {
 } from "@/lib/assistant/engine";
 import { FALLBACK_PRODUCTS } from "@/lib/products";
 import { db } from "@/lib/db";
-import { faqs, inquiries } from "@/lib/db/schema";
+import { faqs } from "@/lib/db/schema";
 import { formatPHP } from "@/lib/utils";
 
 export async function POST(req: Request) {
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid query message" }, { status: 400 });
     }
 
-    const trimmed = message.trim();
+    const trimmed = message.trim().slice(0, 500);
 
     // 1. Check if user is asking for recommendations (mentions quantity, budget, or event)
     const parsed = parseUserQuery(trimmed);

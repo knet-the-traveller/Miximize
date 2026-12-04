@@ -23,15 +23,8 @@ export const submitPaymentSchema = z.object({
   orderId: z.string().min(1),
   method: z.enum(PAYMENT_METHODS),
   terms: z.enum(PAYMENT_TERMS).optional().default("Full Payment"),
-  amount: z.number().positive().optional(),
   referenceNumber: z.string().min(3, "Payment transaction / reference number is required").max(100),
   proofKey: z.string().min(1, "Payment screenshot / receipt is required"), // URL or object key
   proofFileName: z.string().optional(),
-});
-
-export const confirmPaymentSchema = z.object({
-  paymentId: z.string().uuid(),
-  orderId: z.string().min(1),
-  confirmed: z.boolean(),
-  notes: z.string().optional(),
+  accessToken: z.string().nullable().optional(),
 });

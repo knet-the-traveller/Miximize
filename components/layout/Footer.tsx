@@ -75,17 +75,12 @@ export function Footer() {
             <ul className="space-y-2.5 text-xs text-neutral-400">
               <li>
                 <Link href="/requests" className="hover:text-white transition-colors">
-                  Track Orders &amp; Quotations
+                  Track Orders &amp; Requests
                 </Link>
               </li>
               <li>
-                <Link href="/quotations" className="hover:text-white transition-colors">
-                  Quotations History
-                </Link>
-              </li>
-              <li>
-                <Link href="/orders" className="hover:text-white transition-colors">
-                  Production Timeline
+                <Link href="/products" className="hover:text-white transition-colors">
+                  Request a Custom Quote
                 </Link>
               </li>
             </ul>

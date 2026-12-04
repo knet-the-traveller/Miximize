@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { requireAdmin } from "@/lib/auth/server";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
+import { verifyMagicBytes } from "@/lib/upload-validation";
 
 const ALLOWED_TYPES = new Set([
   "image/png",
@@ -53,6 +54,17 @@ export async function POST(req: NextRequest) {
           {
             success: false,
             error: `File "${file.name}" exceeds the 5 MB limit.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const magic = await verifyMagicBytes(file, false);
+      if (!magic.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `File "${file.name}" is not a valid image file.`,
           },
           { status: 400 }
         );

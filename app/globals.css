@@ -2,12 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/*
- * Swiss / International Typographic Style palette.
- * Strictly achromatic (0% saturation) neutrals — paper white, ink black and
- * true greys — plus a single saturated signal colour (Miximize orange) used
- * sparingly for emphasis. No tints, no pastels.
- */
 @layer base {
   :root {
     /* Paper white */
@@ -45,36 +39,6 @@
     --ring: 0 0% 9%;
 
     --radius: 0.125rem;
-  }
-
-  .dark {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 100%;
-
-    --card: 0 0% 9%;
-    --card-foreground: 0 0% 100%;
-
-    --popover: 0 0% 9%;
-    --popover-foreground: 0 0% 100%;
-
-    --primary: 0 0% 100%;
-    --primary-foreground: 0 0% 9%;
-
-    --secondary: 0 0% 15%;
-    --secondary-foreground: 0 0% 100%;
-
-    --muted: 0 0% 15%;
-    --muted-foreground: 0 0% 64%;
-
-    --accent: 21 91% 48%;
-    --accent-foreground: 0 0% 100%;
-
-    --destructive: 357 80% 50%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 0 0% 20%;
-    --input: 0 0% 20%;
-    --ring: 0 0% 100%;
   }
 }
 

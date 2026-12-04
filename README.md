@@ -1,215 +1,135 @@
-# Miximize — Corporate Giveaways & Custom Order Management Platform
-> *"Give more. Brand better."*
+# Miximize
 
-Miximize is a modern, enterprise-grade B2B e-commerce and custom order management web application tailored for corporate giveaways, branded merchandise procurement, and manufacturing order tracking in the Philippines.
-
-Migrated from client-side vanilla JavaScript to a full-stack, type-safe architecture using **Next.js 16 (App Router, React 19, TypeScript)**, **Drizzle ORM**, **Neon Serverless PostgreSQL**, **Neon Auth**, **Neon Object Storage**, **Tailwind CSS**, and **shadcn/ui**.
+B2B corporate giveaways storefront and custom order management platform built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Drizzle ORM**, **Neon PostgreSQL**, **Neon Auth**, **Cloudinary**, **Nodemailer**, and **Tailwind CSS**.
 
 ---
 
-## 🏗️ Architecture & Target Stack
+## Core Workflows
 
-| Layer | Technology | Version & Notes |
-|---|---|---|
-| **Frontend Framework** | **Next.js (App Router)** | `v16.4.6` with React 19 and Turbopack |
-| **Backend & Business Logic** | **Server Actions + Route Handlers** | Type-safe server actions, atomic transactions, Zod validation |
-| **Database & ORM** | **Drizzle ORM + Neon PostgreSQL** | `@neondatabase/serverless` + `drizzle-orm/neon-http`, 16 relational tables |
-| **Authentication & RBAC** | **Neon Auth (Managed Better Auth)** | `@neondatabase/auth` + `@neondatabase/neon-js`, session sync & profiles |
-| **Asset & File Storage** | **Neon Object Storage (S3-Compatible)** | `@aws-sdk/client-s3`, presigned PUT/GET URLs for logos & proof uploads |
-| **Styling & Design System** | **Tailwind CSS + shadcn/ui** | Navy primary (`#1e3a8a`), Amber accent (`#f59e0b`), Radix UI primitives |
-| **Edge Protection** | **Next.js 16 Proxy (`proxy.ts`)** | Role-based routing protecting customer portals and admin console |
-| **Deployment Target** | **Vercel + Neon** | Zero-cold-start serverless edge deployment |
+### Customer Flow (No Account Required)
+1. **Browse & Customize (`/products`, `/products/[id]`)** — Filter catalog items, select colors/sizes, inspect tiered bulk pricing, and upload 1–3 reference images/logos.
+2. **Checkout (`/basket`)** — Submit a custom order (`MXM-XXXXXX`) with delivery details, optional Purchase Order (PO) upload, and payment choice (**GCash QR**, **Bank Transfer BPI QR**, or **Cash on Delivery**).
+3. **Track & Chat (`/requests`, `/orders/[id]`, `/quotations/[id]`)** — Access requests automatically via a signed browser cookie, a secret `?access=` tracking link, or a 6-digit email OTP code; upload payment proof, print invoices, and chat live with admins (including image attachments).
+4. **AI Assistant (`/api/assistant`)** — Floating widget recommending products by quantity, budget, and event type, plus grounded FAQ answers.
 
----
-
-## 👥 Demo Accounts & Role Privileges
-
-The application includes pre-configured demo accounts. Instant 1-click test credentials and demo auto-fill buttons are integrated directly into the sign-in and sign-up pages:
-
-| Role | Email | Password | Access Privileges |
-| :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@miximize.com` | `Admin123!` | Access to `/admin`: Operations KPI overview, Quotations pricing responses, Order 8-stage manufacturing tracker, Product CRUD, Live inventory adjustment, AI Knowledge FAQs CRUD, Customer directory, Inquiries, Shipping matrices, CSV exports. |
-| **Corporate Customer** | `customer@miximize.com` | `Customer123!` | Access to `/products`, `/basket`, `/quotations`, `/orders`, `/account`: Browse products, customize items with logo uploads, quotation requests, quote acceptance/revisions, simulated payment, live order timeline. |
+### Admin Console (`/admin/login` → `/admin`)
+- **Operations Overview** — Live revenue, order pipeline counts, and CSV exports (`/api/admin/export`).
+- **Order Review & Timeline** — Approve/reject `Pending Review` orders, verify/decline GCash & BPI payment proofs, and advance orders through manufacturing and shipping stages (`Pending Payment` → `Payment Confirmed` → `In Production` → `Quality Check` → `Ready for Shipping` → `Shipped` → `Delivered` / `Completed`).
+- **Quotations & Customer Chats** — Respond with custom bulk pricing/delivery dates and message customers in real time via Server-Sent Events (`/api/chat/stream`).
+- **Catalog, FAQs & Admins** — Manage products and sample images (`/api/admin/product-images`), edit AI Assistant FAQs, and create/manage admin accounts (Super Admin controls deletions and cross-admin password resets).
+- **Automatic Media Cleanup** — Completed/Cancelled orders and Declined/Expired quotations purge chat messages and Cloudinary attachments while retaining summary metrics in `business_metrics`.
 
 ---
 
-## 📁 Project Directory Structure
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Next.js `16.4.6` (App Router, Turbopack), React `19.3.1`, TypeScript |
+| Database & ORM | Neon Serverless PostgreSQL (`@neondatabase/serverless`) + Drizzle ORM |
+| Authentication | Neon Auth (`@neondatabase/auth`) for admin portal + HMAC signed cookies/OTP for customers |
+| File Uploads | Cloudinary (images & PDFs with magic-byte and URL validation) |
+| Email (OTP) | Nodemailer (Gmail App Password or custom SMTP) |
+| Styling & UI | Tailwind CSS `3.4` + Radix UI primitives + Lucide icons + Sonner toasts |
+
+---
+
+## Project Structure
 
 ```text
 miximize/
 ├── app/
-│   ├── (public)/
-│   │   ├── page.tsx                     # Landing page with hero, value props, featured items
-│   │   ├── products/
-│   │   │   ├── page.tsx                 # Products directory (search, category tabs, price slider, tags, sort)
-│   │   │   └── [id]/page.tsx            # Product detail, tier pricing matrix, MOQ, customization + "Others" spec
-│   │   └── mockups/page.tsx             # Interactive 3D WebGL product mockup preview studio
-│   ├── (customer)/
-│   │   ├── basket/page.tsx              # Quotation basket with tier calculations and delivery address form
-│   │   ├── quotations/
-│   │   │   ├── page.tsx                 # Customer quotation requests list
-│   │   │   └── [id]/page.tsx            # Quotation detail breakdown (Accept, Decline, Request Revision)
-│   │   ├── orders/
-│   │   │   ├── page.tsx                 # Customer orders list
-│   │   │   └── [id]/page.tsx            # Order detail, 8-stage StatusStepper, simulated payment & invoice
-│   │   └── account/page.tsx             # Profile editor, shipping addresses, active orders summary
-│   ├── auth/
-│   │   ├── sign-in/page.tsx             # Sign in with 1-click demo accounts
-│   │   └── sign-up/page.tsx             # B2B customer registration
-│   ├── admin/
-│   │   └── page.tsx                     # Unified Admin Console with 9 operational tabs & CSV export
-│   ├── api/
-│   │   ├── admin/export/route.ts        # CSV export endpoint (quotations & orders with event types)
-│   │   ├── assistant/route.ts           # Grounded AI Assistant recommendation endpoint
-│   │   ├── auth/[...path]/route.ts      # Neon Auth route handler
-│   │   └── uploads/presigned/route.ts   # S3 presigned PUT URL generator for Neon Object Storage
-│   ├── globals.css                      # Global Tailwind theme variables and utilities
-│   └── layout.tsx                       # Root layout with Navbar, Footer, Sonner Toaster, AssistantWidget
+│   ├── (public)/              # Landing page (/), catalog (/products), product detail (/products/[id])
+│   ├── (customer)/            # Basket (/basket), tracking (/requests), order & quote views (/orders/[id], /quotations/[id])
+│   ├── admin/                 # Admin console (/admin) & login (/admin/login)
+│   └── api/                   # Route handlers (auth, assistant, chat SSE stream, uploads, CSV export)
 ├── components/
-│   ├── assistant/AssistantWidget.tsx    # Floating grounded AI Assistant widget with instant prompts
-│   ├── illustrations/ProductSvg.tsx     # Vector SVG illustrations for all 8 seed products (offline capable)
-│   ├── layout/Navbar.tsx                # Sticky navbar with mobile drawer, basket badge, admin badge
-│   ├── layout/Footer.tsx                # Footer with company links and newsletter
-│   ├── mockups/MockupStudio.tsx         # WebGL 3D preview canvas with dynamic color and logo placement
-│   ├── orders/StatusStepper.tsx         # 8-stage manufacturing and logistics status stepper
-│   └── ui/                              # shadcn/ui components (buttons, dialogs, tables, selects, cards, etc.)
-├── context/
-│   └── basket-context.tsx               # Client-side quotation basket state provider
+│   ├── admin/                 # Modular admin tabs and action dialogs
+│   ├── assistant/             # Floating giveaway recommendation & FAQ widget
+│   ├── basket/                # Basket items list & payment selector
+│   ├── chat/                  # Shared two-way chat thread panel
+│   ├── home/                  # Homepage showcase sections
+│   ├── illustrations/         # Product SVG fallbacks & image renderer
+│   ├── layout/                # Navbar, CartDrawer, Footer
+│   ├── orders/                # StatusStepper, billing card, payment modal, OrderChat
+│   ├── products/              # Image gallery & reference image uploader
+│   ├── quotations/            # QuotationChat
+│   └── ui/                    # Reusable UI primitives
+├── context/                   # Client-side basket provider
 ├── lib/
-│   ├── actions/
-│   │   ├── admin.ts                     # Admin server actions (metrics, quote pricing, stock, FAQs, inquiries)
-│   │   ├── orders.ts                    # Order server actions (payments, status progression, inventory decrement)
-│   │   ├── products.ts                  # Products query server actions
-│   │   ├── quotations.ts                # Quotation submission, accept-to-order transaction, decline, revision
-│   │   └── uploads.ts                   # Presigned upload server action
-│   ├── assistant/engine.ts              # Grounded NLP parser, scoring engine, and FAQ keyword matcher
-│   ├── auth/
-│   │   ├── client.ts                    # Neon Auth client
-│   │   └── server.ts                    # Neon Auth server sessions, profile provisioning, requireAdmin
-│   ├── db/
-│   │   ├── index.ts                     # Neon HTTP database client
-│   │   ├── schema.ts                    # 16 Drizzle PostgreSQL tables, relations, and indexes
-│   │   └── seed.ts                      # Database seed script for products, FAQs, shipping, demo records
-│   ├── storage.ts                       # Neon Object Storage helpers (AWS SDK v3 presigned URLs)
-│   ├── products.ts                      # Static products list fallback & tier price calculator
-│   ├── utils.ts                         # Utility functions: cn, formatPHP, formatDate, formatEventType
-│   └── validators/                      # Shared Zod schemas (quotations, orders, products, uploads)
-├── legacy/                              # Preserved original vanilla HTML/CSS/JS files for audit
-├── proxy.ts                             # Next.js 16 Edge proxy for route protection
-├── drizzle.config.ts                    # Drizzle Kit configuration
-├── package.json                         # Pinned dependencies
-├── tsconfig.json                        # TypeScript configuration
-├── MIGRATION_PLAN.md                    # Detailed migration plan, schema, and route mapping
-└── .env.example                         # Documented environment variables template
+│   ├── actions/               # Server Actions (orders, order-admin, order-access, direct-order, quotations, products, admin, admin-users)
+│   ├── assistant/             # Query parser, recommender, and FAQ matcher
+│   ├── auth/                  # Neon Auth server/client config & HMAC client-token/OTP helpers
+│   ├── catalog/               # Seed/fallback product catalog data
+│   ├── db/                    # Drizzle client, modular schemas (lib/db/schemas/*), and seed scripts
+│   ├── email/                 # Nodemailer OTP email sender
+│   ├── chat-events.ts         # In-memory SSE pub/sub for live chat
+│   ├── chat-media.ts          # Media extraction & Cloudinary/DB cleanup on completion/expiry
+│   ├── cloudinary.ts          # Signed Cloudinary upload & delete helpers
+│   ├── upload-validation.ts   # Magic-byte, trusted-URL, and upload rate-limit checks
+│   └── validators/            # Zod schemas for orders and quotations
+├── proxy.ts                   # Next.js route guard protecting /admin/*
+└── next.config.ts             # Security headers configuration
 ```
 
 ---
 
-## ⚡ Getting Started & Local Setup
+## Getting Started
 
-### 1. Prerequisites
-- **Node.js**: v18.18+ or v20+ (tested on Node v24)
-- **Git**
-
-### 2. Clone Repository & Install Dependencies
+### 1. Install Dependencies
 ```bash
-git clone https://github.com/knet-the-traveller/Miximize.git
-cd Miximize
 npm install
 ```
 
-### 3. Environment Configuration
-Copy the template environment file to `.env.local`:
-```bash
-cp .env.example .env.local
-```
-Fill in your credentials from the **Neon Console** (or use local defaults for offline preview):
+### 2. Configure Environment Variables
+Create `.env.local` in the project root:
+
 ```env
-DATABASE_URL="postgresql://neondb_owner:password@ep-sample-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
-NEON_AUTH_BASE_URL="https://auth.sample-neon-app.neon.tech"
-NEON_AUTH_COOKIE_SECRET="your-32-character-secret-key"
+# Database (Neon PostgreSQL)
+DATABASE_URL="postgresql://..."
+
+# Neon Auth & Client Access Tokens
+NEON_AUTH_BASE_URL="https://..."
+NEON_AUTH_COOKIE_SECRET="at-least-32-chars-random-secret"
+CLIENT_TOKEN_SECRET="optional-separate-hmac-secret"
 ADMIN_EMAILS="admin@miximize.com"
-AWS_ACCESS_KEY_ID="your_neon_storage_key"
-AWS_SECRET_ACCESS_KEY="your_neon_storage_secret"
-AWS_ENDPOINT_URL_S3="https://storage.neon.tech"
-AWS_REGION="auto"
-NEON_OBJECT_STORAGE_BUCKET="miximize-uploads"
-NEXT_PUBLIC_APP_URL="http://localhost:3000"
+OWNER_EMAILS="owner@miximize.com"
+
+# Cloudinary Uploads
+CLOUDINARY_CLOUD_NAME="..."
+CLOUDINARY_API_KEY="..."
+CLOUDINARY_API_SECRET="..."
+
+# Email OTP (Gmail App Password or SMTP)
+GMAIL_USER="your-email@gmail.com"
+GMAIL_APP_PASSWORD="your-app-password"
+# Or use custom SMTP: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
 ```
 
-### 4. Database Push & Seeding
-Push the Drizzle schema to your Neon PostgreSQL database and seed initial products, FAQs, shipping rates, and demo records:
+### 3. Push Database Schema & Seed Data
 ```bash
-# Push schema migrations to Neon
 npm run db:push
-
-# Seed database with initial catalog, FAQs, shipping rates, and demo orders
 npm run db:seed
 ```
 
-### 5. Launch Development Server
+### 4. Run Locally
 ```bash
 npm run dev
 ```
-Open **[http://localhost:3000](http://localhost:3000)** in your browser.
+
+Open `http://localhost:3000` for the storefront and `http://localhost:3000/admin/login` for the admin console.
 
 ---
 
-## 🚀 Vercel Deployment Guide
+## Available Scripts
 
-Miximize is fully optimized for **Vercel**:
-
-1. **Push to GitHub**: Ensure all commits are pushed to the `main` branch.
-2. **Import into Vercel**: Connect your GitHub repository to Vercel.
-3. **Configure Environment Variables**:
-   In the Vercel project settings, add the following variables matching `.env.example`:
-   - `DATABASE_URL` (Direct or pooled Neon PostgreSQL connection)
-   - `NEON_AUTH_BASE_URL`
-   - `NEON_AUTH_COOKIE_SECRET`
-   - `ADMIN_EMAILS`
-   - `AWS_ACCESS_KEY_ID`
-   - `AWS_SECRET_ACCESS_KEY`
-   - `AWS_ENDPOINT_URL_S3`
-   - `AWS_REGION`
-   - `NEON_OBJECT_STORAGE_BUCKET`
-   - `NEXT_PUBLIC_APP_URL` (Set to your Vercel production domain, e.g. `https://miximize.vercel.app`)
-4. **Deploy**: Click **Deploy**. Vercel will execute `npm run build` using Next.js 16 and Turbopack.
-
----
-
-## 🤝 Group Collaboration Guide (5 Teammates)
-
-Because this is a multi-developer group project, the codebase has been cleanly partitioned into decoupled modules so 5 teammates can work simultaneously without merge conflicts:
-
-| Teammate | Focus Area | Key Files & Modules Owned |
-|---|---|---|
-| **Member 1** | **Database, Auth & Security** | `lib/db/schema.ts`, `lib/db/index.ts`, `lib/auth/server.ts`, `proxy.ts`, `app/auth/` |
-| **Member 2** | **Product Catalog & Customization** | `app/(public)/products/`, `components/illustrations/`, `lib/actions/products.ts`, `lib/validators/products.ts` |
-| **Member 3** | **Quotation Basket & Customer Flow** | `app/(customer)/basket/`, `app/(customer)/quotations/`, `lib/actions/quotations.ts`, `context/basket-context.tsx` |
-| **Member 4** | **Orders, Payments & 3D Mockups** | `app/(customer)/orders/`, `components/orders/StatusStepper.tsx`, `components/mockups/`, `lib/actions/orders.ts` |
-| **Member 5** | **Admin Operations & AI Assistant** | `app/admin/page.tsx`, `app/api/admin/export/`, `lib/actions/admin.ts`, `lib/assistant/engine.ts`, `components/assistant/` |
-
----
-
-## 🎯 Verification & Acceptance Checklist
-
-| Feature / Requirement | Status | Verification Notes |
-|---|---|---|
-| **Next.js App Router & TypeScript** | **PASS** | Built on Next.js 16.4.6, React 19, strict TypeScript, zero type errors. |
-| **Drizzle ORM & Neon PostgreSQL** | **PASS** | 16 normalized relational tables, indexes, cascading foreign keys, seed script. |
-| **Neon Auth (Managed Better Auth)** | **PASS** | Session validation, profile auto-provisioning, admin email auto-promotion. |
-| **Neon Object Storage (S3-Compatible)** | **PASS** | Presigned PUT (15-min) and GET URLs using AWS SDK v3 with `forcePathStyle: true`. |
-| **Tailwind CSS & shadcn/ui** | **PASS** | Cohesive design system, navy/amber branding, accessible Radix components. |
-| **All 8 Seed Products** | **PASS** | Umbrella, notebook, tumbler, mug, t-shirt, tote bag, lanyard, pins with price tiers. |
-| **"Products" Naming Verified** | **PASS** | Nav links, titles, breadcrumbs, buttons, and AI text use "Products" (never "Catalog"). |
-| **Event Type "Others" with Specification** | **PASS** | Required input (3–60 chars), saved as `eventTypeOther`, rendered as `"Others: <spec>"` everywhere. |
-| **Strictly Grounded AI Assistant** | **PASS** | Pure rule-based engine matching database products and 14 FAQs; no third-party hallucinations. |
-| **End-to-End Customer Flow** | **PASS** | Browse -> customize -> basket -> quote -> accept -> order -> track -> simulated payment. |
-| **Comprehensive Admin Dashboard** | **PASS** | 9 operational tabs: Overview, Quotations, Orders, Products, Inventory, FAQs, Customers, Inquiries, Shipping, and CSV exports. |
-| **Route Protection with Next.js 16 Proxy** | **PASS** | `proxy.ts` verifies session cookies and redirects unauthorized users away from protected routes. |
-| **Build & Compilation** | **PASS** | `npm run build` generates 15 static and dynamic pages with 0 warnings/errors. |
-
----
-
-## 📄 License
-MIT License. Developed for academic and corporate giveaway operations demonstration.
+| Script | Description |
+|---|---|
+| `npm run dev` | Start Next.js development server |
+| `npm run build` | Build production bundle |
+| `npm start` | Start production server |
+| `npm run lint` | Run Next.js ESLint check |
+| `npm run db:push` | Push Drizzle schema changes to PostgreSQL |
+| `npm run db:generate` | Generate Drizzle SQL migrations |
+| `npm run db:migrate` | Run Drizzle migrations |
+| `npm run db:seed` | Seed categories, products, FAQs, and demo records |

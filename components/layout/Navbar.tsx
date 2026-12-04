@@ -4,28 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBasket } from "@/context/basket-context";
-import { BRAND_ASSETS } from "@/lib/products";
-import {
-  ShoppingBag,
-  Menu,
-  X,
-  Shield,
-  User,
-  Package,
-  Boxes,
-  Home,
-} from "lucide-react";
+import { ShoppingBag, Menu, X, Package, Boxes, Home } from "lucide-react";
 
-interface NavbarProps {
-  user?: {
-    id: string;
-    email: string;
-    role: "customer" | "admin" | "owner";
-    fullName: string;
-  } | null;
-}
-
-export function Navbar({ user }: NavbarProps) {
+export function Navbar() {
   const pathname = usePathname();
   const { itemCount, openBasket } = useBasket();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -33,8 +14,6 @@ export function Navbar({ user }: NavbarProps) {
   if (pathname?.startsWith("/admin")) {
     return null;
   }
-
-  const isAdmin = user?.role === "admin" || user?.role === "owner";
 
   const navLinks = [
     { href: "/", label: "Home", icon: Home },
@@ -61,9 +40,7 @@ export function Navbar({ user }: NavbarProps) {
         <nav className="hidden md:flex items-center gap-8">
           {navLinks.map((link) => {
             const isActive =
-              link.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(link.href);
+              link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
               <Link
                 key={link.href}
@@ -78,20 +55,6 @@ export function Navbar({ user }: NavbarProps) {
               </Link>
             );
           })}
-
-          {isAdmin && (
-            <Link
-              href="/admin"
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs uppercase tracking-[0.12em] font-semibold border transition-colors ${
-                pathname.startsWith("/admin")
-                  ? "bg-neutral-900 text-white border-neutral-900"
-                  : "text-accent border-accent hover:bg-accent hover:text-white"
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              Admin
-            </Link>
-          )}
         </nav>
 
         {/* Right Action Icons */}
@@ -103,27 +66,12 @@ export function Navbar({ user }: NavbarProps) {
             className="inline-flex items-center gap-2.5 px-3.5 py-2 transition-colors text-xs uppercase tracking-[0.12em] font-semibold text-neutral-900 hover:text-accent"
           >
             <ShoppingBag className="w-5 h-5" />
-
             {itemCount > 0 && (
               <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-accent">
                 {itemCount}
               </span>
             )}
           </button>
-
-          {user ? (
-            <Link
-              href="/account"
-              className="inline-flex items-center gap-2 px-2.5 py-1.5 border border-transparent hover:border-neutral-200 transition-colors"
-            >
-              <div className="w-7 h-7 bg-neutral-900 text-white flex items-center justify-center text-xs font-semibold">
-                {user.fullName ? user.fullName[0].toUpperCase() : "A"}
-              </div>
-              <span className="text-xs font-medium max-w-[110px] truncate text-neutral-900">
-                {user.fullName || user.email}
-              </span>
-            </Link>
-          ) : null}
         </div>
 
         {/* Mobile Controls */}
@@ -160,9 +108,7 @@ export function Navbar({ user }: NavbarProps) {
           {navLinks.map((link) => {
             const Icon = link.icon;
             const isActive =
-              link.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(link.href);
+              link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
               <Link
                 key={link.href}
@@ -179,30 +125,6 @@ export function Navbar({ user }: NavbarProps) {
               </Link>
             );
           })}
-
-          {isAdmin && (
-            <Link
-              href="/admin"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 px-3 py-2.5 text-xs uppercase tracking-[0.14em] font-semibold text-accent bg-white border-l-2 border-accent"
-            >
-              <Shield className="w-4 h-4" />
-              Admin Console
-            </Link>
-          )}
-
-          {user ? (
-            <div className="pt-2 border-t border-neutral-200 mt-2">
-              <Link
-                href="/account"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-neutral-900"
-              >
-                <User className="w-4 h-4" />
-                Account ({user.fullName || user.email})
-              </Link>
-            </div>
-          ) : null}
         </div>
       )}
     </header>

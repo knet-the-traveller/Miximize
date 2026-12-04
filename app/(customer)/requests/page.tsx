@@ -14,12 +14,12 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { getOrdersAction } from "@/lib/actions/orders";
 import {
   clearClientRequestsAction,
-  getOrdersAction,
   requestAccessCodeAction,
   verifyAccessCodeAction,
-} from "@/lib/actions/orders";
+} from "@/lib/actions/order-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";

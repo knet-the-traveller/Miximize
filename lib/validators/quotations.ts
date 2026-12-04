@@ -105,4 +105,5 @@ export const adminQuotationPricingSchema = z.object({
 export const requestRevisionSchema = z.object({
   quotationId: z.string().min(1),
   revisionNotes: z.string().min(5, "Please describe the revision request in at least 5 characters").max(1000),
+  accessToken: z.string().nullable().optional(),
 });

@@ -50,7 +50,7 @@ export function StatusStepper({ currentStatus }: StatusStepperProps) {
           return (
             <div key={step} className="flex flex-col items-center relative z-10 group">
               <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all shadow-xs ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all shadow-sm ${
                   isDone
                     ? "bg-neutral-900 text-white"
                     : isCurrent

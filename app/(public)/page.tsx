@@ -195,22 +195,22 @@ export default async function HomePage() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
               {
-                step: "01",
+                step: "1",
                 title: "Select & Customize",
                 desc: "Choose colors, print methods, placements, upload your logo, and add items to your basket.",
               },
               {
-                step: "02",
+                step: "2",
                 title: "Receive Price Quote",
                 desc: "Our sales team verifies factory schedules and issues formal pricing within 1–2 business days.",
               },
               {
-                step: "03",
+                step: "3",
                 title: "Confirm & Pay",
                 desc: "Accept your quote to generate an official order, pay via Bank Transfer or GCash, and upload proof.",
               },
               {
-                step: "04",
+                step: "4",
                 title: "Track Production",
                 desc: "Follow your order across 8 production stages from Quality Check to door-to-door delivery.",
               },
