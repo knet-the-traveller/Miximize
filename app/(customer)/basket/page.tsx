@@ -205,6 +205,14 @@ export default function BasketPage() {
       setError("Please enter your GCash/BPI reference number, or switch to Pay After Review.");
       return;
     }
+    if (
+      paymentMethod !== "Cash on Delivery" &&
+      paymentTiming === "pay_now" &&
+      !payProof?.url
+    ) {
+      setError("Please upload your GCash/BPI payment screenshot, or switch to Pay After Review.");
+      return;
+    }
 
     setLoading("confirm");
     setError(null);
@@ -630,7 +638,7 @@ export default function BasketPage() {
 
                         <div className="space-y-1">
                           <Label htmlFor="basketPayProof" className="text-[11px] font-bold text-neutral-800">
-                            Payment Screenshot / Receipt
+                            Payment Screenshot / Receipt *
                           </Label>
                           <Input
                             id="basketPayProof"
@@ -638,6 +646,7 @@ export default function BasketPage() {
                             accept="image/png,image/jpeg,image/webp,application/pdf"
                             onChange={handlePayProofUpload}
                             disabled={payUploading}
+                            required={paymentTiming === "pay_now" && !payProof}
                             className="text-xs h-8 bg-white"
                           />
                           {payUploading && (

@@ -291,7 +291,7 @@ export function ChatThreadPanel({
       {/* Messages Feed */}
       <div
         ref={scrollRef}
-        className={`min-h-28 ${maxListHeightClass} overflow-y-auto rounded-xl bg-neutral-50 border border-neutral-200/80 p-3 space-y-3`}
+        className={`min-h-28 ${maxListHeightClass} overflow-y-auto p-3 space-y-3`}
       >
         {loading ? (
           <p className="text-xs text-neutral-400 text-center py-6">Loading conversation…</p>
@@ -400,7 +400,7 @@ export function ChatThreadPanel({
       )}
 
       {/* Composer */}
-      <form onSubmit={handleFormSubmit} className="flex gap-2 items-end">
+      <form onSubmit={handleFormSubmit} className="flex gap-2 items-center">
         <input
           ref={fileInputRef}
           type="file"
@@ -415,9 +415,9 @@ export function ChatThreadPanel({
           disabled={sending || pending.length >= MAX_ATTACHMENTS_PER_MSG}
           title="Attach image (PNG, JPG, WEBP, GIF · max 5 MB)"
           aria-label="Attach image"
-          className="h-10 w-10 shrink-0 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-50 text-neutral-600 flex items-center justify-center transition"
+          className="h-10 w-10 shrink-0 rounded-lg hover:bg-neutral-100 disabled:opacity-50 text-neutral-600 flex items-center justify-center transition"
         >
-          <ImagePlus className="w-4 h-4" />
+          <ImagePlus className="w-6 h-6" />
         </button>
 
         <textarea
@@ -433,21 +433,16 @@ export function ChatThreadPanel({
           rows={1}
           maxLength={2000}
           placeholder={placeholder}
-          className="flex-1 min-h-10 max-h-28 resize-y rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900"
+          className="flex-1 h-10 min-h-10 max-h-28 resize-y rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900"
         />
 
         <button
           type="submit"
           disabled={!canSend}
           aria-label="Send message"
-          className={`h-10 px-3.5 shrink-0 rounded-lg font-semibold text-xs text-white inline-flex items-center gap-1.5 disabled:opacity-50 transition ${
-            viewerRole === "admin"
-              ? "bg-neutral-900 hover:bg-neutral-800"
-              : "bg-primary hover:bg-primary/90"
-          }`}
+          className="h-10 w-10 shrink-0 rounded-lg hover:bg-neutral-100 text-neutral-700 inline-flex items-center justify-center disabled:opacity-40 transition"
         >
-          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          <span className="hidden sm:inline">{sending ? "Sending..." : "Send"}</span>
+          <Send className="w-6 h-6" />
         </button>
       </form>
 

@@ -160,6 +160,7 @@ export function ProductSvg({
       );
 
     case "prod-tshirt":
+    case "prod-polo":
       return (
         <svg
           className={className}
@@ -167,7 +168,7 @@ export function ProductSvg({
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           role="img"
-          aria-label="Cotton Crewneck T-Shirt"
+          aria-label={productId === "prod-polo" ? "Piqué Cotton Corporate Polo Shirt" : "Cotton Crewneck T-Shirt"}
         >
           <circle cx="100" cy="100" r="92" fill="#f5f5f5" />
           <ellipse cx="100" cy="175" rx="45" ry="8" fill="#d4d4d4" opacity="0.5" />
@@ -176,6 +177,12 @@ export function ProductSvg({
             fill={primaryColor}
           />
           <path d="M80 48 C85 60 115 60 120 48 C115 54 85 54 80 48 Z" fill="#ffffff" fillOpacity="0.4" />
+          {productId === "prod-polo" && (
+            <>
+              <path d="M76 48 L96 62 L100 54 L104 62 L124 48" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="2.5" strokeLinejoin="round" />
+              <line x1="100" y1="56" x2="100" y2="78" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="2.5" strokeLinecap="round" />
+            </>
+          )}
           <rect
             x="76"
             y="85"

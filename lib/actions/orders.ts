@@ -23,12 +23,14 @@ import crypto from "crypto";
 import { getSessionProfile, requireAdmin, requireOwner } from "@/lib/auth/server";
 import { publishChatMessage } from "@/lib/chat-events";
 import {
+  checkAndRecordOtpRateLimit,
   clearClientRequestsCookie,
   clearOtpChallengeCookie,
   generateAccessToken,
   getGrantedClientRequests,
   getOtpChallengeCookie,
   grantClientRequestAccess,
+  grantMultipleClientRequests,
   hasClientRequestAccess,
   hashOtpCode,
   setOtpChallengeCookie,
@@ -40,7 +42,7 @@ import {
   loadReferenceImagesForItems,
   sanitizeAttachments,
 } from "@/lib/chat-media";
-import { eq, desc, sql, inArray, and } from "drizzle-orm";
+import { eq, desc, sql, inArray, and, ilike } from "drizzle-orm";
 
 const CLOSED_ORDER_STATUSES = new Set(["Delivered", "Completed", "Cancelled"]);
 
@@ -168,21 +170,16 @@ export async function lookupOrderByIdAction(rawOrderId: string, accessToken?: st
  * Sends a 6-digit access code via Nodemailer if both Request ID (ORD-/QT-) and Email match.
  * Enforces a 60-second cooldown and non-enumerating response.
  */
-export async function requestAccessCodeAction(input: {
-  requestId: string;
-  email: string;
-}) {
-  const id = (input.requestId || "").trim().toUpperCase();
+export async function requestAccessCodeAction(input: { email: string }) {
   const email = (input.email || "").trim().toLowerCase();
 
-  if (!id || !email) {
-    return { success: false, error: "Please enter both your Order/Quotation ID and email address." };
+  if (!email || !email.includes("@")) {
+    return { success: false, error: "Please enter a valid checkout email address." };
   }
 
   const existingChallenge = await getOtpChallengeCookie();
   if (
     existingChallenge &&
-    existingChallenge.id === id &&
     existingChallenge.email === email &&
     Date.now() - existingChallenge.sentAt < 60_000
   ) {
@@ -193,31 +190,24 @@ export async function requestAccessCodeAction(input: {
     };
   }
 
+  const rateLimit = await checkAndRecordOtpRateLimit(email);
+  if (!rateLimit.allowed) {
+    return {
+      success: false,
+      error: "Too many access code requests. Please try again later.",
+    };
+  }
+
   const genericMessage =
-    "If that ID and email match our records, a 6-digit access code has been sent to your email.";
+    "If that email matches our records, a 6-digit access code has been sent to your inbox.";
 
   try {
-    let matchedKind: "order" | "quotation" | null = null;
+    const matchedOrder = await db.query.orders.findFirst({
+      where: ilike(orders.email, email),
+      columns: { id: true },
+    });
 
-    if (id.startsWith("QT-")) {
-      const q = await db.query.quotations.findFirst({
-        where: eq(quotations.id, id),
-        columns: { id: true, email: true },
-      });
-      if (q && q.email.trim().toLowerCase() === email) {
-        matchedKind = "quotation";
-      }
-    } else {
-      const o = await db.query.orders.findFirst({
-        where: eq(orders.id, id),
-        columns: { id: true, email: true },
-      });
-      if (o && o.email.trim().toLowerCase() === email) {
-        matchedKind = "order";
-      }
-    }
-
-    if (matchedKind) {
+    if (matchedOrder) {
       if (!isMailerConfigured()) {
         return {
           success: false,
@@ -228,16 +218,14 @@ export async function requestAccessCodeAction(input: {
       const code = String(crypto.randomInt(100000, 999999));
       const now = Date.now();
       await setOtpChallengeCookie({
-        kind: matchedKind,
-        id,
         email,
-        codeHash: hashOtpCode(id, email, code),
+        codeHash: hashOtpCode(email, code),
         sentAt: now,
         expiresAt: now + 15 * 60 * 1000,
         attempts: 0,
       });
 
-      await sendAccessCodeEmail({ to: email, requestId: id, code });
+      await sendAccessCodeEmail({ to: email, code });
     }
 
     return { success: true, message: genericMessage };
@@ -250,23 +238,18 @@ export async function requestAccessCodeAction(input: {
 }
 
 /**
- * Verifies the 6-digit access code and grants the current browser's signed HttpOnly cookie access.
+ * Verifies the 6-digit access code and grants the current browser access to all requests for that email.
  */
-export async function verifyAccessCodeAction(input: {
-  requestId: string;
-  email: string;
-  code: string;
-}) {
-  const id = (input.requestId || "").trim().toUpperCase();
+export async function verifyAccessCodeAction(input: { email: string; code: string }) {
   const email = (input.email || "").trim().toLowerCase();
   const code = (input.code || "").trim();
 
-  if (!id || !email || !code) {
-    return { success: false, error: "Order/Quotation ID, email, and 6-digit code are required." };
+  if (!email || !code) {
+    return { success: false, error: "Email address and 6-digit code are required." };
   }
 
   const challenge = await getOtpChallengeCookie();
-  if (!challenge || challenge.id !== id || challenge.email !== email) {
+  if (!challenge || challenge.email !== email) {
     return { success: false, error: "No active verification challenge found. Please request a new code." };
   }
 
@@ -280,19 +263,25 @@ export async function verifyAccessCodeAction(input: {
     return { success: false, error: "Too many failed attempts. Please request a new access code." };
   }
 
-  if (hashOtpCode(id, email, code) !== challenge.codeHash) {
+  if (hashOtpCode(email, code) !== challenge.codeHash) {
     await setOtpChallengeCookie({ ...challenge, attempts: challenge.attempts + 1 });
     return { success: false, error: "Invalid access code. Please check your email and try again." };
   }
 
   await clearOtpChallengeCookie();
-  await grantClientRequestAccess(challenge.kind, challenge.id);
+
+  const matchedOrders = await db.query.orders.findMany({
+    where: ilike(orders.email, email),
+    columns: { id: true },
+  });
+
+  const toUnlock = matchedOrders.map((o) => ({ kind: "order" as const, id: o.id }));
+
+  await grantMultipleClientRequests(toUnlock);
 
   return {
     success: true,
-    kind: challenge.kind,
-    id: challenge.id,
-    accessToken: generateAccessToken(challenge.kind, challenge.id),
+    unlockedCount: toUnlock.length,
   };
 }
 
@@ -393,6 +382,10 @@ export async function submitSimulatedPaymentAction(formData: any) {
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const remainingBalance = Math.max(0, grandTotalNum - alreadyPaid);
 
+    if (remainingBalance <= 0.01) {
+      return { success: false, error: "This order is already fully paid." };
+    }
+
     const terms = data.terms || order.paymentArrangement?.terms || "Full Payment";
     const defaultAmount =
       terms === "50% Downpayment / 50% Upon Delivery" && alreadyPaid === 0
@@ -422,23 +415,41 @@ export async function submitSimulatedPaymentAction(formData: any) {
       proofUploadId = uploadRow?.id || null;
     }
 
-    await db.insert(payments).values({
-      orderId: order.id,
-      invoiceId: primaryInvoice?.id || null,
-      method: data.method,
-      scheduleLabel: terms,
-      referenceNumber: data.referenceNumber,
-      proofUploadId,
-      amount: paymentAmount.toFixed(2),
-      status: "Pending",
-      submittedAt: new Date(),
-    });
+    const existingPending = (order.payments || []).find((p) => p.status === "Pending");
+
+    if (existingPending) {
+      await db
+        .update(payments)
+        .set({
+          method: data.method,
+          scheduleLabel: terms,
+          referenceNumber: data.referenceNumber,
+          proofUploadId,
+          amount: paymentAmount.toFixed(2),
+          submittedAt: new Date(),
+        })
+        .where(eq(payments.id, existingPending.id));
+    } else {
+      await db.insert(payments).values({
+        orderId: order.id,
+        invoiceId: primaryInvoice?.id || null,
+        method: data.method,
+        scheduleLabel: terms,
+        referenceNumber: data.referenceNumber,
+        proofUploadId,
+        amount: paymentAmount.toFixed(2),
+        status: "Pending",
+        submittedAt: new Date(),
+      });
+    }
 
     const nextHistory: OrderStatusEntry[] = [
       ...(order.history || []),
       {
         status: order.status,
-        note: `Customer submitted ${terms} payment of ${paymentAmount.toFixed(2)} via ${data.method} (Ref: ${data.referenceNumber}). Awaiting admin verification.`,
+        note: existingPending
+          ? `Customer updated ${terms} payment proof via ${data.method} (Ref: ${data.referenceNumber}). Awaiting admin verification.`
+          : `Customer submitted ${terms} payment of ${paymentAmount.toFixed(2)} via ${data.method} (Ref: ${data.referenceNumber}). Awaiting admin verification.`,
         createdAt: new Date().toISOString(),
       },
     ];
@@ -673,7 +684,11 @@ export async function sendOrderMessageAction(
 /**
  * Admin confirms payment -> marks invoice Paid, moves order to Payment Confirmed, and deducts inventory.
  */
-export async function confirmOrderPaymentAction(paymentId: string, orderId: string) {
+export async function confirmOrderPaymentAction(
+  paymentId: string,
+  orderId: string,
+  expectedRef?: string
+) {
   try {
     const admin = await requireAdmin();
 
@@ -695,6 +710,19 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
 
     // 1. Confirm existing pending payment row(s) or record manual/COD collection for remaining balance
     if (paymentId && UUID_REGEX.test(paymentId)) {
+      const targetPayment = (order.payments || []).find((p) => p.id === paymentId);
+      if (!targetPayment) {
+        return { success: false, error: "Payment record not found." };
+      }
+      if (targetPayment.status !== "Pending") {
+        return { success: false, error: `Payment is already ${targetPayment.status.toLowerCase()}.` };
+      }
+      if (expectedRef !== undefined && (targetPayment.referenceNumber || "") !== expectedRef) {
+        return {
+          success: false,
+          error: "Customer updated their payment proof while you were viewing it. Please review the latest proof.",
+        };
+      }
       await db
         .update(payments)
         .set({
@@ -801,6 +829,72 @@ export async function confirmOrderPaymentAction(paymentId: string, orderId: stri
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to confirm payment." };
+  }
+}
+
+/**
+ * Admin declines a pending payment proof with a reason so the customer can resubmit.
+ */
+export async function declineOrderPaymentAction(
+  paymentId: string,
+  orderId: string,
+  reason: string
+) {
+  try {
+    const admin = await requireAdmin();
+
+    if (!paymentId || !UUID_REGEX.test(paymentId)) {
+      return { success: false, error: "Invalid payment ID." };
+    }
+
+    const cleanReason = (reason || "").trim() || "Payment proof could not be verified. Please upload a valid screenshot.";
+
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+      with: { payments: true },
+    });
+
+    if (!order) return { success: false, error: "Order not found." };
+
+    const targetPayment = (order.payments || []).find((p) => p.id === paymentId);
+    if (!targetPayment) {
+      return { success: false, error: "Payment record not found." };
+    }
+    if (targetPayment.status !== "Pending") {
+      return { success: false, error: `Payment is already ${targetPayment.status.toLowerCase()}.` };
+    }
+
+    await db
+      .update(payments)
+      .set({
+        status: "Declined",
+        rejectionReason: cleanReason,
+        confirmedAt: new Date(),
+        confirmedBy: admin.id,
+      })
+      .where(eq(payments.id, paymentId));
+
+    const nextHistory: OrderStatusEntry[] = [
+      ...(order.history || []),
+      {
+        status: order.status,
+        note: `Payment proof (Ref: ${targetPayment.referenceNumber || "N/A"}) declined by ${admin.fullName}: ${cleanReason}`,
+        createdAt: new Date().toISOString(),
+        actorId: admin.id,
+      },
+    ];
+
+    await db
+      .update(orders)
+      .set({
+        history: nextHistory,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, orderId));
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to decline payment proof." };
   }
 }
 

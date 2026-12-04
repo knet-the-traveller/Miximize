@@ -546,7 +546,6 @@ export async function confirmDirectOrderAction(formData: any) {
       .catch(() => undefined);
 
     await grantClientRequestAccess("order", orderId);
-    await grantClientRequestAccess("quotation", quoteId);
 
     return {
       success: true,

@@ -1,9 +1,18 @@
+"use client";
+
 import React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { BRAND_ASSETS } from "@/lib/products";
 import { Mail, Phone, MapPin, ShieldCheck } from "lucide-react";
 
 export function Footer() {
+  const pathname = usePathname();
+
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
+
   return (
     <footer className="border-t border-neutral-200 bg-neutral-900 text-neutral-300 text-sm">
       <div className="container mx-auto px-4 sm:px-6 py-14">

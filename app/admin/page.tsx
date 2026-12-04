@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { formatPHP, formatDate, formatEventType } from "@/lib/utils";
-import { BRAND_ASSETS, FALLBACK_PRODUCTS } from "@/lib/products";
+import { BRAND_ASSETS, FALLBACK_PRODUCTS, PRODUCT_CATEGORIES } from "@/lib/products";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { toast } from "sonner";
 import {
@@ -15,7 +15,6 @@ import {
   HelpCircle,
   Users,
   MessageSquare,
-  Truck,
   RotateCcw,
   Download,
   Plus,
@@ -29,6 +28,7 @@ import {
   AlertTriangle,
   ChevronDown,
   X,
+  LogOut,
 } from "lucide-react";
 
 import {
@@ -44,7 +44,6 @@ import {
   getFaqsAdminAction,
   getInquiriesAdminAction,
   getAdminConversationsAction,
-  getShippingRatesAdminAction,
   saveProductAction,
   resetDemoDataAction,
 } from "@/lib/actions/admin";
@@ -58,6 +57,7 @@ import {
   getOrdersAction,
   updateOrderStatusAction,
   confirmOrderPaymentAction,
+  declineOrderPaymentAction,
   reviewOrderAction,
   sendOrderMessageAction,
 } from "@/lib/actions/orders";
@@ -67,7 +67,7 @@ import type { ChatAttachment } from "@/lib/db/schema";
 
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<
-    "overview" | "quotations" | "orders" | "products" | "faqs" | "admins" | "inquiries" | "shipping"
+    "overview" | "quotations" | "orders" | "products" | "faqs" | "admins" | "inquiries"
   >("overview");
 
   // State collections
@@ -115,7 +115,6 @@ export default function AdminPage() {
   const [quotationThreads, setQuotationThreads] = useState<any[]>([]);
   const [selectedThread, setSelectedThread] = useState<{ kind: "order" | "quotation"; id: string } | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [shippingRatesList, setShippingRatesList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -140,6 +139,8 @@ export default function AdminPage() {
   const [activeOrderDialog, setActiveOrderDialog] = useState<any | null>(null);
   const [paymentVerifyOrder, setPaymentVerifyOrder] = useState<any | null>(null);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [decliningPayment, setDecliningPayment] = useState(false);
+  const [declineReason, setDeclineReason] = useState("");
   const [reviewModalOrder, setReviewModalOrder] = useState<any | null>(null);
   const [reviewForm, setReviewForm] = useState({
     subtotal: "",
@@ -204,7 +205,7 @@ export default function AdminPage() {
     setLoading(true);
     setAuthError(null);
     try {
-      const [overviewRes, quotesRes, ordersRes, prodsRes, faqsRes, adminsRes, inqRes, convRes, shipRes] =
+      const [overviewRes, quotesRes, ordersRes, prodsRes, faqsRes, adminsRes, inqRes, convRes] =
         await Promise.all([
           getAdminOverviewAction(),
           getQuotationsAction(),
@@ -214,7 +215,6 @@ export default function AdminPage() {
           getAdminsAction(),
           getInquiriesAdminAction(),
           getAdminConversationsAction(),
-          getShippingRatesAdminAction(),
         ]);
 
       const firstError =
@@ -251,7 +251,6 @@ export default function AdminPage() {
             : null)
         );
       }
-      if (shipRes?.rates) setShippingRatesList(shipRes.rates);
     } catch (err: any) {
       console.error("Admin load error:", err);
       setAuthError(err?.message || "Failed to load admin data.");
@@ -488,17 +487,35 @@ export default function AdminPage() {
 
   const handleConfirmPayment = async (orderId: string) => {
     setConfirmingPayment(true);
-    const orderToConfirm = ordersList.find((o) => o.id === orderId);
-    const pendingPayment = orderToConfirm?.payments?.find((p: any) => p.status === "Pending");
-    const paymentId = pendingPayment?.id || orderToConfirm?.payments?.[0]?.id || "";
-    const res = await confirmOrderPaymentAction(paymentId, orderId);
+    const pendingPayment = paymentVerifyOrder?.payments?.find((p: any) => p.status === "Pending");
+    const paymentId = pendingPayment?.id || paymentVerifyOrder?.payments?.[0]?.id || "";
+    const expectedRef = pendingPayment ? pendingPayment.referenceNumber || "" : undefined;
+    const res = await confirmOrderPaymentAction(paymentId, orderId, expectedRef);
     setConfirmingPayment(false);
     if (res.success) {
       toast.success(`Order ${orderId} payment verified!`);
       setPaymentVerifyOrder(null);
+      setDeclineReason("");
       loadData();
     } else {
       toast.error(res.error || "Failed to confirm payment");
+      loadData();
+    }
+  };
+
+  const handleDeclinePayment = async (orderId: string) => {
+    const pendingPayment = paymentVerifyOrder?.payments?.find((p: any) => p.status === "Pending");
+    if (!pendingPayment) return;
+    setDecliningPayment(true);
+    const res = await declineOrderPaymentAction(pendingPayment.id, orderId, declineReason);
+    setDecliningPayment(false);
+    if (res.success) {
+      toast.success(`Payment proof declined. Customer will be notified to resubmit.`);
+      setPaymentVerifyOrder(null);
+      setDeclineReason("");
+      loadData();
+    } else {
+      toast.error(res.error || "Failed to decline payment proof");
     }
   };
 
@@ -836,7 +853,7 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen bg-white flex flex-col md:flex-row">
       {/* SIDEBAR NAVIGATION */}
-      <aside className="w-full md:w-64 bg-neutral-900 text-white shrink-0 flex flex-col justify-between border-r border-neutral-800">
+      <aside className="w-full md:w-64 bg-neutral-900 text-white shrink-0 flex flex-col justify-between border-r border-neutral-800 md:sticky md:top-0 md:self-start md:h-screen md:overflow-y-auto">
         <div>
           <div className="p-6 border-b border-neutral-800">
             <div className="flex items-center gap-3">
@@ -861,11 +878,10 @@ export default function AdminPage() {
               { id: "overview", label: "Overview & Metrics", icon: LayoutDashboard },
               { id: "quotations", label: "Quotations", icon: FileSpreadsheet, badge: metrics.pendingQuotes },
               { id: "orders", label: "Orders & Timeline", icon: Package, badge: metrics.activeOrders },
-              { id: "products", label: "Products CRUD", icon: Layers },
-              { id: "faqs", label: "AI Knowledge FAQs", icon: HelpCircle },
+              { id: "products", label: "Products", icon: Layers },
+              { id: "faqs", label: "Knowledge FAQs", icon: HelpCircle },
               { id: "admins", label: "Admins", icon: Users },
               { id: "inquiries", label: "Inquiries", icon: MessageSquare, badge: metrics.openInquiries },
-              { id: "shipping", label: "Shipping Rates", icon: Truck },
             ].map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -885,8 +901,8 @@ export default function AdminPage() {
                   </div>
                   {tab.badge && tab.badge > 0 ? (
                     <span
-                      className={`text-xs px-2 py-0.5 rounded-full ${
-                        isActive ? "bg-white text-accent" : "border border-accent text-accent"
+                      className={`text-xs px-2 py-0.5 ${
+                        isActive ? "text-accent text-white" : "text-accent"
                       }`}
                     >
                       {tab.badge}
@@ -898,18 +914,17 @@ export default function AdminPage() {
           </nav>
         </div>
 
-        {/* Sidebar Footer */}
-        <div className="p-4 border-t border-neutral-800 space-y-3">
+        <div className="p-3 border-t border-neutral-800">
           <button
-            onClick={handleResetDemoData}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white/70 border border-destructive/30 rounded-lg hover:bg-destructive/10 transition"
+            onClick={async () => {
+              await signOut();
+              window.location.href = "/admin/login";
+            }}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white transition"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Demo Data
+            <LogOut className="w-4 h-4" />
+            <span>Logout</span>
           </button>
-          <div className="text-center text-[11px] text-neutral-400">
-            Signed in as <span className="text-white font-medium">Administrator</span>
-          </div>
         </div>
       </aside>
 
@@ -995,75 +1010,6 @@ export default function AdminPage() {
                 <div className="text-xs text-neutral-400 mt-1">Authorized admin accounts</div>
               </div>
             </div>
-
-            {/* Recent Quotations Quick Table */}
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-neutral-100 flex items-center justify-between">
-                <h3 className="font-semibold text-neutral-900 text-sm">Recent Quotation Requests</h3>
-                <button
-                  onClick={() => setActiveTab("quotations")}
-                  className="text-xs font-medium text-neutral-900 hover:underline flex items-center gap-1"
-                >
-                  View all ({quotationsList.length}) <ChevronRight className="w-3 h-3" />
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-50 text-neutral-500 font-medium border-b border-neutral-100">
-                    <tr>
-                      <th className="px-4 py-3">Order ID</th>
-                      <th className="px-4 py-3">Customer / Company</th>
-                      <th className="px-4 py-3">Event Type</th>
-                      <th className="px-4 py-3">Est. Total</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {quotationsList.slice(0, 5).map((q) => (
-                      <tr key={q.id} className="hover:bg-neutral-50/50">
-                        <td className="px-4 py-3 font-mono font-semibold text-neutral-900">{q.id}</td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-neutral-900">{q.customerName}</div>
-                          <div className="text-neutral-400 text-[11px]">{q.company || q.email}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="inline-block px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 font-medium text-[11px]">
-                            {q.items?.[0]
-                              ? formatEventType(q.items[0].eventType, q.items[0].eventTypeOther)
-                              : "General"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-neutral-900">
-                          {formatPHP(q.adminGrandTotal || q.estimatedTotal)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full font-medium text-[10px] ${
-                              q.status === "Quoted"
-                                ? "bg-neutral-900 text-white"
-                                : q.status === "Accepted"
-                                ? "bg-white border border-neutral-900 text-neutral-900"
-                                : "bg-white border border-accent text-accent"
-                            }`}
-                          >
-                            {q.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => handleOpenQuoteDialog(q)}
-                            className="px-2.5 py-1 text-xs font-semibold text-neutral-900 bg-white border border-neutral-900 hover:bg-neutral-900 hover:text-white rounded"
-                          >
-                            Respond
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </div>
         )}
 
@@ -1087,7 +1033,7 @@ export default function AdminPage() {
             </div>
 
             {/* Filter Bar */}
-            <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-sm flex flex-col sm:flex-row items-center gap-3">
+            <div className="bg-white flex flex-col sm:flex-row items-center gap-3">
               <div className="relative flex-1 w-full">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-400" />
                 <input
@@ -1114,19 +1060,19 @@ export default function AdminPage() {
             </div>
 
             {/* Quotations Table */}
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
+            <div className="bg-white rounded-sm border border-neutral-200 shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-50 text-neutral-500 font-medium border-b border-neutral-100">
+                  <thead className="bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500 font-semibold border-b border-neutral-200">
                     <tr>
-                      <th className="px-4 py-3">Order ID</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Customer &amp; Company</th>
-                      <th className="px-4 py-3">Items Summary</th>
-                      <th className="px-4 py-3">Intended Event</th>
-                      <th className="px-4 py-3">Quoted / Est. Total</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Order ID</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Date</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Customer &amp; Company</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Items Summary</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Intended Event</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Total</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
@@ -1138,40 +1084,46 @@ export default function AdminPage() {
                       </tr>
                     ) : (
                       filteredQuotes.map((q) => (
-                        <tr key={q.id} className="hover:bg-neutral-50/50">
-                          <td className="px-4 py-3 font-mono font-bold text-neutral-900">{q.id}</td>
-                          <td className="px-4 py-3 text-neutral-500">{formatDate(q.createdAt)}</td>
-                          <td className="px-4 py-3">
-                            <div className="font-semibold text-neutral-900">{q.customerName}</div>
-                            <div className="text-[11px] text-neutral-400">{q.company || q.email}</div>
+                        <tr key={q.id} className="hover:bg-neutral-50/70 transition-colors">
+                          <td className="px-4 py-3.5 font-mono font-semibold text-neutral-900 whitespace-nowrap align-middle">
+                            {q.id}
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="font-medium text-neutral-700">
+                          <td className="px-4 py-3.5 text-neutral-500 whitespace-nowrap align-middle">
+                            {formatDate(q.createdAt)}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle min-w-[140px]">
+                            <div className="font-semibold text-neutral-900 leading-snug">{q.customerName}</div>
+                            <div className="text-[11px] text-neutral-400 truncate max-w-[180px]">
+                              {q.company || q.email}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 align-middle min-w-[180px] max-w-[230px]">
+                            <div className="font-medium text-neutral-800 truncate">
                               {q.items?.[0]?.productName || "Custom Package"}
                             </div>
-                            <div className="text-[11px] text-neutral-400">
+                            <div className="text-[11px] text-neutral-400 whitespace-nowrap">
                               Qty: {q.items?.[0]?.quantity || 1}
                               {q.items && q.items.length > 1 ? ` (+${q.items.length - 1} more items)` : ""}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
-                            <span className="inline-block px-2 py-0.5 rounded bg-neutral-100 text-neutral-800 text-[11px] font-medium">
+                          <td className="px-4 py-3.5 whitespace-nowrap align-middle">
+                            <span className="inline-block px-2 py-0.5 rounded-sm bg-neutral-100 text-neutral-800 text-[11px] font-medium whitespace-nowrap">
                               {q.items?.[0]
                                 ? formatEventType(q.items[0].eventType, q.items[0].eventTypeOther)
                                 : "Corporate"}
                             </span>
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-neutral-900">
+                          <td className="px-4 py-3.5 whitespace-nowrap align-middle">
+                            <div className="font-semibold text-neutral-900 tabular-nums">
                               {formatPHP(q.adminGrandTotal || q.estimatedTotal)}
                             </div>
                             {q.adminGrandTotal && (
-                              <div className="text-[10px] text-neutral-900 font-medium">Formal Quote Issued</div>
+                              <div className="text-[10px] text-neutral-500 font-medium">Formal Quote</div>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5 whitespace-nowrap align-middle">
                             <span
-                              className={`inline-block px-2 py-0.5 rounded-full font-medium text-[10px] ${
+                              className={`h-7 inline-flex items-center justify-center min-w-[76px] px-2.5 rounded-sm font-medium text-[11px] whitespace-nowrap ${
                                 q.status === "Quoted"
                                   ? "bg-neutral-900 text-white"
                                   : q.status === "Accepted"
@@ -1182,21 +1134,25 @@ export default function AdminPage() {
                               {q.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
-                            <button
-                              onClick={() => handleOpenQuoteDialog(q)}
-                              className="px-3 py-1 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded shadow-sm"
-                            >
-                              Price Quote
-                            </button>
-                            {q.status !== "Accepted" && (
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap align-middle">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
-                                onClick={() => handleDeclineQuoteAdmin(q.id)}
-                                className="px-2.5 py-1 text-xs font-semibold text-destructive bg-white hover:bg-destructive hover:text-white border border-destructive rounded"
+                                onClick={() => handleOpenQuoteDialog(q)}
+                                className="h-7 w-[96px] justify-center inline-flex items-center px-2.5 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm transition-colors"
                               >
-                                Decline
+                                Price Quote
                               </button>
-                            )}
+                              <div className="w-[68px] flex items-center justify-center">
+                                {q.status !== "Accepted" ? (
+                                  <button
+                                    onClick={() => handleDeclineQuoteAdmin(q.id)}
+                                    className="h-7 w-full inline-flex items-center justify-center px-2 text-[11px] font-semibold text-destructive bg-white hover:bg-destructive hover:text-white border border-destructive rounded-sm transition-colors"
+                                  >
+                                    Decline
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1228,7 +1184,7 @@ export default function AdminPage() {
             </div>
 
             {/* Filter Bar */}
-            <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-sm flex flex-col sm:flex-row items-center gap-3">
+            <div className="bg-white flex flex-col sm:flex-row items-center gap-3">
               <div className="relative flex-1 w-full">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-400" />
                 <input
@@ -1259,25 +1215,24 @@ export default function AdminPage() {
             </div>
 
             {/* Orders Table */}
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
+            <div className="bg-white rounded-sm border border-neutral-200 shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-50 text-neutral-500 font-medium border-b border-neutral-100">
+                  <thead className="bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500 font-semibold border-b border-neutral-200">
                     <tr>
-                      <th className="px-4 py-3">Order ID</th>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Customer / Company</th>
-                      <th className="px-4 py-3">Grand Total</th>
-                      <th className="px-4 py-3">Payment Status</th>
-                      <th className="px-4 py-3">Production Status</th>
-                      <th className="px-4 py-3">Latest Timeline</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Order ID</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Date</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Customer / Company</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Grand Total</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Payment Mode</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
                     {filteredOrders.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="px-4 py-12 text-center text-neutral-400">
+                        <td colSpan={7} className="px-4 py-12 text-center text-neutral-400">
                           No confirmed orders found matching your filters.
                         </td>
                       </tr>
@@ -1292,106 +1247,96 @@ export default function AdminPage() {
                         const isFullyPaid =
                           totalConfirmed + 0.01 >= Number(o.grandTotal || 0) ||
                           (!isPendingReview && !isCod && o.status !== "Pending Payment" && (o.payments || []).length === 0);
+                        const rawPaymentMethod =
+                          o.paymentArrangement?.method ||
+                          (o.payments && o.payments.length > 0 ? o.payments[0].method : null);
+                        const paymentMode =
+                          rawPaymentMethod === "Bank Transfer (BPI)"
+                            ? "BPI"
+                            : rawPaymentMethod === "Cash on Delivery"
+                            ? "COD"
+                            : rawPaymentMethod === "GCash"
+                            ? "GCash"
+                            : rawPaymentMethod || "—";
                         const isExpanded = expandedOrderId === o.id;
                         const timelineEntries = Array.isArray(o.history) ? o.history : [];
-                        const latestEntry = timelineEntries[0];
                         const poDocs = (o.documents || []).filter((d: any) => d.type === "po");
                         return (
                           <React.Fragment key={o.id}>
-                            <tr className="hover:bg-neutral-50/50">
-                              <td className="px-4 py-3 font-mono font-bold text-neutral-900">{o.id}</td>
-                              <td className="px-4 py-3 text-neutral-500">{formatDate(o.createdAt)}</td>
-                              <td className="px-4 py-3">
-                                <div className="font-semibold text-neutral-900">{o.customerName}</div>
-                                <div className="text-[11px] text-neutral-400">{o.company || o.email}</div>
+                            <tr className="hover:bg-neutral-50/70 transition-colors">
+                              <td className="px-4 py-3.5 font-mono font-semibold text-neutral-900 whitespace-nowrap align-middle">
+                                {o.id}
                               </td>
-                              <td className="px-4 py-3 font-bold text-neutral-900">{formatPHP(o.grandTotal)}</td>
-                              <td className="px-4 py-3">
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded-full font-medium text-[10px] ${
-                                    isPendingReview
-                                      ? "bg-amber-50 border border-amber-300 text-amber-800"
-                                      : isFullyPaid
-                                      ? "bg-neutral-900 text-white"
-                                      : "bg-white border border-accent text-accent"
-                                  }`}
-                                >
-                                  {isPendingReview
-                                    ? hasPendingPayment
-                                      ? "Review + Proof"
-                                      : "Awaiting Review"
-                                    : isFullyPaid
-                                    ? "Paid & Verified"
-                                    : isCod
-                                    ? "COD (Collect on Delivery)"
-                                    : hasPendingPayment
-                                    ? "Proof Submitted"
-                                    : totalConfirmed > 0
-                                    ? "Partial Paid"
-                                    : "Pending Payment"}
+                              <td className="px-4 py-3.5 text-neutral-500 whitespace-nowrap align-middle">
+                                {formatDate(o.createdAt)}
+                              </td>
+                              <td className="px-4 py-3.5 align-middle min-w-[150px]">
+                                <div className="font-semibold text-neutral-900 leading-snug">{o.customerName}</div>
+                                <div className="text-[11px] text-neutral-400 truncate max-w-[200px]">
+                                  {o.company || o.email}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 font-semibold text-neutral-900 whitespace-nowrap tabular-nums align-middle">
+                                {formatPHP(o.grandTotal)}
+                              </td>
+                              <td className="px-4 py-3.5 whitespace-nowrap align-middle">
+                                <span className="font-semibold text-xs text-neutral-900 whitespace-nowrap">
+                                  {paymentMode}
                                 </span>
                               </td>
-                              <td className="px-4 py-3">
-                                <span className="inline-block px-2 py-0.5 rounded-full font-semibold text-[10px] bg-white border border-neutral-900 text-neutral-900">
+                              <td className="px-4 py-3.5 whitespace-nowrap align-middle">
+                                <span className="font-medium text-xs text-neutral-800 whitespace-nowrap">
                                   {o.status}
                                 </span>
                               </td>
-                              <td className="px-4 py-3 max-w-[220px]">
-                                {latestEntry ? (
-                                  <div>
-                                    <div className="font-medium text-neutral-700 truncate">{latestEntry.note}</div>
-                                    <div className="text-[10px] text-neutral-400">
-                                      {timelineEntries.length} timeline step{timelineEntries.length === 1 ? "" : "s"}
-                                    </div>
+                              <td className="px-4 py-3.5 text-right whitespace-nowrap align-middle">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
+                                    className="h-7 w-[98px] justify-center px-2 text-[11px] font-semibold text-neutral-700 bg-white border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 rounded-sm inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <Clock className="w-3 h-3 shrink-0" />
+                                    {isExpanded
+                                      ? "Hide"
+                                      : `Timeline${timelineEntries.length ? ` (${timelineEntries.length})` : ""}`}
+                                  </button>
+                                  <div className="w-[140px] flex items-center justify-center gap-1">
+                                    {isPendingReview ? (
+                                      <>
+                                        <button
+                                          onClick={() => handleOpenReviewModal(o)}
+                                          className="h-7 flex-1 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm transition-colors"
+                                        >
+                                          Approve
+                                        </button>
+                                        <button
+                                          onClick={() => handleReviewOrder(o.id, "reject")}
+                                          className="h-7 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-sm transition-colors"
+                                        >
+                                          Reject
+                                        </button>
+                                      </>
+                                    ) : !isFullyPaid || hasPendingPayment ? (
+                                      <button
+                                        onClick={() => setPaymentVerifyOrder(o)}
+                                        className="h-7 w-full inline-flex items-center justify-center px-2 text-[11px] font-semibold text-neutral-900 bg-white border border-neutral-900 hover:bg-neutral-900 hover:text-white rounded-sm transition-colors"
+                                      >
+                                        {isCod && !hasPendingPayment ? "Mark Cash Collected" : "Verify Payment"}
+                                      </button>
+                                    ) : null}
                                   </div>
-                                ) : (
-                                  <span className="text-neutral-400">No entries</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
-                                <button
-                                  onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
-                                  className="px-2.5 py-1 text-xs font-semibold text-neutral-900 bg-white border border-neutral-900 hover:bg-neutral-900 hover:text-white rounded inline-flex items-center gap-1"
-                                >
-                                  <Clock className="w-3 h-3" />
-                                  {isExpanded ? "Hide Timeline" : "Timeline"}
-                                </button>
-                                {isPendingReview ? (
-                                  <>
-                                    <button
-                                      onClick={() => handleOpenReviewModal(o)}
-                                      className="px-2.5 py-1 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded"
-                                    >
-                                      Review &amp; Approve
-                                    </button>
-                                    <button
-                                      onClick={() => handleReviewOrder(o.id, "reject")}
-                                      className="px-2.5 py-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded"
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
-                                ) : (
-                                  (!isFullyPaid || hasPendingPayment) && (
-                                    <button
-                                      onClick={() => setPaymentVerifyOrder(o)}
-                                      className="px-2.5 py-1 text-xs font-semibold text-neutral-900 bg-white border border-neutral-900 hover:bg-neutral-900 hover:text-white rounded"
-                                    >
-                                      {isCod && !hasPendingPayment ? "Mark Cash Collected" : "Verify Payment"}
-                                    </button>
-                                  )
-                                )}
-                                <button
-                                  onClick={() => handleOpenOrderDialog(o)}
-                                  className="px-2.5 py-1 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded"
-                                >
-                                  Update Status
-                                </button>
+                                  <button
+                                    onClick={() => handleOpenOrderDialog(o)}
+                                    className="h-7 w-[100px] justify-center inline-flex items-center px-2 text-[11px] font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-sm transition-colors"
+                                  >
+                                    Update Status
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                             {isExpanded && (
                               <tr className="bg-neutral-50/70">
-                                <td colSpan={8} className="px-6 py-4">
+                                <td colSpan={7} className="px-6 py-4">
                                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                                     <div className="lg:col-span-6 space-y-2.5">
                                       <h4 className="font-bold text-neutral-900 text-xs uppercase tracking-wider">
@@ -1648,7 +1593,7 @@ export default function AdminPage() {
             </div>
 
             {/* Search Input */}
-            <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-sm">
+            <div className="bg-white">
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-400" />
                 <input
@@ -2077,7 +2022,7 @@ export default function AdminPage() {
                             <span className="font-mono text-xs font-bold text-neutral-900">
                               {thread.id}
                             </span>
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700 font-semibold">
+                            <span className="text-[10px] px-2 py-0.5 rounded-sm bg-neutral-100 text-neutral-700 font-semibold">
                               {thread.status}
                             </span>
                           </div>
@@ -2125,7 +2070,7 @@ export default function AdminPage() {
                             <span className="font-mono font-bold text-sm text-neutral-900">
                               {activeThread.id}
                             </span>
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-neutral-900 text-neutral-900 font-semibold">
+                            <span className="text-[10px] px-2 py-0.5 rounded-sm bg-white border border-neutral-900 text-neutral-900 font-semibold">
                               {activeThread.status}
                             </span>
                           </div>
@@ -2190,7 +2135,7 @@ export default function AdminPage() {
                                         <div className="font-semibold text-neutral-900">
                                           {p.method} • {formatPHP(p.amount)}{" "}
                                           <span
-                                            className={`ml-1 text-[10px] px-1.5 py-0.5 rounded-full ${
+                                            className={`ml-1 text-[10px] px-1.5 py-0.5 rounded-sm ${
                                               p.status === "Confirmed"
                                                 ? "bg-neutral-900 text-white"
                                                 : "bg-amber-100 text-amber-800"
@@ -2286,7 +2231,7 @@ export default function AdminPage() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            className={`inline-block px-2 py-0.5 rounded-sm text-[10px] font-bold ${
                               inq.status === "Resolved" || inq.status === "Confirmed"
                                 ? "bg-neutral-900 text-white"
                                 : "bg-white border border-accent text-accent"
@@ -2335,49 +2280,6 @@ export default function AdminPage() {
             </div>
           );
         })()}
-
-        {/* ================= TAB: SHIPPING ================= */}
-        {activeTab === "shipping" && (
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-neutral-900">Shipping Rates &amp; Delivery Matrices</h1>
-              <p className="text-sm text-neutral-500">
-                Configured logistics tiers and free delivery thresholds across Philippine delivery zones.
-              </p>
-            </div>
-
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-50 text-neutral-500 font-medium border-b border-neutral-100">
-                    <tr>
-                      <th className="px-4 py-3">Region</th>
-                      <th className="px-4 py-3">Base Shipping Fee</th>
-                      <th className="px-4 py-3">Per Kg Rate</th>
-                      <th className="px-4 py-3">Free Shipping Threshold</th>
-                      <th className="px-4 py-3">Estimated Transit Window</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {shippingRatesList.map((rate) => (
-                      <tr key={rate.id} className="hover:bg-neutral-50/50">
-                        <td className="px-4 py-3 font-semibold text-neutral-900">{rate.region}</td>
-                        <td className="px-4 py-3 font-semibold text-neutral-900">{formatPHP(rate.baseFee)}</td>
-                        <td className="px-4 py-3 text-neutral-600">{formatPHP(rate.perKgFee)} / kg</td>
-                        <td className="px-4 py-3 text-neutral-900 font-semibold">
-                          Free on orders over {formatPHP(rate.freeThreshold)}
-                        </td>
-                        <td className="px-4 py-3 text-neutral-600">
-                          {rate.estDaysMin} – {rate.estDaysMax} business days
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
       </main>
 
       {/* ================= MODAL: RESPOND TO QUOTATION ================= */}
@@ -2823,15 +2725,23 @@ export default function AdminPage() {
                           {p.method} {p.scheduleLabel ? `(${p.scheduleLabel})` : ""}
                         </span>
                         <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                          className={`text-[10px] px-2 py-0.5 rounded-sm font-semibold ${
                             p.status === "Confirmed"
                               ? "bg-neutral-900 text-white"
+                              : p.status === "Declined"
+                              ? "bg-red-100 text-red-700"
                               : "bg-amber-100 text-amber-800"
                           }`}
                         >
                           {p.status}
                         </span>
                       </div>
+
+                      {p.status === "Declined" && p.rejectionReason && (
+                        <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-sm">
+                          Declined reason: {p.rejectionReason}
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-2 gap-2 text-neutral-600">
                         <div>
@@ -2874,19 +2784,47 @@ export default function AdminPage() {
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t">
+            {(paymentVerifyOrder.payments || []).some((p: any) => p.status === "Pending") && (
+              <div className="space-y-1.5 pt-2 border-t">
+                <label className="block text-[11px] font-semibold text-neutral-700">
+                  Decline Reason (if declining proof)
+                </label>
+                <input
+                  type="text"
+                  value={declineReason}
+                  onChange={(e) => setDeclineReason(e.target.value)}
+                  placeholder="e.g. Reference number not found or blurry screenshot"
+                  className="w-full px-3 py-1.5 text-xs border border-neutral-300 rounded-sm focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t">
               <button
                 type="button"
-                onClick={() => setPaymentVerifyOrder(null)}
-                className="px-4 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 rounded-lg"
+                onClick={() => {
+                  setPaymentVerifyOrder(null);
+                  setDeclineReason("");
+                }}
+                className="px-4 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 rounded-sm"
               >
                 Close
               </button>
+              {(paymentVerifyOrder.payments || []).some((p: any) => p.status === "Pending") && (
+                <button
+                  type="button"
+                  disabled={decliningPayment || confirmingPayment}
+                  onClick={() => handleDeclinePayment(paymentVerifyOrder.id)}
+                  className="px-4 py-2 text-xs font-semibold text-destructive bg-white border border-destructive hover:bg-destructive hover:text-white rounded-sm disabled:opacity-50"
+                >
+                  {decliningPayment ? "Declining..." : "Decline Proof"}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={confirmingPayment}
+                disabled={confirmingPayment || decliningPayment}
                 onClick={() => handleConfirmPayment(paymentVerifyOrder.id)}
-                className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm disabled:opacity-50"
               >
                 {confirmingPayment ? "Verifying..." : "Confirm & Mark Verified"}
               </button>
@@ -3172,11 +3110,11 @@ export default function AdminPage() {
                     onChange={(e) => setProductForm((prev) => ({ ...prev, categoryId: e.target.value }))}
                     className="w-full p-2 border border-neutral-300 rounded text-xs bg-white"
                   >
-                    <option value="drinkware">Drinkware</option>
-                    <option value="stationery">Stationery</option>
-                    <option value="apparel">Apparel</option>
-                    <option value="bags">Bags</option>
-                    <option value="accessories">Accessories</option>
+                    {PRODUCT_CATEGORIES.map((cat) => (
+                      <option key={cat.slug} value={cat.slug}>
+                        {cat.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -3217,7 +3155,7 @@ export default function AdminPage() {
                     {productForm.colors.map((c, idx) => (
                       <span
                         key={idx}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-100 border border-neutral-200 text-[11px] font-medium text-neutral-800"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-neutral-100 border border-neutral-200 text-[11px] font-medium text-neutral-800"
                       >
                         <span
                           className="w-3 h-3 rounded-full border border-neutral-300"

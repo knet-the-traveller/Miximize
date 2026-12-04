@@ -35,7 +35,7 @@ export function isMailerConfigured(): boolean {
 
 export async function sendAccessCodeEmail(params: {
   to: string;
-  requestId: string;
+  requestId?: string;
   code: string;
 }): Promise<{ sent: boolean; error?: string }> {
   const transporter = getTransporter();
@@ -52,17 +52,24 @@ export async function sendAccessCodeEmail(params: {
     process.env.GMAIL_USER ||
     "miximizemarketing@gmail.com";
 
+  const subject = params.requestId
+    ? `Your Miximize Access Code for ${params.requestId}`
+    : "Your Miximize Requests Access Code";
+  const heading = params.requestId
+    ? `Access Code for ${params.requestId}`
+    : "Your Requests Access Code";
+
   await transporter.sendMail({
     from: `"Miximize Corporate Giveaways" <${from}>`,
     to: params.to,
-    subject: `Your Miximize Access Code for ${params.requestId}`,
-    text: `Your Miximize verification code for ${params.requestId} is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
+    subject,
+    text: `Your Miximize verification code is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #E5E5E5; background: #FFFFFF; color: #171717;">
         <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Corporate Giveaways</p>
-        <h2 style="margin: 0 0 12px; font-size: 20px;">Access Code for ${params.requestId}</h2>
+        <h2 style="margin: 0 0 12px; font-size: 20px;">${heading}</h2>
         <p style="font-size: 13px; color: #525252; line-height: 1.5; margin: 0 0 20px;">
-          Use the 6-digit verification code below to unlock your order or quotation on your browser:
+          Use the 6-digit verification code below to unlock your orders and quotations on your browser:
         </p>
         <div style="background: #FFFFFF; border: 1px solid #E5E5E5; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 0.25em; color: #171717;">
           ${params.code}

@@ -9,30 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles } from "lucide-react";
-import { FALLBACK_PRODUCTS } from "@/lib/products";
+import { FALLBACK_PRODUCTS, PRODUCT_CATEGORIES } from "@/lib/products";
 import { getProductsAction } from "@/lib/actions/products";
 
-const CATEGORIES = [
-  "All",
-  "Accessories",
-  "Apparel",
-  "Bags",
-  "Corporate Gifts",
-  "Drinkware",
-  "Stationery",
-  "Wellness",
-];
-
-const EVENT_TAGS = [
-  "seminar",
-  "conference",
-  "onboarding",
-  "company anniversary",
-  "client gift",
-  "trade show",
-  "team building",
-  "holiday giveaway",
-];
+const CATEGORIES = ["All", ...PRODUCT_CATEGORIES.map((c) => c.name)];
 
 function ProductsContent() {
   const router = useRouter();
@@ -43,7 +23,6 @@ function ProductsContent() {
   const [category, setCategory] = useState(searchParams.get("category") || "All");
   const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "500");
   const [inStockOnly, setInStockOnly] = useState(searchParams.get("inStock") === "true");
-  const [selectedTag, setSelectedTag] = useState(searchParams.get("tag") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [products, setProducts] = useState<any[]>(FALLBACK_PRODUCTS);
@@ -63,19 +42,17 @@ function ProductsContent() {
     if (category && category !== "All") params.set("category", category);
     if (maxPrice && maxPrice !== "500") params.set("maxPrice", maxPrice);
     if (inStockOnly) params.set("inStock", "true");
-    if (selectedTag) params.set("tag", selectedTag);
     if (sort && sort !== "featured") params.set("sort", sort);
 
     const query = params.toString();
     router.replace(`/products${query ? `?${query}` : ""}`, { scroll: false });
-  }, [search, category, maxPrice, inStockOnly, selectedTag, sort, router]);
+  }, [search, category, maxPrice, inStockOnly, sort, router]);
 
   const clearFilters = () => {
     setSearch("");
     setCategory("All");
     setMaxPrice("500");
     setInStockOnly(false);
-    setSelectedTag("");
     setSort("featured");
   };
 
@@ -83,8 +60,7 @@ function ProductsContent() {
     Boolean(search) ||
     category !== "All" ||
     maxPrice !== "500" ||
-    inStockOnly ||
-    Boolean(selectedTag);
+    inStockOnly;
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
@@ -111,11 +87,6 @@ function ProductsContent() {
       list = list.filter((p) => p.stock > 0);
     }
 
-    if (selectedTag) {
-      const t = selectedTag.toLowerCase();
-      list = list.filter((p) => (p.tags || []).some((tag: string) => tag.toLowerCase() === t));
-    }
-
     switch (sort) {
       case "price_asc":
         list.sort((a, b) => a.basePrice - b.basePrice);
@@ -134,7 +105,7 @@ function ProductsContent() {
     }
 
     return list;
-  }, [products, search, category, maxPrice, inStockOnly, selectedTag, sort]);
+  }, [products, search, category, maxPrice, inStockOnly, sort]);
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8">
@@ -148,11 +119,6 @@ function ProductsContent() {
           <span className="text-neutral-900 font-semibold">Products</span>
         </div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <p className="text-sm text-neutral-600 mt-1.5 max-w-2xl">
-              Browse customizable corporate giveaways with verified tiered pricing, flexible MOQs, and instant quotation basket.
-            </p>
-          </div>
         </div>
       </div>
 
@@ -217,28 +183,6 @@ function ProductsContent() {
             <div className="flex justify-between text-[10px] text-muted-foreground">
               <span>₱50</span>
               <span>₱500+</span>
-            </div>
-          </div>
-
-          {/* Event Tags */}
-          <div className="space-y-2 pt-2 border-t">
-            <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider block">
-              Suitable Events
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {EVENT_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => setSelectedTag(selectedTag === tag ? "" : tag)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors border ${
-                    selectedTag === tag
-                      ? "bg-accent text-white border-accent"
-                      : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:border-neutral-300"
-                  }`}
-                >
-                  #{tag}
-                </button>
-              ))}
             </div>
           </div>
         </aside>
@@ -307,12 +251,6 @@ function ProductsContent() {
                   <Badge variant="secondary" className="text-[10px] gap-1">
                     {category}
                     <X className="w-3 h-3 cursor-pointer" onClick={() => setCategory("All")} />
-                  </Badge>
-                )}
-                {selectedTag && (
-                  <Badge variant="secondary" className="text-[10px] gap-1">
-                    #{selectedTag}
-                    <X className="w-3 h-3 cursor-pointer" onClick={() => setSelectedTag("")} />
                   </Badge>
                 )}
                 {inStockOnly && (
@@ -394,7 +332,7 @@ function ProductsContent() {
               <div>
                 <h3 className="font-bold text-base text-neutral-900">No products match your filters</h3>
                 <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-                  Try adjusting your search query, price limit, or clear active tags to view available giveaway items.
+                  Try adjusting your search query, price limit, or clear active filters to view available giveaway items.
                 </p>
               </div>
               <Button onClick={clearFilters} variant="outline" size="sm" className="text-xs">

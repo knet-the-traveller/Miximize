@@ -30,6 +30,10 @@ export function Navbar({ user }: NavbarProps) {
   const { itemCount, openBasket } = useBasket();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
+
   const isAdmin = user?.role === "admin" || user?.role === "owner";
 
   const navLinks = [

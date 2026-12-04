@@ -270,6 +270,14 @@ export default function ProductDetailPage() {
       }
     }
 
+    // Validate Reference Image Upload (at least 1 required)
+    if (referenceImages.some((img) => img.uploading)) {
+      const msg = "Please wait for your reference image(s) to finish uploading.";
+      setUploadError(msg);
+      setFormError(msg);
+      return;
+    }
+
     const unitPrice = priceCalculation?.unitPrice || product.basePrice;
     const subtotal = priceCalculation?.subtotal || unitPrice * quantity;
 
@@ -281,6 +289,14 @@ export default function ProductDetailPage() {
         uploadId: img.uploadId || null,
         fileName: img.name || null,
       }));
+
+    if (uploadedRefs.length === 0) {
+      const msg = "Please upload at least one reference image or logo before adding to your quotation basket.";
+      setUploadError(msg);
+      setFormError(msg);
+      return;
+    }
+
     const uploadedUrls = uploadedRefs.map((img) => img.url);
 
     addItem({
@@ -381,9 +397,9 @@ export default function ProductDetailPage() {
         </div>
 
         {/* Right Column: Customization & Quotation Request Form (7 cols) */}
-        <div className="lg:col-span-7 bg-white border border-neutral-200 p-6 sm:p-8">
+        <div className="lg:col-span-7">
           <div className="pb-6 border-b border-neutral-200 mb-6">
-            <span className="text-[11px] font-semibold text-accent uppercase tracking-[0.2em]">
+            <span className="block leading-none text-[11px] font-semibold text-accent uppercase tracking-[0.2em]">
               {product.category}
             </span>
             <h1 className="font-serif text-3xl sm:text-4xl font-normal text-neutral-900 tracking-tight mt-1">
@@ -504,7 +520,7 @@ export default function ProductDetailPage() {
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between">
                 <Label htmlFor="refUpload" className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
-                  Reference Images / Logo (Up to 3 images)
+                  Reference Images / Logo (Up to 3 images) *
                 </Label>
                 <span className="text-[11px] text-neutral-500">{referenceImages.length} / 3 uploaded</span>
               </div>

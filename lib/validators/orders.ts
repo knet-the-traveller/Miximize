@@ -25,7 +25,7 @@ export const submitPaymentSchema = z.object({
   terms: z.enum(PAYMENT_TERMS).optional().default("Full Payment"),
   amount: z.number().positive().optional(),
   referenceNumber: z.string().min(3, "Payment transaction / reference number is required").max(100),
-  proofKey: z.string().optional(), // URL or object key
+  proofKey: z.string().min(1, "Payment screenshot / receipt is required"), // URL or object key
   proofFileName: z.string().optional(),
 });
 

@@ -20,7 +20,6 @@ import {
   requestAccessCodeAction,
   verifyAccessCodeAction,
 } from "@/lib/actions/orders";
-import { getQuotationsAction } from "@/lib/actions/quotations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";
@@ -29,12 +28,9 @@ import { toast } from "sonner";
 export default function RequestsPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>([]);
-  const [quotes, setQuotes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterKind, setFilterKind] = useState<"all" | "Order" | "Quotation">("all");
 
   // Cross-device Email Access Code (OTP)
-  const [otpRequestId, setOtpRequestId] = useState("");
   const [otpEmail, setOtpEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpStep, setOtpStep] = useState<"request" | "verify">("request");
@@ -45,12 +41,8 @@ export default function RequestsPage() {
 
   const loadRequests = async () => {
     setLoading(true);
-    const [orderResult, quoteResult] = await Promise.all([
-      getOrdersAction({ clientOnly: true }),
-      getQuotationsAction({ clientOnly: true }),
-    ]);
+    const orderResult = await getOrdersAction({ clientOnly: true });
     if (orderResult.success) setOrders(orderResult.orders || []);
-    if (quoteResult.success) setQuotes(quoteResult.quotations || []);
     setLoading(false);
   };
 
@@ -61,7 +53,6 @@ export default function RequestsPage() {
   const handleClearCookie = async () => {
     await clearClientRequestsAction();
     setOrders([]);
-    setQuotes([]);
     toast.success("Cleared this browser's saved requests cookie.");
   };
 
@@ -73,7 +64,6 @@ export default function RequestsPage() {
 
     try {
       const res = await requestAccessCodeAction({
-        requestId: otpRequestId,
         email: otpEmail,
       });
       if (!res.success) {
@@ -97,7 +87,6 @@ export default function RequestsPage() {
 
     try {
       const res = await verifyAccessCodeAction({
-        requestId: otpRequestId,
         email: otpEmail,
         code: otpCode,
       });
@@ -105,10 +94,15 @@ export default function RequestsPage() {
         setOtpError(res.error || "Invalid verification code.");
         return;
       }
-      toast.success("Access verified! Opening your request...");
-      const base = res.kind === "quotation" ? `/quotations/${res.id}` : `/orders/${res.id}`;
-      const tokenParam = res.accessToken ? `?access=${encodeURIComponent(res.accessToken)}` : "";
-      router.push(`${base}${tokenParam}`);
+      toast.success(
+        res.unlockedCount && res.unlockedCount > 0
+          ? `Unlocked ${res.unlockedCount} request${res.unlockedCount === 1 ? "" : "s"}!`
+          : "Access verified!"
+      );
+      setOtpStep("request");
+      setOtpCode("");
+      setOtpMessage(null);
+      await loadRequests();
     } catch {
       setOtpError("Unable to verify access code right now.");
     } finally {
@@ -116,41 +110,26 @@ export default function RequestsPage() {
     }
   };
 
-  const entries = [
-    ...quotes.map((quote) => ({
-      ...quote,
-      kind: "Quotation" as const,
-      href: quote.accessToken
-        ? `/quotations/${quote.id}?access=${encodeURIComponent(quote.accessToken)}`
-        : `/quotations/${quote.id}`,
-      amount: quote.adminGrandTotal || quote.estimatedTotal,
-    })),
-    ...orders.map((order) => ({
+  const entries = orders
+    .map((order) => ({
       ...order,
       kind: "Order" as const,
       href: order.accessToken
         ? `/orders/${order.id}?access=${encodeURIComponent(order.accessToken)}`
         : `/orders/${order.id}`,
       amount: order.grandTotal,
-    })),
-  ].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
+    }))
+    .sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 
-  const visibleEntries =
-    filterKind === "all" ? entries : entries.filter((e) => e.kind === filterKind);
+  const visibleEntries = entries;
 
   return (
     <main className="container mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8">
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Client Portal
-          </p>
-          <h1 className="mt-1 font-serif text-4xl font-normal tracking-tight text-neutral-900">
-            My Requests
-          </h1>
           <p className="mt-2 text-sm text-neutral-600">
             Requests placed from this browser appear below automatically. On another device, unlock with your Email Access Code.
           </p>
@@ -163,31 +142,22 @@ export default function RequestsPage() {
       </div>
 
       {/* Email Access Code Verification */}
-      <section className="border border-neutral-200 bg-white p-6 space-y-4">
+      <section className="space-y-4">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-neutral-900">
-          <ShieldCheck className="w-4 h-4 text-accent" />
           <span>Unlock Request via Email Access Code</span>
         </div>
         <p className="text-xs text-neutral-600">
-          Enter your Order or Quotation ID along with the email used at checkout to receive a 6-digit verification code.
+          Enter the email address used at checkout to receive a 6-digit verification code and unlock your orders.
         </p>
 
         {otpStep === "request" ? (
           <form onSubmit={handleSendOtp} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
-              type="text"
-              placeholder="Order ID (e.g. MXM-7K9P2A)"
-              value={otpRequestId}
-              onChange={(e) => setOtpRequestId(e.target.value)}
-              className="font-mono text-xs h-10 uppercase bg-white border-neutral-200"
-              required
-            />
-            <Input
               type="email"
               placeholder="Checkout Email Address"
               value={otpEmail}
               onChange={(e) => setOtpEmail(e.target.value)}
-              className="text-xs h-10 bg-white border-neutral-200"
+              className="sm:col-span-2 text-xs h-10 bg-white border-neutral-200"
               required
             />
             <Button
@@ -215,7 +185,7 @@ export default function RequestsPage() {
               disabled={otpVerifying}
               className="h-10 text-xs uppercase tracking-[0.12em] font-semibold bg-accent hover:bg-accent-600 text-white"
             >
-              {otpVerifying ? "Verifying..." : "Verify & Open"}
+              {otpVerifying ? "Verifying..." : "Verify & Unlock"}
             </Button>
             <button
               type="button"
@@ -226,7 +196,7 @@ export default function RequestsPage() {
               }}
               className="text-xs text-neutral-600 hover:text-neutral-900 underline text-left sm:text-center"
             >
-              Change ID / Resend Code
+              Change Email / Resend Code
             </button>
           </form>
         )}
@@ -275,7 +245,7 @@ export default function RequestsPage() {
           <div className="border border-neutral-200 bg-white p-10 text-center space-y-2">
             <p className="font-serif text-xl text-neutral-900">No requests in this browser yet</p>
             <p className="text-xs text-neutral-600 max-w-md mx-auto">
-              Submit a quotation or order from the catalog, or use <strong>Unlock Request via Email Access Code</strong> above.
+              Submit an order from the catalog, or use <strong>Unlock Request via Email Access Code</strong> above.
             </p>
           </div>
         ) : (
@@ -287,13 +257,7 @@ export default function RequestsPage() {
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-neutral-100 transition-colors"
               >
                 <div className="flex items-center gap-3.5">
-                  <div className="flex h-10 w-10 items-center justify-center border border-neutral-200 bg-white text-neutral-900 shrink-0">
-                    {entry.kind === "Order" ? (
-                      <Boxes className="h-4 w-4 text-accent" />
-                    ) : (
-                      <FileText className="h-4 w-4 text-neutral-900" />
-                    )}
-                  </div>
+                
                   <div>
                     <div className="flex items-center gap-2.5">
                       <span className="font-mono text-sm font-bold text-neutral-900">

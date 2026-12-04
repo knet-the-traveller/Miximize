@@ -13,6 +13,16 @@ export const BRAND_ASSETS = {
   ],
 };
 
+export const PRODUCT_CATEGORIES = [
+  { slug: "accessories", name: "Accessories" },
+  { slug: "apparel", name: "Apparel" },
+  { slug: "bags", name: "Bags" },
+  { slug: "corporate-gifts", name: "Corporate Gifts" },
+  { slug: "drinkware", name: "Drinkware" },
+  { slug: "stationery", name: "Stationery" },
+  { slug: "wellness", name: "Wellness" },
+] as const;
+
 export const FALLBACK_PRODUCTS = [
   {
     id: "prod-umbrella",
@@ -149,7 +159,7 @@ export const FALLBACK_PRODUCTS = [
   },
   {
     id: "prod-tshirt",
-    imageUrls: ["https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_1.jpg","https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225632/miximize/assets/shirt_2.jpg","https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_3.jpg","https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_4.jpg"],
+    imageUrls: ["https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_1.jpg","https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225632/miximize/assets/shirt_2.jpg","https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_3.jpg"],
     name: "Combed Cotton Crew-Neck Corporate T-Shirt",
     category: "Apparel",
     categorySlug: "apparel",
@@ -178,6 +188,40 @@ export const FALLBACK_PRODUCTS = [
       ],
       printMethods: ["Silkscreen High-Density", "Direct to Film (DTF) Full Color", "High-Thread Embroidery"],
       placements: ["Left Chest Logo (Pocket Area)", "Center Chest Large", "Full Back Across Shoulders"],
+      sizes: ["S", "M", "L", "XL", "XXL"],
+    },
+  },
+  {
+    id: "prod-polo",
+    imageUrls: ["https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225631/miximize/assets/shirt_4.jpg"],
+    name: "Piqué Cotton Corporate Polo Shirt",
+    category: "Apparel",
+    categorySlug: "apparel",
+    description: "Breathable combed cotton piqué knit (220 GSM) with structured rib-knit collar, 2-button placket, and reinforced side vents. Ideal for corporate uniforms, client-facing teams, trade shows, and company events.",
+    basePrice: 320,
+    minQty: 30,
+    stock: 600,
+    active: true,
+    featured: true,
+    leadTimeDays: "10-14 business days",
+    badgeText: "Corporate Uniform",
+    tags: ["corporate uniform", "team building", "company anniversary", "trade show", "conference", "onboarding"],
+    priceTiers: [
+      { minQty: 30, discountPercent: 0, unitPrice: 320 },
+      { minQty: 100, discountPercent: 10, unitPrice: 288 },
+      { minQty: 250, discountPercent: 18, unitPrice: 262 },
+      { minQty: 500, discountPercent: 25, unitPrice: 240 },
+    ],
+    options: {
+      colors: [
+        { name: "Navy Blue", hex: "#1e3a8a" },
+        { name: "Classic White", hex: "#ffffff" },
+        { name: "Heather Gray", hex: "#9ca3af" },
+        { name: "Pitch Black", hex: "#111827" },
+        { name: "Forest Green", hex: "#166534" },
+      ],
+      printMethods: ["High-Thread Embroidery", "Direct to Film (DTF) Full Color", "Silkscreen High-Density"],
+      placements: ["Left Chest Logo (Pocket Area)", "Sleeve Crest", "Upper Back Below Collar"],
       sizes: ["S", "M", "L", "XL", "XXL"],
     },
   },

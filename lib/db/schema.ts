@@ -456,6 +456,7 @@ export const payments = pgTable(
     proofUploadId: uuid("proof_upload_id").references(() => uploads.id, { onDelete: "set null" }),
     amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
     status: text("status").notNull().default("Pending"),
+    rejectionReason: text("rejection_reason"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     confirmedBy: uuid("confirmed_by").references(() => profiles.id, { onDelete: "set null" }),

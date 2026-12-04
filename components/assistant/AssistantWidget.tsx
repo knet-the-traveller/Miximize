@@ -162,19 +162,19 @@ export function AssistantWidget() {
           <div className="px-3 py-1.5 bg-neutral-100 border-t flex gap-1.5 overflow-x-auto text-[10px]">
             <button
               onClick={() => setInput("100 pcs for a company seminar, budget 20,000")}
-              className="shrink-0 bg-white border rounded-full px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
+              className="shrink-0 bg-white border rounded-sm px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
             >
               💼 100 pcs Seminar (₱20k)
             </button>
             <button
               onClick={() => setInput("What is the minimum order quantity?")}
-              className="shrink-0 bg-white border rounded-full px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
+              className="shrink-0 bg-white border rounded-sm px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
             >
               ❓ MOQ details
             </button>
             <button
               onClick={() => setInput("How does logo printing work?")}
-              className="shrink-0 bg-white border rounded-full px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
+              className="shrink-0 bg-white border rounded-sm px-2.5 py-1 text-neutral-600 hover:border-primary hover:text-primary"
             >
               🎨 Logo printing
             </button>

@@ -5,7 +5,12 @@ export type RequestKind = "order" | "quotation";
 
 const CLIENT_TOKEN_COOKIE = "miximize_client_token";
 const OTP_CHALLENGE_COOKIE = "miximize_otp_challenge";
+const OTP_RATE_LIMIT_COOKIE = "miximize_otp_rl";
 const MAX_GRANTED_ITEMS = 50;
+const OTP_RATE_LIMIT_MAX = 3;
+const OTP_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+const emailRateLimitMap = new Map<string, number[]>();
 
 function getSecret(): string {
   return (
@@ -127,6 +132,33 @@ export async function grantClientRequestAccess(
 }
 
 /**
+ * Grants this browser's signed HttpOnly cookie access to multiple orders/quotations at once.
+ */
+export async function grantMultipleClientRequests(
+  items: { kind: RequestKind; id: string }[]
+): Promise<void> {
+  if (items.length === 0) return;
+  const cookieStore = await cookies();
+  const existing = verifyAndParse<{ granted?: string[] }>(
+    cookieStore.get(CLIENT_TOKEN_COOKIE)?.value
+  );
+  const prev = Array.isArray(existing?.granted) ? existing.granted : [];
+  const newKeys = items.map((item) => `${item.kind}:${item.id.trim().toUpperCase()}`);
+  const merged = [...newKeys, ...prev.filter((k) => !newKeys.includes(k))].slice(
+    0,
+    MAX_GRANTED_ITEMS
+  );
+
+  cookieStore.set(CLIENT_TOKEN_COOKIE, signPayload(JSON.stringify({ granted: merged })), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30, // 30 days
+  });
+}
+
+/**
  * Checks whether the current browser has access via signed HttpOnly cookie OR secret ?access= token.
  */
 export async function hasClientRequestAccess(
@@ -145,8 +177,6 @@ export async function hasClientRequestAccess(
 }
 
 export interface OtpChallenge {
-  kind: RequestKind;
-  id: string;
   email: string;
   codeHash: string;
   sentAt: number;
@@ -154,11 +184,63 @@ export interface OtpChallenge {
   attempts: number;
 }
 
-export function hashOtpCode(id: string, email: string, code: string): string {
+export function hashOtpCode(email: string, code: string): string {
   return crypto
     .createHmac("sha256", getSecret())
-    .update(`otp:${id.trim().toUpperCase()}:${email.trim().toLowerCase()}:${code.trim()}`)
+    .update(`otp:${email.trim().toLowerCase()}:${code.trim()}`)
     .digest("hex");
+}
+
+/**
+ * Enforces max 3 OTP requests per 1 hour (both per browser cookie and per target email).
+ */
+export async function checkAndRecordOtpRateLimit(
+  email: string
+): Promise<{ allowed: boolean; retryAfterMinutes?: number }> {
+  const now = Date.now();
+  const cutoff = now - OTP_RATE_LIMIT_WINDOW_MS;
+  const normalizedEmail = email.trim().toLowerCase();
+
+  // 1. Per-browser signed cookie limit (prevents spamming random emails from one browser)
+  const cookieStore = await cookies();
+  const parsed = verifyAndParse<{ timestamps?: number[] }>(
+    cookieStore.get(OTP_RATE_LIMIT_COOKIE)?.value
+  );
+  const browserTimestamps = (Array.isArray(parsed?.timestamps) ? parsed.timestamps : []).filter(
+    (t) => typeof t === "number" && t > cutoff
+  );
+
+  if (browserTimestamps.length >= OTP_RATE_LIMIT_MAX) {
+    const oldest = Math.min(...browserTimestamps);
+    const retryAfterMinutes = Math.max(1, Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000));
+    return { allowed: false, retryAfterMinutes };
+  }
+
+  // 2. Per-target-email limit (prevents spamming one inbox across sessions)
+  const emailTimestamps = (emailRateLimitMap.get(normalizedEmail) || []).filter((t) => t > cutoff);
+  if (emailTimestamps.length >= OTP_RATE_LIMIT_MAX) {
+    const oldest = Math.min(...emailTimestamps);
+    const retryAfterMinutes = Math.max(1, Math.ceil((oldest + OTP_RATE_LIMIT_WINDOW_MS - now) / 60_000));
+    return { allowed: false, retryAfterMinutes };
+  }
+
+  const nextBrowser = [...browserTimestamps, now];
+  const nextEmail = [...emailTimestamps, now];
+  emailRateLimitMap.set(normalizedEmail, nextEmail);
+
+  cookieStore.set(
+    OTP_RATE_LIMIT_COOKIE,
+    signPayload(JSON.stringify({ timestamps: nextBrowser })),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60, // 1 hour
+    }
+  );
+
+  return { allowed: true };
 }
 
 export async function getOtpChallengeCookie(): Promise<OtpChallenge | null> {

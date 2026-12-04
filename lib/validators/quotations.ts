@@ -21,9 +21,8 @@ export const quotationItemInputSchema = z
           fileName: z.string().nullable().optional(),
         })
       )
-      .max(3)
-      .optional()
-      .default([]),
+      .min(1, "Please upload at least one reference image.")
+      .max(3),
     eventType: z.string().min(1),
     eventTypeOther: z.string().optional().default(""),
     targetDeliveryDate: z.string().optional().default(""),
@@ -76,7 +75,7 @@ export const submitQuotationRequestSchema = z.object({
   paymentProof: z
     .object({
       referenceNumber: z.string().min(3, "Payment reference number is required").max(100),
-      proofUrl: z.string().optional().nullable(),
+      proofUrl: z.string().min(1, "Payment screenshot / receipt is required"),
       proofPublicId: z.string().optional().nullable(),
       proofFileName: z.string().optional().nullable(),
     })
