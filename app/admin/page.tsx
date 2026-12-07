@@ -40,6 +40,7 @@ import {
 
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [metrics, setMetrics] = useState<AdminMetrics>(EMPTY_METRICS);
   const [quotationsList, setQuotationsList] = useState<any[]>([]);
@@ -459,7 +460,15 @@ export default function AdminPage() {
         )}
 
         {activeTab === "overview" && (
-          <AdminOverviewTab metrics={metrics} adminsCount={effectiveAdminsCount} />
+          <AdminOverviewTab
+            metrics={metrics}
+            adminsCount={effectiveAdminsCount}
+            pendingReviewsCount={pendingReviewsCount}
+            onNavigate={(tab, statusFilter) => {
+              if (tab === "orders") setOrderStatusFilter(statusFilter ?? "all");
+              setActiveTab(tab);
+            }}
+          />
         )}
 
         {activeTab === "quotations" && (
@@ -476,6 +485,8 @@ export default function AdminPage() {
             ordersList={ordersList}
             setOrdersList={setOrdersList}
             setOrderThreads={setOrderThreads}
+            statusFilter={orderStatusFilter}
+            onStatusFilterChange={setOrderStatusFilter}
             onOpenPaymentVerify={setPaymentVerifyOrder}
             onOpenOrderChat={(orderId) => {
               setSelectedThread({ kind: "order", id: orderId });

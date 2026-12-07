@@ -28,10 +28,6 @@ export function Footer() {
             <p className="text-xs text-neutral-400 leading-relaxed">
               Give more. Brand better. Precision-crafted corporate giveaways and custom merchandise for forward-thinking Philippine businesses.
             </p>
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.1em] text-neutral-300">
-              <ShieldCheck className="w-4 h-4 text-accent" />
-              <span>DTI &amp; BIR Registered Supplier</span>
-            </div>
           </div>
 
           {/* Explore */}

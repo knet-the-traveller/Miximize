@@ -11,12 +11,15 @@ import {
 } from "@/lib/actions/order-admin";
 import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReviewDialog";
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
+import { AdminConfirmModal } from "./AdminConfirmModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 
 interface AdminOrdersTabProps {
   ordersList: any[];
   setOrdersList: React.Dispatch<React.SetStateAction<any[]>>;
   setOrderThreads: React.Dispatch<React.SetStateAction<any[]>>;
+  statusFilter: string;
+  onStatusFilterChange: (status: string) => void;
   onOpenPaymentVerify: (order: any) => void;
   onOpenOrderChat: (orderId: string) => void;
   onReload: () => Promise<void>;
@@ -26,12 +29,13 @@ export function AdminOrdersTab({
   ordersList,
   setOrdersList,
   setOrderThreads,
+  statusFilter: orderStatusFilter,
+  onStatusFilterChange: setOrderStatusFilter,
   onOpenPaymentVerify,
   onOpenOrderChat,
   onReload,
 }: AdminOrdersTabProps) {
   const [orderSearch, setOrderSearch] = useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   const [reviewModalOrder, setReviewModalOrder] = useState<any | null>(null);
@@ -41,6 +45,10 @@ export function AdminOrdersTab({
   });
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [rejectingOrderId, setRejectingOrderId] = useState<string | null>(null);
+  const [confirmRejectOrder, setConfirmRejectOrder] = useState<{
+    orderId: string;
+    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean };
+  } | null>(null);
 
   const [activeOrderDialog, setActiveOrderDialog] = useState<any | null>(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
@@ -61,18 +69,11 @@ export function AdminOrdersTab({
     });
   };
 
-  const handleReviewOrder = async (
+  const executeReviewOrder = async (
     orderId: string,
     decision: "approve" | "reject",
     options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
   ) => {
-    if (
-      decision === "reject" &&
-      !confirm(`Reject and cancel order ${orderId}? This is intended for invalid or spam orders.`)
-    ) {
-      return;
-    }
-
     setReviewSubmitting(true);
     if (decision === "reject" && !options?.useModalForm) {
       setRejectingOrderId(orderId);
@@ -229,6 +230,18 @@ export function AdminOrdersTab({
     });
   }, [ordersList, orderSearch, orderStatusFilter]);
 
+  const handleReviewOrder = async (
+    orderId: string,
+    decision: "approve" | "reject",
+    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
+  ) => {
+    if (decision === "reject") {
+      setConfirmRejectOrder({ orderId, options });
+      return;
+    }
+    await executeReviewOrder(orderId, decision, options);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -331,7 +344,19 @@ export function AdminOrdersTab({
                   const timelineEntries = Array.isArray(o.history) ? o.history : [];
                   const poDocs = (o.documents || []).filter((d: any) => d.type === "po");
 
-                  return (
+                  const handleReviewOrder = async (
+    orderId: string,
+    decision: "approve" | "reject",
+    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
+  ) => {
+    if (decision === "reject") {
+      setConfirmRejectOrder({ orderId, options });
+      return;
+    }
+    await executeReviewOrder(orderId, decision, options);
+  };
+
+  return (
                     <React.Fragment key={o.id}>
                       <tr className="hover:bg-neutral-50/70 transition-colors">
                         <td className="px-4 py-3.5 font-mono font-semibold text-neutral-900 whitespace-nowrap align-middle">
@@ -362,7 +387,7 @@ export function AdminOrdersTab({
                               {o.status}
                             </span>
                             {o.customerReview?.rating && (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 rounded text-[10px] font-bold">
+                              <span className="inline-flex items-center gap-0.5 text-amber-800 text-[10px] font-bold">
                                 <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
                                 {o.customerReview.rating}
                               </span>
@@ -469,7 +494,19 @@ export function AdminOrdersTab({
                                         item.estimatedSubtotal ||
                                         0
                                     );
-                                    return (
+                                    const handleReviewOrder = async (
+    orderId: string,
+    decision: "approve" | "reject",
+    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
+  ) => {
+    if (decision === "reject") {
+      setConfirmRejectOrder({ orderId, options });
+      return;
+    }
+    await executeReviewOrder(orderId, decision, options);
+  };
+
+  return (
                                       <div
                                         key={idx}
                                         className="flex justify-between text-xs border-b last:border-b-0 pb-1 last:pb-0"
@@ -626,6 +663,20 @@ export function AdminOrdersTab({
         submitting={statusSubmitting}
         onClose={() => !statusSubmitting && setActiveOrderDialog(null)}
         onSave={handleSaveOrderStatus}
+      />
+
+      <AdminConfirmModal
+        open={Boolean(confirmRejectOrder)}
+        title={`Reject order ${confirmRejectOrder?.orderId ?? ""}?`}
+        description="This will reject and cancel the order. Intended for invalid or spam orders."
+        confirmLabel="Reject Order"
+        loading={reviewSubmitting}
+        onCancel={() => setConfirmRejectOrder(null)}
+        onConfirm={async () => {
+          if (!confirmRejectOrder) return;
+          await executeReviewOrder(confirmRejectOrder.orderId, "reject", confirmRejectOrder.options);
+          setConfirmRejectOrder(null);
+        }}
       />
     </div>
   );

@@ -7,6 +7,7 @@ import { formatPHP, formatDate, formatEventType } from "@/lib/utils";
 import { respondToQuotationAction } from "@/lib/actions/admin";
 import { declineQuotationAction } from "@/lib/actions/quotations";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
+import { AdminConfirmModal } from "./AdminConfirmModal";
 
 interface AdminQuotationsTabProps {
   quotationsList: any[];
@@ -26,6 +27,7 @@ export function AdminQuotationsTab({
   const [activeQuoteDialog, setActiveQuoteDialog] = useState<any | null>(null);
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [decliningQuoteId, setDecliningQuoteId] = useState<string | null>(null);
+  const [confirmDeclineQuoteId, setConfirmDeclineQuoteId] = useState<string | null>(null);
   const [quotePricingForm, setQuotePricingForm] = useState({
     shippingFee: 150,
     discount: 0,
@@ -149,14 +151,11 @@ export function AdminQuotationsTab({
     }
   };
 
-  const handleDeclineQuoteAdmin = async (quotationId: string) => {
-    if (
-      !confirm(
-        `Decline and permanently delete quotation ${quotationId} (including its chat and images)? The declined count will still be kept in Overview metrics.`
-      )
-    ) {
-      return;
-    }
+  const handleDeclineQuoteAdmin = (quotationId: string) => {
+    setConfirmDeclineQuoteId(quotationId);
+  };
+
+  const executeDeclineQuoteAdmin = async (quotationId: string) => {
     setDecliningQuoteId(quotationId);
     try {
       const res = await declineQuotationAction(quotationId);
@@ -512,6 +511,21 @@ export function AdminQuotationsTab({
           </div>
         </div>
       )}
+
+      <AdminConfirmModal
+        open={Boolean(confirmDeclineQuoteId)}
+        title={`Decline quotation ${confirmDeclineQuoteId ?? ""}?`}
+        description="This will permanently delete the quotation (including its chat and images). The declined count will still be kept in Overview metrics."
+        confirmLabel="Decline Quotation"
+        loading={Boolean(decliningQuoteId)}
+        onCancel={() => setConfirmDeclineQuoteId(null)}
+        onConfirm={async () => {
+          if (!confirmDeclineQuoteId) return;
+          const id = confirmDeclineQuoteId;
+          setConfirmDeclineQuoteId(null);
+          await executeDeclineQuoteAdmin(id);
+        }}
+      />
     </div>
   );
 }

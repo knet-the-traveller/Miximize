@@ -13,6 +13,7 @@ import {
   quotations,
   uploads,
 } from "@/lib/db/schema";
+import { EMPTY_METRICS } from "@/components/admin/types";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { requireAdmin } from "@/lib/auth/server";
 import { publishEntityUpdate } from "@/lib/chat-events";
@@ -40,6 +41,17 @@ const DEFAULT_FAQS = [
   { id: "faq-14", category: "Samples & Mock-ups", question: "Do you provide free digital 2D/3D mockups?", keywords: ["mockup", "digital proof", "preview"], answer: "Yes, our in-house graphics team provides free digital visual proofs prior to running mass production." },
 ];
 
+const ACTIVE_PIPELINE_STAGES = [
+  "Pending Review",
+  "Pending Payment",
+  "Payment Confirmed",
+  "In Production",
+  "Quality Check",
+  "Ready for Shipping",
+  "Shipped",
+  "Delivered",
+] as const;
+
 /**
  * Fetches admin overview analytics and counts.
  */
@@ -48,116 +60,202 @@ export async function getAdminOverviewAction() {
     await requireAdmin();
     await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
-    const [quoteAggRows, orderAggRows, inquiryAggRows, chatAggRows, adminCountRows, persistedMetrics] =
-      await Promise.all([
-        db
-          .select({
-            totalLiveQuotes: sql<number>`count(*)::int`,
-            pendingQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Revision Requested'))::int`,
-          })
-          .from(quotations),
-        db
-          .select({
-            totalOrders: sql<number>`count(*)::int`,
-            liveCompletedOrders: sql<number>`count(*) filter (where ${orders.status} = 'Completed')::int`,
-            liveCancelledOrders: sql<number>`count(*) filter (where ${orders.status} = 'Cancelled')::int`,
-            activeOrders: sql<number>`count(*) filter (where ${orders.status} not in ('Delivered', 'Completed', 'Cancelled'))::int`,
-            liveRevenue: sql<number>`coalesce(sum(case when ${orders.status} <> 'Cancelled' then ${orders.grandTotal}::numeric else 0 end), 0)::double precision`,
-            pendingReviewsCount: sql<number>`count(*) filter (where ${orders.customerReview} is not null and coalesce((${orders.customerReview}->>'approvedForPublic')::boolean, false) = false and coalesce(${orders.customerReview}->>'commentRemovedAt', '') = '')::int`,
-          })
-          .from(orders),
-        db
-          .select({
-            openInquiryCount: sql<number>`count(*) filter (where ${inquiries.status} = 'Open')::int`,
-          })
-          .from(inquiries),
-        db
-          .select({
-            activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId})::int`,
-          })
-          .from(orderMessages),
-        db
-          .select({
-            adminsCount: sql<number>`count(*)::int`,
-          })
-          .from(profiles)
-          .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt))),
-        getOrCreateBusinessMetrics(),
-      ]);
+    const [
+      quoteAggRows,
+      orderStatusRows,
+      inquiryAggRows,
+      chatAggRows,
+      adminCountRows,
+      persistedMetrics,
+      recentOrders,
+      recentQuotes,
+      recentInquiries,
+    ] = await Promise.all([
+      db
+        .select({
+          totalLiveQuotes: sql<number>`count(*)::int`,
+          pendingQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Revision Requested'))::int`,
+          acceptedQuotes: sql<number>`count(*) filter (where ${quotations.status} = 'Accepted')::int`,
+          expiringQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Quoted', 'Revision Requested') and ${quotations.validUntil} is not null and ${quotations.validUntil} between now() and now() + interval '48 hours')::int`,
+        })
+        .from(quotations),
+      db
+        .select({
+          status: orders.status,
+          count: sql<number>`count(*)::int`,
+          revenue: sql<number>`coalesce(sum(${orders.grandTotal}::numeric), 0)::double precision`,
+          pendingReviews: sql<number>`count(*) filter (where ${orders.customerReview} is not null and coalesce((${orders.customerReview}->>'approvedForPublic')::boolean, false) = false and coalesce(${orders.customerReview}->>'commentRemovedAt', '') = '')::int`,
+        })
+        .from(orders)
+        .groupBy(orders.status),
+      db
+        .select({
+          openInquiryCount: sql<number>`count(*) filter (where ${inquiries.status} = 'Open')::int`,
+        })
+        .from(inquiries),
+      db
+        .select({
+          activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId})::int`,
+        })
+        .from(orderMessages),
+      db
+        .select({
+          adminsCount: sql<number>`count(*)::int`,
+        })
+        .from(profiles)
+        .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt))),
+      getOrCreateBusinessMetrics(),
+      db
+        .select({
+          id: orders.id,
+          customerName: orders.customerName,
+          company: orders.company,
+          status: orders.status,
+          updatedAt: orders.updatedAt,
+        })
+        .from(orders)
+        .orderBy(desc(orders.updatedAt))
+        .limit(6),
+      db
+        .select({
+          id: quotations.id,
+          customerName: quotations.customerName,
+          company: quotations.company,
+          status: quotations.status,
+          updatedAt: quotations.updatedAt,
+        })
+        .from(quotations)
+        .orderBy(desc(quotations.updatedAt))
+        .limit(6),
+      db
+        .select({
+          id: inquiries.id,
+          referenceNo: inquiries.referenceNo,
+          customerName: inquiries.customerName,
+          subject: inquiries.subject,
+          status: inquiries.status,
+          updatedAt: inquiries.updatedAt,
+        })
+        .from(inquiries)
+        .orderBy(desc(inquiries.updatedAt))
+        .limit(6),
+    ]);
 
     const quoteAgg = quoteAggRows[0];
-    const orderAgg = orderAggRows[0];
-    const inquiryAgg = inquiryAggRows[0];
-    const chatAgg = chatAggRows[0];
+    const byStatus = new Map(orderStatusRows.map((r) => [r.status, r]));
     const adminsCount = adminCountRows[0]?.adminsCount || 0;
-    const pendingReviewsCount = orderAgg?.pendingReviewsCount || 0;
+
+    let totalOrders = 0;
+    let activeOrders = 0;
+    let liveRevenue = 0;
+    let nonCancelledOrders = 0;
+    let pendingReviewsCount = 0;
+
+    for (const row of orderStatusRows) {
+      totalOrders += row.count;
+      pendingReviewsCount += row.pendingReviews;
+      if (row.status !== "Cancelled") {
+        liveRevenue += Number(row.revenue || 0);
+        nonCancelledOrders += row.count;
+      }
+      if (!["Delivered", "Completed", "Cancelled"].includes(row.status)) {
+        activeOrders += row.count;
+      }
+    }
+
+    const liveCompletedOrders = byStatus.get("Completed")?.count || 0;
+    const liveCancelledOrders = byStatus.get("Cancelled")?.count || 0;
+    const completedOrders = Math.max(liveCompletedOrders, persistedMetrics.completedOrdersCount || 0);
+    const cancelledOrdersCount = Math.max(liveCancelledOrders, persistedMetrics.cancelledOrdersCount || 0);
+    const pendingOrderActions =
+      (byStatus.get("Pending Review")?.count || 0) + (byStatus.get("Pending Payment")?.count || 0);
 
     const declinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
     const expiredQuotesCount = persistedMetrics.expiredQuotesCount || 0;
+    const acceptedQuotesCount = quoteAgg?.acceptedQuotes || 0;
+    const expiringQuotesCount = quoteAgg?.expiringQuotes || 0;
     const totalQuotes = (quoteAgg?.totalLiveQuotes || 0) + declinedQuotesCount + expiredQuotesCount;
     const pendingQuotes = quoteAgg?.pendingQuotes || 0;
+    const declinedOrExpiredCount = declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
 
-    const totalOrders = orderAgg?.totalOrders || 0;
-    const liveCompletedOrders = orderAgg?.liveCompletedOrders || 0;
-    const completedOrders = Math.max(
-      liveCompletedOrders,
-      persistedMetrics.completedOrdersCount || 0
-    );
-    const liveCancelledOrders = orderAgg?.liveCancelledOrders || 0;
-    const cancelledOrdersCount = Math.max(
-      liveCancelledOrders,
-      persistedMetrics.cancelledOrdersCount || 0
-    );
-    const declinedOrExpiredCount =
-      declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
+    const totalRevenue = Math.max(liveRevenue, Number(persistedMetrics.totalCompletedRevenue || 0));
+    const effectiveOrderCount = Math.max(nonCancelledOrders, completedOrders);
+    const avgOrderValue = effectiveOrderCount > 0 ? totalRevenue / effectiveOrderCount : 0;
+    const closedQuotes = acceptedQuotesCount + declinedQuotesCount + expiredQuotesCount;
+    const conversionRate = closedQuotes > 0 ? Math.round((acceptedQuotesCount / closedQuotes) * 100) : 0;
 
-    const activeOrders = orderAgg?.activeOrders || 0;
-    const liveRevenue = Number(orderAgg?.liveRevenue || 0);
-    const totalRevenue = Math.max(
-      liveRevenue,
-      Number(persistedMetrics.totalCompletedRevenue || 0)
+    const openInquiries = Math.max(
+      inquiryAggRows[0]?.openInquiryCount || 0,
+      chatAggRows[0]?.activeChatOrderCount || 0
     );
 
-    const openInquiryCount = inquiryAgg?.openInquiryCount || 0;
-    const openInquiries = Math.max(openInquiryCount, chatAgg?.activeChatOrderCount || 0);
+    const orderPipeline = ACTIVE_PIPELINE_STAGES.map((status) => {
+      const row = byStatus.get(status);
+      return { status, count: row?.count || 0, revenue: Number(row?.revenue || 0) };
+    });
+
+    const recentActivity = [
+      ...recentOrders.map((o) => ({
+        id: `ord-${o.id}`,
+        kind: "order" as const,
+        title: o.id,
+        subtitle: o.company ? `${o.customerName} · ${o.company}` : o.customerName,
+        status: o.status,
+        timestamp: o.updatedAt.toISOString(),
+        tab: "orders" as const,
+      })),
+      ...recentQuotes.map((q) => ({
+        id: `quo-${q.id}`,
+        kind: "quotation" as const,
+        title: q.id,
+        subtitle: q.company ? `${q.customerName} · ${q.company}` : q.customerName,
+        status: q.status,
+        timestamp: q.updatedAt.toISOString(),
+        tab: "quotations" as const,
+      })),
+      ...recentInquiries.map((i) => ({
+        id: `inq-${i.id}`,
+        kind: "inquiry" as const,
+        title: i.referenceNo || i.subject,
+        subtitle: i.referenceNo ? `${i.customerName} · ${i.subject}` : i.customerName,
+        status: i.status,
+        timestamp: i.updatedAt.toISOString(),
+        tab: "inquiries" as const,
+      })),
+    ]
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+      .slice(0, 8);
 
     return {
       success: true,
       metrics: {
         totalQuotes,
         pendingQuotes,
+        acceptedQuotesCount,
+        expiringQuotesCount,
         totalOrders,
         completedOrders,
         activeOrders,
+        pendingOrderActions,
         openInquiries,
         totalRevenue,
+        avgOrderValue,
+        conversionRate,
         declinedQuotesCount,
         expiredQuotesCount,
         cancelledOrdersCount,
         declinedOrExpiredCount,
         pendingReviewsCount,
         adminsCount,
+        orderPipeline,
+        recentActivity,
       },
     };
   } catch (err: any) {
     return {
       success: false,
       error: err?.message || "Failed to load admin overview.",
-      metrics: {
-        totalQuotes: 0,
-        pendingQuotes: 0,
-        totalOrders: 0,
-        completedOrders: 0,
-        activeOrders: 0,
-        openInquiries: 0,
-        totalRevenue: 0,
-        declinedQuotesCount: 0,
-        expiredQuotesCount: 0,
-        cancelledOrdersCount: 0,
-        declinedOrExpiredCount: 0,
-        pendingReviewsCount: 0,
-        adminsCount: 0,
-      },
+      metrics: EMPTY_METRICS,
     };
   }
 }
