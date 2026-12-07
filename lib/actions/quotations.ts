@@ -1,11 +1,10 @@
 "use server";
 
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   inquiries,
   invoices,
-  notifications,
   orderMessages,
   orders,
   quotationMessages,
@@ -14,12 +13,12 @@ import {
 } from "@/lib/db/schema";
 import { requestRevisionSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
+import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import {
   generateAccessToken,
   getGrantedClientRequests,
   grantClientRequestAccess,
-  hasClientRequestAccess,
 } from "@/lib/auth/client-token";
 import {
   cleanupAndDeleteQuotation,
@@ -73,9 +72,7 @@ export async function getQuotationsAction(options?: { clientOnly?: boolean }) {
  */
 export async function getQuotationByIdAction(id: string, accessToken?: string | null) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess = isStaff || (await hasClientRequestAccess("quotation", id, accessToken));
+    const { hasAccess } = await resolveEntityAccess("quotation", id, accessToken);
 
     if (!hasAccess) {
       return {
@@ -130,10 +127,7 @@ export async function getQuotationByIdAction(id: string, accessToken?: string | 
 /** Reads the customer/admin conversation for a submitted quotation. */
 export async function getQuotationMessagesAction(quotationId: string, accessToken?: string | null) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    const { hasAccess } = await resolveEntityAccess("quotation", quotationId, accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -176,10 +170,11 @@ export async function sendQuotationMessageAction(
   }
 
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    const { user, isStaff, hasAccess } = await resolveEntityAccess(
+      "quotation",
+      quotationId,
+      accessToken
+    );
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -205,20 +200,6 @@ export async function sendQuotationMessageAction(
       message: created,
     });
 
-    if (senderRole === "customer") {
-      const preview =
-        message || `Sent ${attachments.length} image${attachments.length === 1 ? "" : "s"}`;
-      await db
-        .insert(notifications)
-        .values({
-          channel: "in_app",
-          type: "quotation_message",
-          title: `New message on ${quotationId}`,
-          message: `${quote.customerName}: ${preview.slice(0, 120)}`,
-        })
-        .catch(() => undefined);
-    }
-
     return { success: true, message: created };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to send message." };
@@ -230,10 +211,7 @@ export async function sendQuotationMessageAction(
  */
 export async function acceptQuotationAction(quotationId: string, accessToken?: string | null) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    const { user, hasAccess } = await resolveEntityAccess("quotation", quotationId, accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -257,8 +235,25 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
       };
     }
 
-    const { orderId } = await generateNextOrderId();
-    const invoiceId = orderId;
+    const [claimed] = await db
+      .update(quotations)
+      .set({ status: "Accepted", updatedAt: new Date() })
+      .where(
+        and(
+          eq(quotations.id, quotationId),
+          inArray(quotations.status, ["Quoted", "Submitted"])
+        )
+      )
+      .returning({ id: quotations.id });
+
+    if (!claimed) {
+      return {
+        success: false,
+        error: "Quotation has already been accepted or can no longer be accepted.",
+      };
+    }
+
+    const { orderId, invoiceId } = await generateNextOrderId();
 
     const subtotal = quote.adminSubtotal || quote.estimatedTotal;
     const shippingFee =
@@ -271,20 +266,15 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
       subtotal: Number(i.adminSubtotal || i.estimatedSubtotal),
     }));
 
-    await db
-      .update(quotations)
-      .set({ status: "Accepted", updatedAt: new Date() })
-      .where(eq(quotations.id, quotationId));
-
-    if (quote.inquiryId) {
-      await db
-        .update(inquiries)
-        .set({ status: "Confirmed", updatedAt: new Date() })
-        .where(eq(inquiries.id, quote.inquiryId))
-        .catch(() => undefined);
-    }
-
     try {
+      if (quote.inquiryId) {
+        await db
+          .update(inquiries)
+          .set({ status: "Confirmed", updatedAt: new Date() })
+          .where(eq(inquiries.id, quote.inquiryId))
+          .catch(() => undefined);
+      }
+
       await db.insert(orders).values({
         id: orderId,
         quotationId: quote.id,
@@ -355,17 +345,6 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
       throw error;
     }
 
-    await db
-      .insert(notifications)
-      .values({
-        channel: "in_app",
-        type: "new_order_confirmed",
-        orderId,
-        title: `New order confirmed: ${orderId}`,
-        message: `${quote.customerName} accepted quotation ${quote.id} and created order ${orderId}.`,
-      })
-      .catch(() => undefined);
-
     await grantClientRequestAccess("order", orderId);
     await publishEntityUpdate("quotation", quotationId, "quotation_accepted");
     await publishEntityUpdate("order", orderId, "order_created");
@@ -389,10 +368,7 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
  */
 export async function declineQuotationAction(quotationId: string, accessToken?: string | null) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("quotation", quotationId, accessToken));
+    const { hasAccess } = await resolveEntityAccess("quotation", quotationId, accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -424,15 +400,11 @@ export async function requestRevisionAction(data: {
   }
 
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff ||
-      (await hasClientRequestAccess(
-        "quotation",
-        parsed.data.quotationId,
-        parsed.data.accessToken
-      ));
+    const { hasAccess } = await resolveEntityAccess(
+      "quotation",
+      parsed.data.quotationId,
+      parsed.data.accessToken
+    );
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }

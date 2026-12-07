@@ -5,8 +5,8 @@ import { CampaignShowcase } from "@/components/home/CampaignShowcase";
 import { VerifiedReviewsSection } from "@/components/home/VerifiedReviewsSection";
 import { getProductsAction } from "@/lib/actions/products";
 import { getPublicVerifiedReviews } from "@/lib/reviews";
-import { BRAND_ASSETS } from "@/lib/products";
-import { ArrowRight, Plus, CheckCircle } from "lucide-react";
+import { BRAND_ASSETS } from "@/lib/constants/catalog";
+import { ArrowRight, Plus } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 

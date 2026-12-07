@@ -1,26 +1,51 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 
-function getTransporter() {
+const globalForMailer = globalThis as unknown as {
+  __miximizeMailer?: { key: string; transporter: Transporter };
+};
+
+function getTransporter(): Transporter | null {
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    return nodemailer.createTransport({
+    const port = Number(process.env.SMTP_PORT || 587);
+    const key = `smtp:${process.env.SMTP_HOST}:${port}:${process.env.SMTP_USER}`;
+    if (globalForMailer.__miximizeMailer?.key === key) {
+      return globalForMailer.__miximizeMailer.transporter;
+    }
+    const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      port,
+      secure: port === 465,
+      pool: true,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,
       },
     });
+    globalForMailer.__miximizeMailer = { key, transporter };
+    return transporter;
   }
 
   if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
-    return nodemailer.createTransport({
+    const key = `gmail:${process.env.GMAIL_USER}`;
+    if (globalForMailer.__miximizeMailer?.key === key) {
+      return globalForMailer.__miximizeMailer.transporter;
+    }
+    const transporter = nodemailer.createTransport({
       service: "gmail",
+      pool: true,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: process.env.GMAIL_USER,
         pass: process.env.GMAIL_APP_PASSWORD,
       },
     });
+    globalForMailer.__miximizeMailer = { key, transporter };
+    return transporter;
   }
 
   return null;

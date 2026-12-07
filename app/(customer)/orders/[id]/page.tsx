@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -145,17 +146,9 @@ export default function OrderDetailPage() {
 
     setPoUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("category", "purchase_order");
+      const data = await uploadFileToCloudinary(file, "purchase_order");
 
-      const res = await fetch("/api/uploads/cloudinary", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success && data.url) {
+      if (data.success && data.url) {
         const saveRes = await uploadOrderPoAction({
           orderId,
           url: data.url,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 
 export const quotationItemInputSchema = z
   .object({

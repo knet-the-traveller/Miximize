@@ -33,11 +33,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const secFetchSite = req.headers.get("sec-fetch-site");
+    if (secFetchSite && secFetchSite === "cross-site") {
+      return NextResponse.json(
+        { success: false, error: "Cross-site uploads are not allowed." },
+        { status: 403 }
+      );
+    }
+
+    const origin = req.headers.get("origin");
+    const host = req.headers.get("host");
+    if (origin && host) {
+      try {
+        if (new URL(origin).host !== host) {
+          return NextResponse.json(
+            { success: false, error: "Invalid upload origin." },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { success: false, error: "Invalid upload origin." },
+          { status: 403 }
+        );
+      }
+    }
+
     const clientIp =
       req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       req.headers.get("x-real-ip") ||
       "anonymous";
-    if (!checkUploadRateLimit(clientIp)) {
+    const uaHash = (req.headers.get("user-agent") || "unknown").slice(0, 48);
+    if (!checkUploadRateLimit(`${clientIp}:${uaHash}`)) {
       return NextResponse.json(
         { success: false, error: "Too many uploads. Please try again in a few minutes." },
         { status: 429 }

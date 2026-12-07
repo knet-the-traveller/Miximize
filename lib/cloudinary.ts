@@ -7,12 +7,25 @@ export interface CloudinaryUploadResult {
   format: string;
 }
 
+const CLOUDINARY_TIMEOUT_MS = 15_000;
+
+function getCloudinaryCredentials() {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  return { cloudName, apiKey, apiSecret };
+}
+
+function signCloudinaryParams(paramsToSign: string, apiSecret: string): string {
+  return crypto
+    .createHash("sha1")
+    .update(`${paramsToSign}${apiSecret}`)
+    .digest("hex");
+}
+
 export function isCloudinaryConfigured(): boolean {
-  return Boolean(
-    process.env.CLOUDINARY_CLOUD_NAME &&
-      process.env.CLOUDINARY_API_KEY &&
-      process.env.CLOUDINARY_API_SECRET
-  );
+  return getCloudinaryCredentials() !== null;
 }
 
 /**
@@ -22,34 +35,31 @@ export async function uploadToCloudinary(
   file: File,
   folder: string
 ): Promise<CloudinaryUploadResult> {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  if (!cloudName || !apiKey || !apiSecret) {
+  const creds = getCloudinaryCredentials();
+  if (!creds) {
     throw new Error("Cloudinary environment variables are not configured.");
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const paramsToSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
-  const signature = crypto
-    .createHash("sha1")
-    .update(paramsToSign)
-    .digest("hex");
+  const signature = signCloudinaryParams(
+    `folder=${folder}&timestamp=${timestamp}`,
+    creds.apiSecret
+  );
 
   const body = new FormData();
   body.append("file", file);
-  body.append("api_key", apiKey);
+  body.append("api_key", creds.apiKey);
   body.append("timestamp", String(timestamp));
   body.append("folder", folder);
   body.append("signature", signature);
 
   const resourceType = file.type === "application/pdf" ? "raw" : "image";
-  const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`;
+  const endpoint = `https://api.cloudinary.com/v1_1/${creds.cloudName}/${resourceType}/upload`;
 
   const response = await fetch(endpoint, {
     method: "POST",
     body,
+    signal: AbortSignal.timeout(CLOUDINARY_TIMEOUT_MS),
   });
 
   const data = await response.json();
@@ -89,11 +99,8 @@ export async function deleteFromCloudinary(
   publicId: string,
   resourceType: "image" | "raw" = "image"
 ): Promise<{ ok: boolean; result?: string; error?: string }> {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  if (!cloudName || !apiKey || !apiSecret) {
+  const creds = getCloudinaryCredentials();
+  if (!creds) {
     return { ok: false, error: "Cloudinary is not configured." };
   }
   if (!publicId) {
@@ -101,23 +108,23 @@ export async function deleteFromCloudinary(
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const paramsToSign = `public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
-  const signature = crypto
-    .createHash("sha1")
-    .update(paramsToSign)
-    .digest("hex");
+  const signature = signCloudinaryParams(
+    `public_id=${publicId}&timestamp=${timestamp}`,
+    creds.apiSecret
+  );
 
   const body = new FormData();
   body.append("public_id", publicId);
-  body.append("api_key", apiKey);
+  body.append("api_key", creds.apiKey);
   body.append("timestamp", String(timestamp));
   body.append("signature", signature);
 
-  const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/destroy`;
+  const endpoint = `https://api.cloudinary.com/v1_1/${creds.cloudName}/${resourceType}/destroy`;
   try {
     const response = await fetch(endpoint, {
       method: "POST",
       body,
+      signal: AbortSignal.timeout(CLOUDINARY_TIMEOUT_MS),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {

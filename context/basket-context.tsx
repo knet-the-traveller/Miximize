@@ -1,7 +1,14 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 
 export interface BasketReferenceImage {
   url: string;
@@ -36,7 +43,7 @@ export interface BasketItem {
   estimatedSubtotal: number;
 }
 
-interface BasketContextType {
+interface BasketDataContextType {
   items: BasketItem[];
   addItem: (item: Omit<BasketItem, "id">) => void;
   updateQuantity: (id: string, quantity: number) => void;
@@ -44,13 +51,19 @@ interface BasketContextType {
   clearBasket: () => void;
   itemCount: number;
   estimatedTotal: number;
+}
+
+interface BasketDrawerContextType {
   isOpen: boolean;
   openBasket: () => void;
   closeBasket: () => void;
   toggleBasket: () => void;
 }
 
-const BasketContext = createContext<BasketContextType | undefined>(undefined);
+interface BasketContextType extends BasketDataContextType, BasketDrawerContextType {}
+
+const BasketDataContext = createContext<BasketDataContextType | undefined>(undefined);
+const BasketDrawerContext = createContext<BasketDrawerContextType | undefined>(undefined);
 
 const BASKET_STORAGE_KEY = "miximize_quotation_basket";
 
@@ -59,9 +72,9 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
-  const openBasket = () => setIsOpen(true);
-  const closeBasket = () => setIsOpen(false);
-  const toggleBasket = () => setIsOpen((prev) => !prev);
+  const openBasket = useCallback(() => setIsOpen(true), []);
+  const closeBasket = useCallback(() => setIsOpen(false), []);
+  const toggleBasket = useCallback(() => setIsOpen((prev) => !prev), []);
 
   useEffect(() => {
     try {
@@ -86,7 +99,7 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items, isLoaded]);
 
-  const addItem = (item: Omit<BasketItem, "id">) => {
+  const addItem = useCallback((item: Omit<BasketItem, "id">) => {
     const clampedQty = Math.min(MAX_ORDER_QUANTITY, Math.max(1, item.quantity));
     const newItem: BasketItem = {
       ...item,
@@ -95,9 +108,9 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
       id: `basket-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
     };
     setItems((prev) => [...prev, newItem]);
-  };
+  }, []);
 
-  const updateQuantity = (id: string, quantity: number) => {
+  const updateQuantity = useCallback((id: string, quantity: number) => {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
@@ -111,44 +124,76 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
         return item;
       })
     );
-  };
+  }, []);
 
-  const removeItem = (id: string) => {
+  const removeItem = useCallback((id: string) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
-  };
+  }, []);
 
-  const clearBasket = () => {
+  const clearBasket = useCallback(() => {
     setItems([]);
-  };
+  }, []);
 
-  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-  const estimatedTotal = items.reduce((sum, item) => sum + item.estimatedSubtotal, 0);
+  const { itemCount, estimatedTotal } = useMemo(() => {
+    let count = 0;
+    let total = 0;
+    for (const item of items) {
+      count += item.quantity;
+      total += item.estimatedSubtotal;
+    }
+    return { itemCount: count, estimatedTotal: total };
+  }, [items]);
+
+  const dataValue = useMemo<BasketDataContextType>(
+    () => ({
+      items,
+      addItem,
+      updateQuantity,
+      removeItem,
+      clearBasket,
+      itemCount,
+      estimatedTotal,
+    }),
+    [items, addItem, updateQuantity, removeItem, clearBasket, itemCount, estimatedTotal]
+  );
+
+  const drawerValue = useMemo<BasketDrawerContextType>(
+    () => ({
+      isOpen,
+      openBasket,
+      closeBasket,
+      toggleBasket,
+    }),
+    [isOpen, openBasket, closeBasket, toggleBasket]
+  );
 
   return (
-    <BasketContext.Provider
-      value={{
-        items,
-        addItem,
-        updateQuantity,
-        removeItem,
-        clearBasket,
-        itemCount,
-        estimatedTotal,
-        isOpen,
-        openBasket,
-        closeBasket,
-        toggleBasket,
-      }}
-    >
-      {children}
-    </BasketContext.Provider>
+    <BasketDataContext.Provider value={dataValue}>
+      <BasketDrawerContext.Provider value={drawerValue}>
+        {children}
+      </BasketDrawerContext.Provider>
+    </BasketDataContext.Provider>
   );
 }
 
-export function useBasket() {
-  const context = useContext(BasketContext);
+export function useBasketData(): BasketDataContextType {
+  const context = useContext(BasketDataContext);
   if (!context) {
-    throw new Error("useBasket must be used within a BasketProvider");
+    throw new Error("useBasketData must be used within a BasketProvider");
   }
   return context;
+}
+
+export function useBasketDrawer(): BasketDrawerContextType {
+  const context = useContext(BasketDrawerContext);
+  if (!context) {
+    throw new Error("useBasketDrawer must be used within a BasketProvider");
+  }
+  return context;
+}
+
+export function useBasket(): BasketContextType {
+  const data = useBasketData();
+  const drawer = useBasketDrawer();
+  return useMemo(() => ({ ...data, ...drawer }), [data, drawer]);
 }

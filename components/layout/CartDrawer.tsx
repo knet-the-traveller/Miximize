@@ -5,7 +5,7 @@ import Link from "next/link";
 import { X, Minus, Plus, Trash2 } from "lucide-react";
 import { useBasket } from "@/context/basket-context";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 import { formatPHP } from "@/lib/utils";
 
 /**

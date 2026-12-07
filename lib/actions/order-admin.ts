@@ -28,6 +28,39 @@ const PRODUCTION_AND_LATER_STATUSES = new Set([
 ]);
 
 /**
+ * Atomically claims `stockDeducted = true` on an order and deducts inventory once,
+ * preventing TOCTOU double-deductions or skipped deductions on COD/upfront approvals.
+ */
+async function deductOrderStockOnce(orderId: string, itemsSnapshot: unknown): Promise<void> {
+  const [claimed] = await db
+    .update(orders)
+    .set({ stockDeducted: true, updatedAt: new Date() })
+    .where(and(eq(orders.id, orderId), eq(orders.stockDeducted, false)))
+    .returning({ id: orders.id });
+
+  if (!claimed || !Array.isArray(itemsSnapshot)) return;
+
+  const stockUpdates = (itemsSnapshot as any[])
+    .filter(
+      (item) =>
+        item.productId && item.productId !== "custom" && !item.isCustom && item.quantity
+    )
+    .map((item) =>
+      db
+        .update(products)
+        .set({
+          stock: sql`GREATEST(0, ${products.stock} - ${item.quantity})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(products.id, item.productId))
+    );
+
+  if (stockUpdates.length > 0) {
+    await Promise.all(stockUpdates);
+  }
+}
+
+/**
  * Admin updates order status along the 8-stage pipeline.
  */
 export async function updateOrderStatusAction(data: {
@@ -94,22 +127,17 @@ export async function updateOrderStatusAction(data: {
       .where(eq(orders.id, parsed.data.orderId));
 
     if (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") {
-      await cleanupOrderMediaAndMetrics(order.id, parsed.data.status, order.status);
+      await cleanupOrderMediaAndMetrics(order.id, parsed.data.status, order.status, order);
     }
 
     if (
       (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") &&
       order.customerId
     ) {
-      const customer = await db.query.profiles.findFirst({
-        where: eq(profiles.id, order.customerId),
-      });
-      if (customer && customer.temporaryAccess) {
-        await db
-          .update(profiles)
-          .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
-          .where(eq(profiles.id, customer.id));
-      }
+      await db
+        .update(profiles)
+        .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(profiles.id, order.customerId), eq(profiles.temporaryAccess, true)));
     }
 
     await publishEntityUpdate("order", order.id, "status_updated");
@@ -147,6 +175,7 @@ export async function confirmOrderPaymentAction(
     const pendingPayments = (order.payments || []).filter((p) => p.status === "Pending");
     const isCod = order.paymentArrangement?.method === "Cash on Delivery";
 
+    let newlyConfirmedAmount = 0;
     if (paymentId && UUID_REGEX.test(paymentId)) {
       const targetPayment = (order.payments || []).find((p) => p.id === paymentId);
       if (!targetPayment) {
@@ -170,6 +199,7 @@ export async function confirmOrderPaymentAction(
           confirmedBy: admin.id,
         })
         .where(eq(payments.id, paymentId));
+      newlyConfirmedAmount = Number(targetPayment.amount || 0);
     } else if (pendingPayments.length > 0) {
       await db
         .update(payments)
@@ -179,6 +209,7 @@ export async function confirmOrderPaymentAction(
           confirmedBy: admin.id,
         })
         .where(and(eq(payments.orderId, orderId), eq(payments.status, "Pending")));
+      newlyConfirmedAmount = pendingPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
     } else {
       const collectAmount = remainingBalance > 0 ? remainingBalance : grandTotalNum;
       await db.insert(payments).values({
@@ -193,14 +224,10 @@ export async function confirmOrderPaymentAction(
         confirmedAt: new Date(),
         confirmedBy: admin.id,
       });
+      newlyConfirmedAmount = collectAmount;
     }
 
-    const updatedPayments = await db.query.payments.findMany({
-      where: eq(payments.orderId, orderId),
-    });
-    const totalConfirmed = updatedPayments
-      .filter((p) => p.status === "Confirmed")
-      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const totalConfirmed = alreadyPaid + newlyConfirmedAmount;
     const invoiceStatus = totalConfirmed + 0.01 >= grandTotalNum ? "Paid" : "Partial";
 
     if (primaryInvoice?.id) {
@@ -227,7 +254,6 @@ export async function confirmOrderPaymentAction(
         .update(orders)
         .set({
           status: "Payment Confirmed",
-          stockDeducted: true,
           history: nextHistory,
           updatedAt: new Date(),
         })
@@ -250,19 +276,7 @@ export async function confirmOrderPaymentAction(
         .where(eq(orders.id, orderId));
     }
 
-    if (!order.stockDeducted && Array.isArray(order.itemsSnapshot)) {
-      for (const item of order.itemsSnapshot as any[]) {
-        if (item.productId && item.productId !== "custom" && !item.isCustom && item.quantity) {
-          await db
-            .update(products)
-            .set({
-              stock: sql`GREATEST(0, ${products.stock} - ${item.quantity})`,
-              updatedAt: new Date(),
-            })
-            .where(eq(products.id, item.productId));
-        }
-      }
-    }
+    await deductOrderStockOnce(order.id, order.itemsSnapshot);
 
     await publishEntityUpdate("order", order.id, "payment_confirmed");
 
@@ -393,7 +407,7 @@ export async function reviewOrderAction(input: {
           .where(eq(quotations.id, order.quotationId));
       }
 
-      await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status);
+      await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status, order);
       await publishEntityUpdate("order", order.id, "order_rejected");
       if (order.quotationId) {
         await publishEntityUpdate("quotation", order.quotationId, "quotation_declined");
@@ -488,6 +502,10 @@ export async function reviewOrderAction(input: {
         .update(invoices)
         .set({ amountDue: nextGrandTotal.toFixed(2), updatedAt: new Date() })
         .where(eq(invoices.id, primaryInvoice.id));
+    }
+
+    if (nextStatus === "Payment Confirmed") {
+      await deductOrderStockOnce(order.id, order.itemsSnapshot);
     }
 
     if (order.quotationId) {

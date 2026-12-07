@@ -1,0 +1,43 @@
+export const BRAND_ASSETS = {
+  logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
+  hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/e_upscale/e_sharpen:60/q_auto:best,f_auto/v1796225626/miximize/assets/miximize_hero.jpg",
+  ads: [
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_1.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_3.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_4.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_5.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_6.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_8.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225619/miximize/assets/ad_9.jpg",
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_10.jpg",
+  ],
+};
+
+export const PRODUCT_CATEGORIES = [
+  { slug: "accessories", name: "Accessories" },
+  { slug: "apparel", name: "Apparel" },
+  { slug: "bags", name: "Bags" },
+  { slug: "corporate-gifts", name: "Corporate Gifts" },
+  { slug: "drinkware", name: "Drinkware" },
+  { slug: "stationery", name: "Stationery" },
+  { slug: "wellness", name: "Wellness" },
+] as const;
+
+export const MAX_ORDER_QUANTITY = 10000;
+
+/**
+ * Calculates estimated unit price and subtotal using the product's base price.
+ * Any bulk/volume discounts are applied manually by an admin upon review.
+ */
+export function calculateTierPrice(product: any, quantity: number) {
+  const qty = Math.min(MAX_ORDER_QUANTITY, Math.max(1, Math.round(quantity || 1)));
+  const unitPrice = Number(product.basePrice || 0);
+  const subtotal = Math.round(unitPrice * qty);
+
+  return {
+    unitPrice,
+    subtotal,
+    discountPercent: 0,
+    tier: null,
+  };
+}

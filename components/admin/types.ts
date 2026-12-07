@@ -20,6 +20,8 @@ export interface AdminMetrics {
   expiredQuotesCount: number;
   cancelledOrdersCount: number;
   declinedOrExpiredCount: number;
+  pendingReviewsCount?: number;
+  adminsCount?: number;
 }
 
 export const EMPTY_METRICS: AdminMetrics = {
@@ -34,6 +36,8 @@ export const EMPTY_METRICS: AdminMetrics = {
   expiredQuotesCount: 0,
   cancelledOrdersCount: 0,
   declinedOrExpiredCount: 0,
+  pendingReviewsCount: 0,
+  adminsCount: 0,
 };
 
 export interface SelectedThread {

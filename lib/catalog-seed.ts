@@ -31,36 +31,46 @@ async function runSeed() {
     uniqueCategories.set(p.categorySlug, p.category);
   }
 
-  const categoryIdBySlug = new Map<string, string>();
-  for (const [slug, name] of uniqueCategories) {
-    const [row] = await db
-      .insert(categories)
-      .values({ name, slug })
-      .onConflictDoUpdate({ target: categories.slug, set: { name } })
-      .returning({ id: categories.id });
-    categoryIdBySlug.set(slug, row.id);
-  }
+  const categoryRows = Array.from(uniqueCategories.entries()).map(([slug, name]) => ({
+    name,
+    slug,
+  }));
 
-  for (const p of FALLBACK_PRODUCTS) {
+  const insertedCategories = categoryRows.length
+    ? await db
+        .insert(categories)
+        .values(categoryRows)
+        .onConflictDoUpdate({
+          target: categories.slug,
+          set: { name: sql`excluded.name` },
+        })
+        .returning({ id: categories.id, slug: categories.slug })
+    : [];
+
+  const categoryIdBySlug = new Map(insertedCategories.map((row) => [row.slug, row.id]));
+
+  if (FALLBACK_PRODUCTS.length > 0) {
     await db
       .insert(products)
-      .values({
-        id: p.id,
-        categoryId: categoryIdBySlug.get(p.categorySlug) || null,
-        name: p.name,
-        description: p.description,
-        basePrice: String(p.basePrice),
-        minQty: p.minQty,
-        stock: p.stock,
-        active: p.active,
-        featured: p.featured,
-        leadTimeDays: p.leadTimeDays || "TBD",
-        badgeText: p.badgeText || null,
-        priceTiers: p.priceTiers,
-        options: p.options as any,
-        tags: p.tags,
-        imageUrls: (p as any).imageUrls || [],
-      })
+      .values(
+        FALLBACK_PRODUCTS.map((p) => ({
+          id: p.id,
+          categoryId: categoryIdBySlug.get(p.categorySlug) || null,
+          name: p.name,
+          description: p.description,
+          basePrice: String(p.basePrice),
+          minQty: p.minQty,
+          stock: p.stock,
+          active: p.active,
+          featured: p.featured,
+          leadTimeDays: p.leadTimeDays || "TBD",
+          badgeText: p.badgeText || null,
+          priceTiers: p.priceTiers,
+          options: p.options as any,
+          tags: p.tags,
+          imageUrls: (p as any).imageUrls || [],
+        }))
+      )
       .onConflictDoNothing();
   }
 }

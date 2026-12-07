@@ -1,9 +1,9 @@
 "use server";
 
 import crypto from "crypto";
-import { ilike } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { orders } from "@/lib/db/schema";
+import { orders, quotations } from "@/lib/db/schema";
 import {
   checkAndRecordOtpRateLimit,
   clearClientRequestsCookie,
@@ -47,25 +47,31 @@ export async function requestAccessCodeAction(input: { email: string }) {
     };
   }
 
+  if (!isMailerConfigured()) {
+    return {
+      success: false,
+      error:
+        "Email delivery is not configured on this server yet. Please use your secret tracking link.",
+    };
+  }
+
   const genericMessage =
     "If that email matches our records, a 6-digit access code has been sent to your inbox.";
 
   try {
-    const matchedOrder = await db.query.orders.findFirst({
-      where: ilike(orders.email, email),
-      columns: { id: true },
-    });
+    const [matchedOrder, matchedQuote] = await Promise.all([
+      db.query.orders.findFirst({
+        where: eq(orders.email, email),
+        columns: { id: true },
+      }),
+      db.query.quotations.findFirst({
+        where: eq(quotations.email, email),
+        columns: { id: true },
+      }),
+    ]);
 
-    if (matchedOrder) {
-      if (!isMailerConfigured()) {
-        return {
-          success: false,
-          error:
-            "Email delivery is not configured on this server yet. Please use your secret tracking link.",
-        };
-      }
-
-      const code = String(crypto.randomInt(100000, 999999));
+    if (matchedOrder || matchedQuote) {
+      const code = String(crypto.randomInt(100000, 1000000));
       const now = Date.now();
       await setOtpChallengeCookie({
         email,
@@ -119,7 +125,12 @@ export async function verifyAccessCodeAction(input: { email: string; code: strin
     };
   }
 
-  if (hashOtpCode(email, code) !== challenge.codeHash) {
+  const providedHash = Buffer.from(hashOtpCode(email, code));
+  const expectedHash = Buffer.from(challenge.codeHash);
+  if (
+    providedHash.length !== expectedHash.length ||
+    !crypto.timingSafeEqual(providedHash, expectedHash)
+  ) {
     await setOtpChallengeCookie({ ...challenge, attempts: challenge.attempts + 1 });
     return {
       success: false,
@@ -129,12 +140,21 @@ export async function verifyAccessCodeAction(input: { email: string; code: strin
 
   await clearOtpChallengeCookie();
 
-  const matchedOrders = await db.query.orders.findMany({
-    where: ilike(orders.email, email),
-    columns: { id: true },
-  });
+  const [matchedOrders, matchedQuotes] = await Promise.all([
+    db.query.orders.findMany({
+      where: eq(orders.email, email),
+      columns: { id: true },
+    }),
+    db.query.quotations.findMany({
+      where: eq(quotations.email, email),
+      columns: { id: true },
+    }),
+  ]);
 
-  const toUnlock = matchedOrders.map((o) => ({ kind: "order" as const, id: o.id }));
+  const toUnlock = [
+    ...matchedOrders.map((o) => ({ kind: "order" as const, id: o.id })),
+    ...matchedQuotes.map((q) => ({ kind: "quotation" as const, id: q.id })),
+  ];
   await grantMultipleClientRequests(toUnlock);
 
   return {

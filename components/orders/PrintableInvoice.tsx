@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { BRAND_ASSETS } from "@/lib/products";
+import { BRAND_ASSETS } from "@/lib/constants/catalog";
 import { formatDate, formatEventType, formatPHP } from "@/lib/utils";
 
 interface PrintableInvoiceProps {

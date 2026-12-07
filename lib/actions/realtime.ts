@@ -1,7 +1,7 @@
 "use server";
 
-import { getSessionProfile, requireAdmin } from "@/lib/auth/server";
-import { hasClientRequestAccess } from "@/lib/auth/client-token";
+import { requireAdmin } from "@/lib/auth/server";
+import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { getPusherServer } from "@/lib/pusher-server";
 
 export interface PusherAuthResult {
@@ -48,12 +48,8 @@ export async function authorizePusherChannelAction(
   if (match) {
     const kind = match[1] as "order" | "quotation";
     const entityId = match[2];
-    let allowed = await hasClientRequestAccess(kind, entityId, accessToken || null);
-    if (!allowed) {
-      const { user } = await getSessionProfile();
-      allowed = user?.role === "admin" || user?.role === "owner";
-    }
-    if (!allowed) {
+    const { hasAccess } = await resolveEntityAccess(kind, entityId, accessToken || null);
+    if (!hasAccess) {
       return { success: false, error: "Unauthorized" };
     }
     const auth = pusher.authorizeChannel(cleanSocketId, cleanChannel);

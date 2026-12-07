@@ -4,12 +4,9 @@ interface ProductSvgProps {
   productId: string;
   colorHex?: string | null;
   className?: string;
-  size?: number | string;
   imageIndex?: number;
   imageUrls?: string[];
 }
-
-export const PRODUCT_GALLERY_MAP: Record<string, string[]> = {};
 
 export function ProductSvg({
   productId,
@@ -18,9 +15,7 @@ export function ProductSvg({
   imageIndex = 0,
   imageUrls,
 }: ProductSvgProps) {
-  const gallery =
-    imageUrls && imageUrls.length > 0 ? imageUrls : PRODUCT_GALLERY_MAP[productId];
-  const imageSrc = gallery?.[imageIndex] ?? gallery?.[0];
+  const imageSrc = imageUrls?.[imageIndex] ?? imageUrls?.[0];
   if (imageSrc) {
     return (
       <img

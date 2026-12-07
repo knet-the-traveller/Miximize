@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createNeonAuth } from "@neondatabase/auth/next/server";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -30,7 +31,7 @@ export interface AuthUserProfile {
   phone?: string | null;
 }
 
-function getConfiguredStaffRole(email: string, hasExistingStaff: boolean): UserRole {
+function parseStaffEmails() {
   const ownerEmails = (process.env.OWNER_EMAILS || "owner@miximize.com")
     .split(",")
     .map((e) => e.trim().toLowerCase())
@@ -39,19 +40,21 @@ function getConfiguredStaffRole(email: string, hasExistingStaff: boolean): UserR
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  return { ownerEmails, adminEmails };
+}
+
+function getConfiguredStaffRole(email: string, hasExistingStaff: boolean): UserRole {
+  const { ownerEmails, adminEmails } = parseStaffEmails();
 
   if (ownerEmails.includes(email)) return "owner";
   if (adminEmails.includes(email)) return hasExistingStaff ? "admin" : "owner";
   return "customer";
 }
 
-/**
- * Checks the current session and retrieves or provisions the application profile.
- */
-export async function getSessionProfile(): Promise<{
+const getSessionProfileCached = cache(async (): Promise<{
   user: AuthUserProfile | null;
   session: any | null;
-}> {
+}> => {
   if (!process.env.NEON_AUTH_BASE_URL || !process.env.NEON_AUTH_COOKIE_SECRET) {
     return { user: null, session: null };
   }
@@ -78,20 +81,28 @@ export async function getSessionProfile(): Promise<{
         return { user: null, session: null };
       }
 
-      const activeAdmins = await db
-        .select({ id: profiles.id })
-        .from(profiles)
-        .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt)))
-        .orderBy(asc(profiles.createdAt), asc(profiles.id))
-        .limit(1);
+      if (p.role !== "owner") {
+        const { ownerEmails, adminEmails } = parseStaffEmails();
+        let configuredRole: UserRole = "customer";
+        if (ownerEmails.includes(email)) {
+          configuredRole = "owner";
+        } else if (adminEmails.includes(email)) {
+          const activeAdmins = await db
+            .select({ id: profiles.id })
+            .from(profiles)
+            .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt)))
+            .orderBy(asc(profiles.createdAt), asc(profiles.id))
+            .limit(1);
+          configuredRole = activeAdmins.length > 0 ? "admin" : "owner";
+        }
 
-      const configuredRole = getConfiguredStaffRole(email, activeAdmins.length > 0);
-      if (configuredRole !== "customer" && p.role !== configuredRole && p.role !== "owner") {
-        await db
-          .update(profiles)
-          .set({ role: configuredRole, updatedAt: new Date() })
-          .where(eq(profiles.id, p.id));
-        p.role = configuredRole;
+        if (configuredRole !== "customer" && p.role !== configuredRole) {
+          await db
+            .update(profiles)
+            .set({ role: configuredRole, updatedAt: new Date() })
+            .where(eq(profiles.id, p.id));
+          p.role = configuredRole;
+        }
       }
 
       return {
@@ -107,13 +118,18 @@ export async function getSessionProfile(): Promise<{
       };
     }
 
-    const activeAdmins = await db
-      .select({ id: profiles.id })
-      .from(profiles)
-      .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt)))
-      .limit(1);
-
-    const assignedRole = getConfiguredStaffRole(email, activeAdmins.length > 0);
+    const { ownerEmails, adminEmails } = parseStaffEmails();
+    let assignedRole: UserRole = "customer";
+    if (ownerEmails.includes(email)) {
+      assignedRole = "owner";
+    } else if (adminEmails.includes(email)) {
+      const activeAdmins = await db
+        .select({ id: profiles.id })
+        .from(profiles)
+        .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt)))
+        .limit(1);
+      assignedRole = getConfiguredStaffRole(email, activeAdmins.length > 0);
+    }
 
     const newProfile = await db
       .insert(profiles)
@@ -140,6 +156,16 @@ export async function getSessionProfile(): Promise<{
   } catch {
     return { user: null, session: null };
   }
+});
+
+/**
+ * Checks the current session and retrieves or provisions the application profile.
+ */
+export async function getSessionProfile(): Promise<{
+  user: AuthUserProfile | null;
+  session: any | null;
+}> {
+  return getSessionProfileCached();
 }
 
 /**

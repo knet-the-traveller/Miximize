@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { submitSimulatedPaymentAction } from "@/lib/actions/orders";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { formatPHP } from "@/lib/utils";
 
 interface OrderPaymentModalProps {
@@ -76,25 +77,12 @@ export function OrderPaymentModal({
     if (!file) return;
 
     setPayProofFile(file);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("category", "proof_of_payment");
-
-      const res = await fetch("/api/uploads/cloudinary", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success && data.url) {
-        setPayProofKey(data.url);
-        toast.success("Payment proof slip uploaded!");
-      } else {
-        toast.error(data.error || "Failed to upload payment proof.");
-      }
-    } catch {
-      toast.error("Failed to upload payment proof.");
+    const data = await uploadFileToCloudinary(file, "proof_of_payment");
+    if (data.success && data.url) {
+      setPayProofKey(data.url);
+      toast.success("Payment proof slip uploaded!");
+    } else {
+      toast.error(data.error || "Failed to upload payment proof.");
     }
   };
 

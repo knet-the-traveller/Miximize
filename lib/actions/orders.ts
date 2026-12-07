@@ -1,33 +1,32 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  notifications,
   orderDocuments,
   orderMessages,
   orders,
   payments,
   quotations,
-  uploads,
   type ChatAttachment,
   type OrderStatusEntry,
 } from "@/lib/db/schema";
 import { confirmDeliveryReviewSchema, submitPaymentSchema } from "@/lib/validators/orders";
 import { getSessionProfile } from "@/lib/auth/server";
+import { resolveEntityAccess } from "@/lib/auth/entity-access";
+import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import {
   generateAccessToken,
   getGrantedClientRequests,
-  hasClientRequestAccess,
 } from "@/lib/auth/client-token";
 import {
   cleanupOrderMediaAndMetrics,
   loadReferenceImagesForItems,
   sanitizeAttachments,
 } from "@/lib/chat-media";
-import { isTrustedUploadUrl } from "@/lib/upload-validation";
+import { isTrustedCloudinaryUrl } from "@/lib/upload-validation";
 import { profiles } from "@/lib/db/schema";
 
 const CLOSED_ORDER_STATUSES = new Set(["Completed", "Cancelled"]);
@@ -107,9 +106,7 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
   }
 
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+    const { isStaff, hasAccess } = await resolveEntityAccess("order", orderId, accessToken);
 
     if (!hasAccess) {
       return {
@@ -166,15 +163,12 @@ export async function submitSimulatedPaymentAction(formData: any) {
 
   try {
     const data = parsed.data;
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("order", data.orderId, data.accessToken));
+    const { hasAccess } = await resolveEntityAccess("order", data.orderId, data.accessToken);
     if (!hasAccess) {
       return { success: false, error: "Access denied. Please verify access to this order." };
     }
 
-    if (!isTrustedUploadUrl(data.proofKey)) {
+    if (!isTrustedCloudinaryUrl(data.proofKey)) {
       return { success: false, error: "Invalid payment proof upload URL." };
     }
 
@@ -210,23 +204,13 @@ export async function submitSimulatedPaymentAction(formData: any) {
 
     let proofUploadId: string | null = null;
     if (data.proofKey) {
-      let uploadRow = await db.query.uploads.findFirst({
-        where: eq(uploads.objectKey, data.proofKey),
+      const uploadRow = await ensureUploadRecord({
+        ownerId: order.customerId || null,
+        objectKey: data.proofKey,
+        fileName: data.proofFileName || `payment-proof-${order.id}`,
+        contentType: "image/jpeg",
+        category: "proof_of_payment",
       });
-      if (!uploadRow) {
-        const [inserted] = await db
-          .insert(uploads)
-          .values({
-            ownerId: order.customerId || null,
-            objectKey: data.proofKey,
-            fileName: data.proofFileName || `payment-proof-${order.id}`,
-            fileSize: 0,
-            contentType: "image/jpeg",
-            category: "proof_of_payment",
-          })
-          .returning();
-        uploadRow = inserted;
-      }
       proofUploadId = uploadRow?.id || null;
     }
 
@@ -294,9 +278,7 @@ export async function submitSimulatedPaymentAction(formData: any) {
  */
 export async function getOrderMessagesAction(orderId: string, accessToken?: string | null) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+    const { isStaff, hasAccess } = await resolveEntityAccess("order", orderId, accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -363,9 +345,7 @@ export async function sendOrderMessageAction(
   }
 
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess = isStaff || (await hasClientRequestAccess("order", orderId, accessToken));
+    const { user, isStaff, hasAccess } = await resolveEntityAccess("order", orderId, accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -401,21 +381,6 @@ export async function sendOrderMessageAction(
       message: created,
     });
 
-    if (senderRole === "customer") {
-      const preview =
-        message || `Sent ${attachments.length} image${attachments.length === 1 ? "" : "s"}`;
-      await db
-        .insert(notifications)
-        .values({
-          channel: "in_app",
-          type: "order_message",
-          orderId,
-          title: `New message on ${orderId}`,
-          message: `${order.customerName}: ${preview.slice(0, 120)}`,
-        })
-        .catch(() => undefined);
-    }
-
     return { success: true, message: created };
   } catch (err: any) {
     return { success: false, error: err?.message || "Unable to send message." };
@@ -433,10 +398,11 @@ export async function uploadOrderPoAction(input: {
   accessToken?: string | null;
 }) {
   try {
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("order", input.orderId, input.accessToken));
+    const { user, isStaff, hasAccess } = await resolveEntityAccess(
+      "order",
+      input.orderId,
+      input.accessToken
+    );
     if (!hasAccess) {
       return { success: false, error: "Access denied." };
     }
@@ -446,28 +412,18 @@ export async function uploadOrderPoAction(input: {
     if (!isStaff && isOrderClosedForCustomer(order.status)) {
       return { success: false, error: "Order is already closed." };
     }
-    if (!isTrustedUploadUrl(input.url)) {
+    if (!isTrustedCloudinaryUrl(input.url)) {
       return { success: false, error: "Invalid Purchase Order upload URL." };
     }
 
-    let uploadRow = await db.query.uploads.findFirst({
-      where: eq(uploads.objectKey, input.url),
+    const uploadRow = await ensureUploadRecord({
+      ownerId: user?.id || order.customerId || null,
+      objectKey: input.url,
+      publicId: input.publicId || null,
+      fileName: input.fileName || `PO-${order.id}`,
+      contentType: "application/octet-stream",
+      category: "purchase_order",
     });
-    if (!uploadRow) {
-      const [inserted] = await db
-        .insert(uploads)
-        .values({
-          ownerId: user?.id || order.customerId || null,
-          objectKey: input.url,
-          publicId: input.publicId || null,
-          fileName: input.fileName || `PO-${order.id}`,
-          fileSize: 0,
-          contentType: "application/octet-stream",
-          category: "purchase_order",
-        })
-        .returning();
-      uploadRow = inserted;
-    }
 
     if (uploadRow) {
       await db.insert(orderDocuments).values({
@@ -505,10 +461,7 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
 
   try {
     const data = parsed.data;
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("order", data.orderId, data.accessToken));
+    const { user, hasAccess } = await resolveEntityAccess("order", data.orderId, data.accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -553,34 +506,16 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
       })
       .where(eq(orders.id, order.id));
 
-    await cleanupOrderMediaAndMetrics(order.id, "Completed", order.status);
+    await cleanupOrderMediaAndMetrics(order.id, "Completed", order.status, order);
 
     if (order.customerId) {
-      const customer = await db.query.profiles.findFirst({
-        where: eq(profiles.id, order.customerId),
-      });
-      if (customer && customer.temporaryAccess) {
-        await db
-          .update(profiles)
-          .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
-          .where(eq(profiles.id, customer.id));
-      }
+      await db
+        .update(profiles)
+        .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(profiles.id, order.customerId), eq(profiles.temporaryAccess, true)));
     }
 
-    await db
-      .insert(notifications)
-      .values({
-        channel: "in_app",
-        type: "order_reviewed",
-        orderId: order.id,
-        title: `Order ${order.id} confirmed & reviewed (${data.rating}★)`,
-        message: cleanComment
-          ? `${order.customerName}: "${cleanComment.slice(0, 120)}"`
-          : `${order.customerName} confirmed delivery with a ${data.rating}/5 rating.`,
-      })
-      .catch(() => undefined);
-
-    await revalidatePath("/");
+    revalidatePath("/");
     await publishEntityUpdate("order", order.id, "order_completed_reviewed");
 
     return { success: true, review: reviewRecord };
@@ -604,10 +539,7 @@ export async function cancelCustomerOrderAction(input: {
       return { success: false, error: "Order ID is required." };
     }
 
-    const { user } = await getSessionProfile();
-    const isStaff = user?.role === "admin" || user?.role === "owner";
-    const hasAccess =
-      isStaff || (await hasClientRequestAccess("order", orderId, input.accessToken));
+    const { user, hasAccess } = await resolveEntityAccess("order", orderId, input.accessToken);
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
@@ -665,32 +597,14 @@ export async function cancelCustomerOrderAction(input: {
         .where(eq(quotations.id, order.quotationId));
     }
 
-    await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status);
+    await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status, order);
 
     if (order.customerId) {
-      const customer = await db.query.profiles.findFirst({
-        where: eq(profiles.id, order.customerId),
-      });
-      if (customer && customer.temporaryAccess) {
-        await db
-          .update(profiles)
-          .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
-          .where(eq(profiles.id, customer.id));
-      }
+      await db
+        .update(profiles)
+        .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(profiles.id, order.customerId), eq(profiles.temporaryAccess, true)));
     }
-
-    await db
-      .insert(notifications)
-      .values({
-        channel: "in_app",
-        type: "order_cancelled",
-        orderId: order.id,
-        title: `Order ${order.id} cancelled by customer`,
-        message: cleanReason
-          ? `${order.customerName} cancelled: ${cleanReason.slice(0, 120)}`
-          : `${order.customerName} cancelled their order.`,
-      })
-      .catch(() => undefined);
 
     await publishEntityUpdate("order", order.id, "order_cancelled");
     if (order.quotationId) {

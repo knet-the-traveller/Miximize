@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
 import type { ChatAttachment } from "@/lib/db/schema";
 
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -86,6 +87,17 @@ export function ChatThreadPanel({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = pendingUrlsRef.current;
+    return () => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+      urls.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -112,6 +124,7 @@ export function ChatThreadPanel({
     }
 
     const selected = files.slice(0, remaining);
+    const validFiles: File[] = [];
     for (const file of selected) {
       if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
         toast.error(`"${file.name}" must be a PNG, JPG, WEBP, or GIF image.`);
@@ -121,33 +134,31 @@ export function ChatThreadPanel({
         toast.error(`"${file.name}" exceeds the 5 MB limit.`);
         continue;
       }
+      validFiles.push(file);
+    }
 
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const previewUrl = URL.createObjectURL(file);
-      setPending((prev) => [
-        ...prev,
-        { localId, previewUrl, fileName: file.name, uploading: true },
-      ]);
+    await Promise.all(
+      validFiles.map(async (file) => {
+        const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const previewUrl = URL.createObjectURL(file);
+        pendingUrlsRef.current.add(previewUrl);
+        setPending((prev) => [
+          ...prev,
+          { localId, previewUrl, fileName: file.name, uploading: true },
+        ]);
 
-      try {
-        const fd = new FormData();
-        fd.append("file", file);
-        fd.append("category", "chat");
-        fd.append("kind", kind);
-        fd.append("entityId", entityId);
-        if (accessToken) fd.append("accessToken", accessToken);
-
-        const res = await fetch("/api/uploads/cloudinary", {
-          method: "POST",
-          body: fd,
+        const data = await uploadFileToCloudinary(file, "chat", {
+          kind,
+          entityId,
+          accessToken,
         });
-        const data = await res.json();
 
-        if (!res.ok || !data.success || !data.url) {
+        if (!data.success || !data.url) {
           setPending((prev) => prev.filter((p) => p.localId !== localId));
           URL.revokeObjectURL(previewUrl);
+          pendingUrlsRef.current.delete(previewUrl);
           toast.error(data.error || `Failed to upload ${file.name}.`);
-          continue;
+          return;
         }
 
         setPending((prev) =>
@@ -157,7 +168,7 @@ export function ChatThreadPanel({
                   ...p,
                   uploading: false,
                   attachment: {
-                    url: data.url,
+                    url: data.url!,
                     publicId: data.publicId || null,
                     uploadId: data.uploadId || null,
                     fileName: data.fileName || file.name,
@@ -166,12 +177,8 @@ export function ChatThreadPanel({
               : p
           )
         );
-      } catch {
-        setPending((prev) => prev.filter((p) => p.localId !== localId));
-        URL.revokeObjectURL(previewUrl);
-        toast.error(`Failed to upload ${file.name}.`);
-      }
-    }
+      })
+    );
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -197,7 +204,10 @@ export function ChatThreadPanel({
   const removePending = (localId: string) => {
     setPending((prev) => {
       const target = prev.find((p) => p.localId === localId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        pendingUrlsRef.current.delete(target.previewUrl);
+      }
       return prev.filter((p) => p.localId !== localId);
     });
   };
@@ -214,7 +224,10 @@ export function ChatThreadPanel({
     try {
       const ok = await onSendMessage(body, readyAttachments);
       if (ok) {
-        for (const p of pending) URL.revokeObjectURL(p.previewUrl);
+        for (const p of pending) {
+          URL.revokeObjectURL(p.previewUrl);
+          pendingUrlsRef.current.delete(p.previewUrl);
+        }
         setPending([]);
         setBody("");
       }

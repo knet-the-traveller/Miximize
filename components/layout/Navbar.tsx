@@ -83,7 +83,7 @@ export function Navbar() {
               openBasket();
             }}
             aria-label="Open cart"
-            className="relative p-2\"
+            className="relative p-2"
           >
             <ShoppingBag className="w-5 h-5 text-neutral-900" />
             {itemCount > 0 && (

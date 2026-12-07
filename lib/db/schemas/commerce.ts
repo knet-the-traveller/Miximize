@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -47,6 +48,7 @@ export const inquiries = pgTable(
     statusIdx: index("inquiries_status_idx").on(table.status),
     emailIdx: index("inquiries_email_idx").on(table.email),
     customerIdx: index("inquiries_customer_id_idx").on(table.customerId),
+    createdAtIdx: index("inquiries_created_at_idx").on(table.createdAt),
   })
 );
 
@@ -82,6 +84,12 @@ export const quotations = pgTable(
     customerIdx: index("quotations_customer_id_idx").on(table.customerId),
     statusIdx: index("quotations_status_idx").on(table.status),
     emailIdx: index("quotations_email_idx").on(table.email),
+    statusValidUntilIdx: index("quotations_status_valid_until_idx").on(
+      table.status,
+      table.validUntil
+    ),
+    createdAtIdx: index("quotations_created_at_idx").on(table.createdAt),
+    updatedAtIdx: index("quotations_updated_at_idx").on(table.updatedAt),
   })
 );
 
@@ -120,6 +128,12 @@ export const orders = pgTable(
     customerIdx: index("orders_customer_id_idx").on(table.customerId),
     statusIdx: index("orders_status_idx").on(table.status),
     quotationIdx: index("orders_quotation_id_idx").on(table.quotationId),
+    emailIdx: index("orders_email_idx").on(table.email),
+    createdAtIdx: index("orders_created_at_idx").on(table.createdAt),
+    updatedAtIdx: index("orders_updated_at_idx").on(table.updatedAt),
+    publicReviewsIdx: index("orders_public_reviews_idx")
+      .on(table.updatedAt)
+      .where(sql`${table.customerReview} IS NOT NULL AND ${table.status} <> 'Cancelled'`),
   })
 );
 
@@ -138,7 +152,6 @@ export const uploads = pgTable(
   },
   (table) => ({
     ownerIdx: index("uploads_owner_id_idx").on(table.ownerId),
-    objectKeyIdx: index("uploads_object_key_idx").on(table.objectKey),
   })
 );
 
@@ -204,6 +217,7 @@ export const payments = pgTable(
   (table) => ({
     orderIdx: index("payments_order_id_idx").on(table.orderId),
     statusIdx: index("payments_status_idx").on(table.status),
+    orderStatusIdx: index("payments_order_id_status_idx").on(table.orderId, table.status),
   })
 );
 
@@ -244,6 +258,10 @@ export const orderMessages = pgTable(
   },
   (table) => ({
     orderIdx: index("order_messages_order_id_idx").on(table.orderId),
+    orderCreatedIdx: index("order_messages_order_id_created_at_idx").on(
+      table.orderId,
+      table.createdAt
+    ),
   })
 );
 
@@ -265,5 +283,9 @@ export const quotationMessages = pgTable(
   },
   (table) => ({
     quotationIdx: index("quotation_messages_quotation_id_idx").on(table.quotationId),
+    quotationCreatedIdx: index("quotation_messages_quotation_id_created_at_idx").on(
+      table.quotationId,
+      table.createdAt
+    ),
   })
 );

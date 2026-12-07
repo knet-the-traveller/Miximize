@@ -36,47 +36,54 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
       });
   }, [ordersList]);
 
-  const totalCount = reviewedOrders.length;
-  const averageRating =
-    totalCount > 0
-      ? Math.round(
-          (reviewedOrders.reduce((sum, o) => sum + Number(o.customerReview?.rating || 0), 0) /
-            totalCount) *
-            10
-        ) / 10
-      : 0;
-  const publishedCount = reviewedOrders.filter((o) =>
-    isReviewPublished(o.customerReview)
-  ).length;
-  const hiddenCount = totalCount - publishedCount;
+  const { totalCount, averageRating, publishedCount, hiddenCount } = useMemo(() => {
+    const count = reviewedOrders.length;
+    const avg =
+      count > 0
+        ? Math.round(
+            (reviewedOrders.reduce((sum, o) => sum + Number(o.customerReview?.rating || 0), 0) /
+              count) *
+              10
+          ) / 10
+        : 0;
+    const pub = reviewedOrders.filter((o) => isReviewPublished(o.customerReview)).length;
+    return {
+      totalCount: count,
+      averageRating: avg,
+      publishedCount: pub,
+      hiddenCount: count - pub,
+    };
+  }, [reviewedOrders]);
 
-  const filteredReviews = reviewedOrders.filter((o) => {
-    const rev = o.customerReview;
+  const filteredReviews = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const matchesSearch =
-      !query ||
-      o.id?.toLowerCase().includes(query) ||
-      o.customerName?.toLowerCase().includes(query) ||
-      o.company?.toLowerCase().includes(query) ||
-      rev.comment?.toLowerCase().includes(query);
+    return reviewedOrders.filter((o) => {
+      const rev = o.customerReview;
+      const matchesSearch =
+        !query ||
+        o.id?.toLowerCase().includes(query) ||
+        o.customerName?.toLowerCase().includes(query) ||
+        o.company?.toLowerCase().includes(query) ||
+        rev.comment?.toLowerCase().includes(query);
 
-    const isPublished = isReviewPublished(rev);
+      const isPublished = isReviewPublished(rev);
 
-    const matchesVisibility =
-      visibilityFilter === "all" ||
-      (visibilityFilter === "published" && isPublished) ||
-      (visibilityFilter === "hidden" && !isPublished && !rev.commentRemovedAt) ||
-      (visibilityFilter === "removed" && Boolean(rev.commentRemovedAt));
+      const matchesVisibility =
+        visibilityFilter === "all" ||
+        (visibilityFilter === "published" && isPublished) ||
+        (visibilityFilter === "hidden" && !isPublished && !rev.commentRemovedAt) ||
+        (visibilityFilter === "removed" && Boolean(rev.commentRemovedAt));
 
-    const rating = Number(rev.rating || 0);
-    const matchesRating =
-      ratingFilter === "all" ||
-      (ratingFilter === "5" && rating === 5) ||
-      (ratingFilter === "4" && rating === 4) ||
-      (ratingFilter === "low" && rating <= 3);
+      const rating = Number(rev.rating || 0);
+      const matchesRating =
+        ratingFilter === "all" ||
+        (ratingFilter === "5" && rating === 5) ||
+        (ratingFilter === "4" && rating === 4) ||
+        (ratingFilter === "low" && rating <= 3);
 
-    return matchesSearch && matchesVisibility && matchesRating;
-  });
+      return matchesSearch && matchesVisibility && matchesRating;
+    });
+  }, [reviewedOrders, search, visibilityFilter, ratingFilter]);
 
   const handleTogglePublic = async (order: any, nextApproved: boolean) => {
     setBusyOrderId(order.id);

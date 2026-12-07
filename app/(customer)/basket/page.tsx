@@ -18,7 +18,9 @@ import {
 } from "@/components/ui/select";
 import { confirmDirectOrderAction } from "@/lib/actions/direct-order";
 import { formatPHP } from "@/lib/utils";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { getEstimatedShippingFee } from "@/lib/shipping";
 import { BasketItemsList } from "@/components/basket/BasketItemsList";
 import {
   BasketPaymentSection,
@@ -29,19 +31,14 @@ async function uploadToCloudinary(
   file: File,
   category: "purchase_order" | "proof_of_payment"
 ): Promise<{ success: boolean; ref?: UploadedFileRef; error?: string }> {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("category", category);
-
-  const res = await fetch("/api/uploads/cloudinary", { method: "POST", body: formData });
-  const data = await res.json();
-  if (res.ok && data.success && data.url) {
+  const result = await uploadFileToCloudinary(file, category);
+  if (result.success && result.url) {
     return {
       success: true,
-      ref: { url: data.url, publicId: data.publicId || null, fileName: file.name },
+      ref: { url: result.url, publicId: result.publicId || null, fileName: file.name },
     };
   }
-  return { success: false, error: data.error };
+  return { success: false, error: result.error };
 }
 
 export default function BasketPage() {
@@ -117,14 +114,7 @@ export default function BasketPage() {
   const hasCustomItems = items.some((i) => i.isCustom || i.productId === "custom");
   const effectivePaymentTiming = hasCustomItems ? "pay_after_review" : paymentTiming;
 
-  const estimatedShippingFee =
-    shippingRegion === "Metro Manila"
-      ? 150
-      : shippingRegion.includes("Luzon")
-      ? 250
-      : shippingRegion.includes("Visayas")
-      ? 350
-      : 400;
+  const estimatedShippingFee = getEstimatedShippingFee(shippingRegion);
 
   const estimatedGrandTotal = estimatedTotal + estimatedShippingFee;
 

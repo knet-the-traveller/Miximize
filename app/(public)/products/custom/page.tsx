@@ -15,7 +15,7 @@ import {
 } from "@/components/products/ReferenceImagesUploader";
 import { ProductColorSelector } from "@/components/products/ProductColorSelector";
 import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 import {
   EVENT_OPTIONS,
   ProductEventFields,

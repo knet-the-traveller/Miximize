@@ -1,4 +1,4 @@
-import { and, desc, isNotNull, ne } from "drizzle-orm";
+import { and, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { orders } from "@/lib/db/schema";
 
@@ -105,43 +105,45 @@ function summarizeItems(itemsSnapshot: any): string {
  */
 export async function getPublicVerifiedReviews(limit = 6): Promise<PublicReviewsSummary> {
   try {
-    const rows = await db
-      .select({
-        id: orders.id,
-        customerName: orders.customerName,
-        company: orders.company,
-        itemsSnapshot: orders.itemsSnapshot,
-        customerReview: orders.customerReview,
-      })
-      .from(orders)
-      .where(and(isNotNull(orders.customerReview), ne(orders.status, "Cancelled")))
-      .orderBy(desc(orders.updatedAt));
-
-    const valid = rows
-      .filter((row) => row.customerReview && Number(row.customerReview.rating) >= 1)
-      .sort((a, b) => {
-        const aTime = new Date(a.customerReview?.submittedAt || 0).getTime();
-        const bTime = new Date(b.customerReview?.submittedAt || 0).getTime();
-        return bTime - aTime;
-      });
-
-    const totalCount = valid.length;
-    const averageRating =
-      totalCount > 0
-        ? Math.round(
-            (valid.reduce((sum, r) => sum + Number(r.customerReview?.rating || 0), 0) /
-              totalCount) *
-              10
-          ) / 10
-        : 0;
-
-    const approvedReviews = valid.filter(
-      (r) =>
-        r.customerReview?.approvedForPublic === true &&
-        !r.customerReview?.commentRemovedAt
+    const baseValidCondition = and(
+      isNotNull(orders.customerReview),
+      ne(orders.status, "Cancelled"),
+      sql`(${orders.customerReview}->>'rating')::numeric >= 1`
     );
 
-    const realReviews: PublicOrderReview[] = approvedReviews.slice(0, limit).map((row) => {
+    const [statsRows, approvedRows] = await Promise.all([
+      db
+        .select({
+          totalCount: sql<number>`count(*)::int`,
+          avgRating: sql<number>`coalesce(avg((${orders.customerReview}->>'rating')::numeric), 0)::double precision`,
+        })
+        .from(orders)
+        .where(baseValidCondition),
+      db
+        .select({
+          id: orders.id,
+          customerName: orders.customerName,
+          company: orders.company,
+          itemsSnapshot: orders.itemsSnapshot,
+          customerReview: orders.customerReview,
+        })
+        .from(orders)
+        .where(
+          and(
+            baseValidCondition,
+            sql`(${orders.customerReview}->>'approvedForPublic')::boolean = true`,
+            sql`coalesce(${orders.customerReview}->>'commentRemovedAt', '') = ''`
+          )
+        )
+        .orderBy(sql`coalesce(${orders.customerReview}->>'submittedAt', '') DESC`)
+        .limit(limit),
+    ]);
+
+    const totalCount = statsRows[0]?.totalCount || 0;
+    const averageRating =
+      totalCount > 0 ? Math.round(Number(statsRows[0]?.avgRating || 0) * 10) / 10 : 0;
+
+    const realReviews: PublicOrderReview[] = approvedRows.map((row) => {
       const review = row.customerReview!;
       const cleanComment = review.commentRemovedAt ? "" : (review.comment || "").trim();
       return {

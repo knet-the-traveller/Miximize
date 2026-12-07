@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Download, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate, formatEventType } from "@/lib/utils";
@@ -171,15 +171,17 @@ export function AdminQuotationsTab({
     }
   };
 
-  const filteredQuotes = quotationsList.filter((q) => {
+  const filteredQuotes = useMemo(() => {
     const query = quoteSearch.toLowerCase();
-    const matchesSearch =
-      q.id?.toLowerCase().includes(query) ||
-      q.customerName?.toLowerCase().includes(query) ||
-      q.company?.toLowerCase().includes(query);
-    const matchesStatus = quoteStatusFilter === "all" || q.status === quoteStatusFilter;
-    return matchesSearch && matchesStatus;
-  });
+    return quotationsList.filter((q) => {
+      const matchesSearch =
+        q.id?.toLowerCase().includes(query) ||
+        q.customerName?.toLowerCase().includes(query) ||
+        q.company?.toLowerCase().includes(query);
+      const matchesStatus = quoteStatusFilter === "all" || q.status === quoteStatusFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [quotationsList, quoteSearch, quoteStatusFilter]);
 
   return (
     <div className="space-y-6">

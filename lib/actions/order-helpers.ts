@@ -41,12 +41,7 @@ export async function generateNextOrderId(): Promise<{ orderId: string; invoiceI
   };
 }
 
-export function getEstimatedShippingFee(region: string): number {
-  if (region === "Metro Manila") return 150;
-  if (region.includes("Luzon")) return 250;
-  if (region.includes("Visayas")) return 350;
-  return 400;
-}
+export { getEstimatedShippingFee } from "@/lib/shipping";
 
 /**
  * Generates the customer-facing inquiry reference paired with an order/quotation request.

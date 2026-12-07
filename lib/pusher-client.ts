@@ -36,7 +36,7 @@ export function disconnectPusherClient(
   try {
     channel?.unbind_all?.();
     const state = pusher.connection?.state;
-    if (state === "connected" || state === "connecting") {
+    if (state !== "disconnected") {
       pusher.disconnect();
     }
   } catch {

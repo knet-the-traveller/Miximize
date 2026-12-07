@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import { BRAND_ASSETS, FALLBACK_PRODUCTS } from "@/lib/products";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   LayoutDashboard,
   FileSpreadsheet,
@@ -11,10 +10,7 @@ import {
   Users,
   MessageSquare,
   AlertTriangle,
-  LogOut,
-  Menu,
   Star,
-  X,
 } from "lucide-react";
 import {
   getAdminOverviewAction,
@@ -23,11 +19,11 @@ import {
   getAdminConversationsAction,
 } from "@/lib/actions/admin";
 import { getAdminsAction } from "@/lib/actions/admin-users";
-import { signOut } from "@/lib/auth/client";
 import { getQuotationsAction } from "@/lib/actions/quotations";
 import { getOrdersAction } from "@/lib/actions/orders";
 import { getProductsAction } from "@/lib/actions/products";
 import { EMPTY_METRICS, type AdminMetrics, type AdminTabId, type SelectedThread } from "@/components/admin/types";
+import { AdminSidebar, type AdminNavItem } from "@/components/admin/AdminSidebar";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import { AdminQuotationsTab } from "@/components/admin/AdminQuotationsTab";
 import { AdminOrdersTab } from "@/components/admin/AdminOrdersTab";
@@ -37,8 +33,10 @@ import { AdminUsersTab } from "@/components/admin/AdminUsersTab";
 import { AdminInquiriesTab } from "@/components/admin/AdminInquiriesTab";
 import { AdminReviewsTab } from "@/components/admin/AdminReviewsTab";
 import { AdminPaymentVerifyDialog } from "@/components/admin/AdminOrderActionDialogs";
-import { subscribeClientRealtime } from "@/lib/client-realtime";
-import { createPusherClient, disconnectPusherClient } from "@/lib/pusher-client";
+import {
+  useRealtimeChannel,
+  type RealtimeConnectionState,
+} from "@/hooks/use-realtime-channel";
 
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
@@ -46,7 +44,7 @@ export default function AdminPage() {
   const [metrics, setMetrics] = useState<AdminMetrics>(EMPTY_METRICS);
   const [quotationsList, setQuotationsList] = useState<any[]>([]);
   const [ordersList, setOrdersList] = useState<any[]>([]);
-  const [productsList, setProductsList] = useState<any[]>(FALLBACK_PRODUCTS);
+  const [productsList, setProductsList] = useState<any[]>([]);
   const [faqsList, setFaqsList] = useState<any[]>([]);
   const [adminsList, setAdminsList] = useState<any[]>([]);
   const [currentAdminId, setCurrentAdminId] = useState<string | null>(null);
@@ -58,15 +56,21 @@ export default function AdminPage() {
   const [selectedThread, setSelectedThread] = useState<SelectedThread | null>(null);
   const [paymentVerifyOrder, setPaymentVerifyOrder] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [inquiriesLoading, setInquiriesLoading] = useState(false);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [adminsLoaded, setAdminsLoaded] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [realtimeState, setRealtimeState] = useState<"connecting" | "live" | "fallback">("connecting");
+  const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>("connecting");
 
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const knownQuotationIdsRef = useRef<Set<string>>(new Set());
   const refreshInFlightRef = useRef<boolean>(false);
   const queuedDomainsRef = useRef<Set<"order" | "quotation" | "inquiry" | "all">>(new Set());
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastVisibilitySyncRef = useRef<number>(0);
+  const loadedResourcesRef = useRef<Set<string>>(new Set());
+  const loadingResourcesRef = useRef<Set<string>>(new Set());
+  const refreshSeqRef = useRef<number>(0);
+  const lastLocalRefreshAtRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     knownOrderIdsRef.current = new Set(
@@ -88,117 +92,200 @@ export default function AdminPage() {
     }
   }, [ordersList, paymentVerifyOrder]);
 
-  const refreshDomains = async (domains: Set<"order" | "quotation" | "inquiry" | "all">) => {
-    if (refreshInFlightRef.current) {
-      domains.forEach((d) => queuedDomainsRef.current.add(d));
-      return;
-    }
+  const ensureTabLoaded = useCallback(async (tab: AdminTabId) => {
+    const loaded = loadedResourcesRef.current;
+    const inFlight = loadingResourcesRef.current;
 
-    refreshInFlightRef.current = true;
-    const isAll = domains.has("all");
-    const needOrders = isAll || domains.has("order");
-    const needQuotes = isAll || domains.has("quotation");
-    const needInquiries = isAll || domains.has("inquiry");
+    const needed: string[] = [];
+    if (tab === "quotations") needed.push("quotations");
+    if (tab === "orders" || tab === "reviews") needed.push("orders");
+    if (tab === "products") needed.push("products");
+    if (tab === "faqs") needed.push("faqs");
+    if (tab === "admins") needed.push("admins");
+    if (tab === "inquiries") needed.push("inquiries", "conversations", "orders");
+
+    const toFetch = needed.filter((key) => !loaded.has(key) && !inFlight.has(key));
+    if (toFetch.length === 0) return;
+
+    toFetch.forEach((key) => inFlight.add(key));
+    if (tab === "inquiries") setInquiriesLoading(true);
 
     try {
-      const [overviewRes, ordersRes, quotesRes, inqRes, convRes] = await Promise.all([
-        getAdminOverviewAction(),
-        needOrders ? getOrdersAction() : Promise.resolve(null),
-        needQuotes ? getQuotationsAction() : Promise.resolve(null),
-        needInquiries ? getInquiriesAdminAction() : Promise.resolve(null),
-        needOrders || needQuotes || needInquiries
-          ? getAdminConversationsAction()
-          : Promise.resolve(null),
-      ]);
+      const results = await Promise.all(
+        toFetch.map(async (key) => {
+          switch (key) {
+            case "quotations":
+              return [key, await getQuotationsAction()] as const;
+            case "orders":
+              return [key, await getOrdersAction()] as const;
+            case "products":
+              return [key, await getProductsAction()] as const;
+            case "faqs":
+              return [key, await getFaqsAdminAction()] as const;
+            case "admins":
+              return [key, await getAdminsAction()] as const;
+            case "inquiries":
+              return [key, await getInquiriesAdminAction()] as const;
+            case "conversations":
+              return [key, await getAdminConversationsAction()] as const;
+            default:
+              return [key, null] as const;
+          }
+        })
+      );
 
-      if (overviewRes?.metrics) setMetrics(overviewRes.metrics);
-      if (ordersRes?.orders) setOrdersList(ordersRes.orders);
-      if (quotesRes?.quotations) setQuotationsList(quotesRes.quotations);
-      if (inqRes?.inquiries) setInquiriesList(inqRes.inquiries);
-      if (convRes?.orderThreads) setOrderThreads(convRes.orderThreads);
-      if (convRes?.quotationThreads) setQuotationThreads(convRes.quotationThreads);
+      for (const [key, res] of results) {
+        inFlight.delete(key);
+        if (!res) continue;
+
+        if (key === "quotations" && (res as any)?.quotations) {
+          setQuotationsList((res as any).quotations);
+          loaded.add(key);
+        } else if (key === "orders" && (res as any)?.orders) {
+          setOrdersList((res as any).orders);
+          setOrdersLoaded(true);
+          loaded.add(key);
+        } else if (key === "products" && Array.isArray(res)) {
+          if (res.length > 0) setProductsList(res);
+          loaded.add(key);
+        } else if (key === "faqs" && (res as any)?.faqs) {
+          setFaqsList((res as any).faqs);
+          loaded.add(key);
+        } else if (key === "admins" && (res as any)?.admins) {
+          setAdminsList((res as any).admins);
+          setCurrentAdminId((res as any).currentAdminId || null);
+          setSuperAdminId((res as any).superAdminId || null);
+          setIsSuperAdmin(Boolean((res as any).isSuperAdmin));
+          setAdminsLoaded(true);
+          loaded.add(key);
+        } else if (key === "inquiries" && (res as any)?.inquiries) {
+          setInquiriesList((res as any).inquiries);
+          loaded.add(key);
+        } else if (key === "conversations") {
+          const convRes = res as any;
+          if (convRes?.orderThreads) {
+            setOrderThreads(convRes.orderThreads);
+          }
+          if (convRes?.quotationThreads) {
+            setQuotationThreads(convRes.quotationThreads);
+          }
+          setSelectedThread((prev) => {
+            if (prev) return prev;
+            if (convRes?.orderThreads?.length > 0) {
+              return { kind: "order", id: convRes.orderThreads[0].id };
+            }
+            if (convRes?.quotationThreads?.length > 0) {
+              return { kind: "quotation", id: convRes.quotationThreads[0].id };
+            }
+            return null;
+          });
+          loaded.add(key);
+        }
+      }
     } catch {
-      // ignore transient background refresh errors
+      toFetch.forEach((key) => inFlight.delete(key));
     } finally {
-      refreshInFlightRef.current = false;
-      if (queuedDomainsRef.current.size > 0) {
-        const next = new Set(queuedDomainsRef.current);
-        queuedDomainsRef.current.clear();
-        void refreshDomains(next);
-      }
+      if (tab === "inquiries") setInquiriesLoading(false);
     }
-  };
+  }, []);
 
-  const scheduleDomainRefresh = (domain: "order" | "quotation" | "inquiry" | "all") => {
-    queuedDomainsRef.current.add(domain);
-    if (debounceTimerRef.current) return;
-    debounceTimerRef.current = setTimeout(() => {
-      debounceTimerRef.current = null;
-      const batch = new Set(queuedDomainsRef.current);
-      queuedDomainsRef.current.clear();
-      if (batch.size > 0) {
-        void refreshDomains(batch);
+  const refreshDomains = useCallback(
+    async (domains: Set<"order" | "quotation" | "inquiry" | "all">) => {
+      if (refreshInFlightRef.current) {
+        domains.forEach((d) => queuedDomainsRef.current.add(d));
+        return;
       }
-    }, 350);
-  };
 
-  const silentReload = async () => {
-    await refreshDomains(new Set(["all"]));
-  };
+      refreshInFlightRef.current = true;
+      const seq = ++refreshSeqRef.current;
+      const loaded = loadedResourcesRef.current;
+      const isAll = domains.has("all");
+      const needOrders = (isAll || domains.has("order")) && loaded.has("orders");
+      const needQuotes = (isAll || domains.has("quotation")) && loaded.has("quotations");
+      const needInquiries = (isAll || domains.has("inquiry")) && loaded.has("inquiries");
+      const needConversations =
+        (isAll || domains.has("order") || domains.has("quotation") || domains.has("inquiry")) &&
+        loaded.has("conversations");
 
-  const loadData = async () => {
-    setLoading(true);
-    setAuthError(null);
-    try {
-      const [overviewRes, quotesRes, ordersRes, prodsRes, faqsRes, adminsRes, inqRes, convRes] =
-        await Promise.all([
+      try {
+        const [overviewRes, ordersRes, quotesRes, inqRes, convRes] = await Promise.all([
           getAdminOverviewAction(),
-          getQuotationsAction(),
-          getOrdersAction(),
-          getProductsAction(),
-          getFaqsAdminAction(),
-          getAdminsAction(),
-          getInquiriesAdminAction(),
-          getAdminConversationsAction(),
+          needOrders ? getOrdersAction() : Promise.resolve(null),
+          needQuotes ? getQuotationsAction() : Promise.resolve(null),
+          needInquiries ? getInquiriesAdminAction() : Promise.resolve(null),
+          needConversations ? getAdminConversationsAction() : Promise.resolve(null),
         ]);
 
-      const firstError =
-        (!overviewRes?.success && (overviewRes as any)?.error) ||
-        (!convRes?.success && convRes?.error) ||
-        (!inqRes?.success && inqRes?.error) ||
-        null;
-      if (firstError) setAuthError(firstError);
+        if (seq !== refreshSeqRef.current) return;
 
-      if (overviewRes?.metrics) setMetrics(overviewRes.metrics);
-      if (quotesRes?.quotations) setQuotationsList(quotesRes.quotations);
-      if (ordersRes?.orders) setOrdersList(ordersRes.orders);
-      if (Array.isArray(prodsRes) && prodsRes.length > 0) setProductsList(prodsRes);
-      if (faqsRes?.faqs) setFaqsList(faqsRes.faqs);
-      if (adminsRes?.admins) {
-        setAdminsList(adminsRes.admins);
-        setCurrentAdminId(adminsRes.currentAdminId || null);
-        setSuperAdminId(adminsRes.superAdminId || null);
-        setIsSuperAdmin(Boolean(adminsRes.isSuperAdmin));
+        if (overviewRes?.metrics) setMetrics(overviewRes.metrics);
+        if (ordersRes?.orders) setOrdersList(ordersRes.orders);
+        if (quotesRes?.quotations) setQuotationsList(quotesRes.quotations);
+        if (inqRes?.inquiries) setInquiriesList(inqRes.inquiries);
+        if (convRes?.orderThreads) setOrderThreads(convRes.orderThreads);
+        if (convRes?.quotationThreads) setQuotationThreads(convRes.quotationThreads);
+      } catch {
+        // ignore transient background refresh errors
+      } finally {
+        refreshInFlightRef.current = false;
+        if (queuedDomainsRef.current.size > 0) {
+          const next = new Set(queuedDomainsRef.current);
+          queuedDomainsRef.current.clear();
+          void refreshDomains(next);
+        }
       }
-      if (inqRes?.inquiries) setInquiriesList(inqRes.inquiries);
-      if (convRes?.orderThreads) {
-        setOrderThreads(convRes.orderThreads);
-        setSelectedThread((prev) =>
-          prev ||
-          (convRes.orderThreads.length > 0
-            ? { kind: "order", id: convRes.orderThreads[0].id }
-            : null)
-        );
+    },
+    []
+  );
+
+  const scheduleDomainRefresh = useCallback(
+    (domain: "order" | "quotation" | "inquiry" | "all") => {
+      queuedDomainsRef.current.add(domain);
+      if (debounceTimerRef.current) return;
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        const batch = new Set(queuedDomainsRef.current);
+        queuedDomainsRef.current.clear();
+        if (batch.size > 0) {
+          void refreshDomains(batch);
+        }
+      }, 350);
+    },
+    [refreshDomains]
+  );
+
+  const reloadDomain = useCallback(
+    async (domain: "order" | "quotation" | "inquiry" | "all") => {
+      const now = Date.now();
+      lastLocalRefreshAtRef.current[domain] = now;
+      if (domain === "all") {
+        lastLocalRefreshAtRef.current.order = now;
+        lastLocalRefreshAtRef.current.quotation = now;
+        lastLocalRefreshAtRef.current.inquiry = now;
       }
-      if (convRes?.quotationThreads) {
-        setQuotationThreads(convRes.quotationThreads);
-        setSelectedThread((prev) =>
-          prev ||
-          ((!convRes?.orderThreads || convRes.orderThreads.length === 0) &&
-          convRes.quotationThreads.length > 0
-            ? { kind: "quotation", id: convRes.quotationThreads[0].id }
-            : null)
-        );
+      await refreshDomains(new Set([domain]));
+    },
+    [refreshDomains]
+  );
+
+  const reloadOrders = useCallback(() => reloadDomain("order"), [reloadDomain]);
+  const reloadQuotations = useCallback(() => reloadDomain("quotation"), [reloadDomain]);
+  const reloadAll = useCallback(() => reloadDomain("all"), [reloadDomain]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setAuthError(null);
+    loadedResourcesRef.current.clear();
+    loadingResourcesRef.current.clear();
+    setOrdersLoaded(false);
+    setAdminsLoaded(false);
+    try {
+      const overviewRes = await getAdminOverviewAction();
+      if (!overviewRes?.success && (overviewRes as any)?.error) {
+        setAuthError((overviewRes as any).error);
+      }
+      if (overviewRes?.metrics) {
+        setMetrics(overviewRes.metrics);
       }
     } catch (err: any) {
       console.error("Admin load error:", err);
@@ -206,39 +293,48 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
 
-  // Subscribe to live chat & order/quotation/inquiry push events via SSE + Postgres LISTEN/NOTIFY (zero polling)
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
   useEffect(() => {
     if (loading || authError) return;
-    let cancelled = false;
-    let hasConnectedOnce = false;
+    void ensureTabLoaded(activeTab);
+  }, [activeTab, loading, authError, ensureTabLoaded]);
 
-    const appendMessageToThreads = (threads: any[], targetId: string, incoming: any): any[] => {
-      let found = false;
-      const next = threads.map((t) => {
-        if (String(t.id).trim().toUpperCase() !== targetId) return t;
-        found = true;
-        const existing = Array.isArray(t.messages) ? t.messages : [];
-        if (existing.some((m: any) => m.id === incoming.id)) return t;
-        return {
-          ...t,
-          messages: [...existing, incoming],
-          lastActivityAt: incoming.createdAt,
-        };
-      });
-      if (!found) return threads;
-      return next.sort(
-        (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
-      );
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
     };
+  }, []);
 
-    const handleRealtimePayload = (payload: any) => {
-      if (cancelled || !payload) return;
+  const handleRealtimePayload = useCallback(
+    (payload: any) => {
+      if (!payload) return;
+
+      const appendMessageToThreads = (threads: any[], targetId: string, incoming: any): any[] => {
+        let found = false;
+        const next = threads.map((t) => {
+          if (String(t.id).trim().toUpperCase() !== targetId) return t;
+          found = true;
+          const existing = Array.isArray(t.messages) ? t.messages : [];
+          if (existing.some((m: any) => m.id === incoming.id)) return t;
+          return {
+            ...t,
+            messages: [...existing, incoming],
+            lastActivityAt: incoming.createdAt,
+          };
+        });
+        if (!found) return threads;
+        return next.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
+      };
 
       if (payload.type === "entity_updated") {
         const domain =
@@ -247,6 +343,10 @@ export default function AdminPage() {
           payload.domain === "inquiry"
             ? payload.domain
             : "all";
+        const lastLocal = lastLocalRefreshAtRef.current[domain] || 0;
+        if (Date.now() - lastLocal < 1200) {
+          return;
+        }
         scheduleDomainRefresh(domain);
         return;
       }
@@ -283,98 +383,39 @@ export default function AdminPage() {
           });
         }
       }
-    };
+    },
+    [scheduleDomainRefresh]
+  );
 
-    const pusher = createPusherClient();
-    let es: EventSource | null = null;
-    let pusherChannel: any = null;
-    let pusherSubscribedOnce = false;
+  const handleRealtimeSyncAll = useCallback(() => {
+    scheduleDomainRefresh("all");
+  }, [scheduleDomainRefresh]);
 
-    const startSseFallback = () => {
-      if (es || cancelled) return;
-      setRealtimeState("fallback");
-      es = new EventSource("/api/chat/stream?scope=admin");
+  useRealtimeChannel({
+    enabled: !loading && !authError,
+    channelName: "private-admin",
+    logLabel: "Admin",
+    onEvent: handleRealtimePayload,
+    onReconnect: handleRealtimeSyncAll,
+    onVisibilitySync: handleRealtimeSyncAll,
+    onStateChange: setRealtimeState,
+  });
 
-      es.onopen = () => {
-        if (cancelled) return;
-        if (hasConnectedOnce) {
-          scheduleDomainRefresh("all");
-        }
-        hasConnectedOnce = true;
-      };
+  const pendingReviewsCount = useMemo(() => {
+    if (!ordersLoaded) return metrics.pendingReviewsCount ?? 0;
+    return ordersList.filter(
+      (o) =>
+        o.customerReview &&
+        !o.customerReview.approvedForPublic &&
+        !o.customerReview.commentRemovedAt
+    ).length;
+  }, [ordersLoaded, ordersList, metrics.pendingReviewsCount]);
 
-      es.onmessage = (event) => {
-        if (cancelled) return;
-        try {
-          handleRealtimePayload(JSON.parse(event.data));
-        } catch {
-          // ignore malformed frames
-        }
-      };
-    };
+  const effectiveAdminsCount = adminsLoaded
+    ? adminsList.length
+    : metrics.adminsCount ?? adminsList.length;
 
-    if (pusher) {
-      pusherChannel = pusher.subscribe("private-admin");
-      pusherChannel.bind("pusher:subscription_succeeded", () => {
-        if (cancelled) return;
-        setRealtimeState("live");
-        if (pusherSubscribedOnce) {
-          scheduleDomainRefresh("all");
-        }
-        pusherSubscribedOnce = true;
-      });
-      pusherChannel.bind("pusher:subscription_error", (err: any) => {
-        console.error("Admin Pusher subscription failed, falling back to SSE:", err);
-        startSseFallback();
-      });
-      pusherChannel.bind("realtime-event", (payload: any) => {
-        handleRealtimePayload(payload);
-      });
-    } else {
-      startSseFallback();
-    }
-
-    const unsubBroadcast = subscribeClientRealtime((event) => {
-      handleRealtimePayload(event);
-    });
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== "visible") return;
-      if (pusher?.connection.state === "connected") return;
-      const now = Date.now();
-      if (now - lastVisibilitySyncRef.current < 15000) return;
-      lastVisibilitySyncRef.current = now;
-      scheduleDomainRefresh("all");
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      cancelled = true;
-      unsubBroadcast();
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      es?.close();
-      disconnectPusherClient(pusher, pusherChannel);
-    };
-  }, [loading, authError]);
-
-  const pendingReviewsCount = ordersList.filter(
-    (o) =>
-      o.customerReview &&
-      !o.customerReview.approvedForPublic &&
-      !o.customerReview.commentRemovedAt
-  ).length;
-
-  const navItems: {
-    id: AdminTabId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-  }[] = [
+  const navItems: AdminNavItem[] = [
     { id: "overview", label: "Overview & Metrics", icon: LayoutDashboard },
     { id: "quotations", label: "Quotations", icon: FileSpreadsheet, badge: metrics.pendingQuotes },
     { id: "orders", label: "Orders & Timeline", icon: Package, badge: metrics.activeOrders },
@@ -389,204 +430,16 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-white flex flex-col md:flex-row">
-      {/* MOBILE TOP BAR (< md) */}
-      <header className="sticky top-0 z-40 md:hidden bg-neutral-900 text-white border-b border-neutral-800 px-4 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src={BRAND_ASSETS.logo}
-            alt="Miximize"
-            className="w-8 h-8 object-cover border border-neutral-700 shrink-0"
-          />
-          <div className="min-w-0">
-            <h2 className="font-serif text-base font-semibold text-white leading-tight truncate">
-              {activeNavLabel}
-            </h2>
-            <p className="text-[9px] uppercase tracking-[0.16em] text-accent flex items-center gap-1.5">
-              <span>Miximize Admin</span>
-              <span
-                className={`inline-block w-1.5 h-1.5 rounded-full ${
-                  realtimeState === "live"
-                    ? "bg-emerald-400"
-                    : realtimeState === "fallback"
-                    ? "bg-amber-400"
-                    : "bg-neutral-500"
-                }`}
-              />
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen((prev) => !prev)}
-          aria-label="Toggle admin navigation"
-          className="p-2 text-white shrink-0"
-        >
-          {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
-      </header>
-
-      {/* MOBILE SLIDE-OVER DRAWER (< md) */}
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
-            onClick={() => setMobileNavOpen(false)}
-          />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-neutral-900 text-white h-full flex flex-col justify-between border-r border-neutral-800 overflow-y-auto shadow-2xl">
-            <div>
-              <div className="p-4 border-b border-neutral-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <img
-                    src={BRAND_ASSETS.logo}
-                    alt="Miximize"
-                    className="w-9 h-9 object-cover border border-neutral-700"
-                  />
-                  <div>
-                    <h2 className="font-serif text-lg font-semibold text-white leading-tight">
-                      Admin Console
-                    </h2>
-                    <p className="text-[10px] uppercase tracking-[0.16em] text-accent">
-                      Miximize Operations
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileNavOpen(false)}
-                  aria-label="Close navigation"
-                  className="p-1.5 text-neutral-400 hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <nav className="p-3 space-y-1">
-                {navItems.map((tab) => {
-                  const Icon = tab.icon;
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => {
-                        setActiveTab(tab.id);
-                        setMobileNavOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                        isActive
-                          ? "bg-accent text-white font-semibold"
-                          : "text-neutral-300 hover:bg-neutral-800 hover:text-white"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <Icon className="w-4 h-4" />
-                        <span>{tab.label}</span>
-                      </div>
-                      {tab.badge && tab.badge > 0 ? (
-                        <span className={`text-xs px-2 py-0.5 ${isActive ? "text-white" : "text-accent"}`}>
-                          {tab.badge}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            <div className="p-3 border-t border-neutral-800">
-              <button
-                onClick={async () => {
-                  await signOut();
-                  window.location.href = "/admin/login";
-                }}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white transition"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Logout</span>
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {/* DESKTOP SIDEBAR NAVIGATION (md+) */}
-      <aside className="hidden md:flex md:w-64 bg-neutral-900 text-white shrink-0 flex-col justify-between border-r border-neutral-800 sticky top-0 self-start h-screen overflow-y-auto">
-        <div>
-          <div className="p-6 border-b border-neutral-800">
-            <div className="flex items-center gap-3">
-              <img
-                src={BRAND_ASSETS.logo}
-                alt="Miximize"
-                className="w-10 h-10 object-cover border border-neutral-700"
-              />
-              <div>
-                <h2 className="font-serif text-xl font-semibold text-white leading-tight tracking-wide">
-                  Admin Console
-                </h2>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-accent mt-0.5 flex items-center gap-1.5">
-                  <span>Miximize Operations</span>
-                  <span
-                    className={`inline-block w-1.5 h-1.5 rounded-full ${
-                      realtimeState === "live"
-                        ? "bg-emerald-400"
-                        : realtimeState === "fallback"
-                        ? "bg-amber-400"
-                        : "bg-neutral-500"
-                    }`}
-                    title={
-                      realtimeState === "live"
-                        ? "Realtime connected (Pusher)"
-                        : realtimeState === "fallback"
-                        ? "Realtime fallback (SSE)"
-                        : "Connecting realtime..."
-                    }
-                  />
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <nav className="p-3 space-y-1">
-            {navItems.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                    isActive
-                      ? "bg-accent text-white font-semibold"
-                      : "text-neutral-300 hover:bg-neutral-800 hover:text-white"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Icon className="w-4 h-4" />
-                    <span>{tab.label}</span>
-                  </div>
-                  {tab.badge && tab.badge > 0 ? (
-                    <span className={`text-xs px-2 py-0.5 ${isActive ? "text-white" : "text-accent"}`}>
-                      {tab.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="p-3 border-t border-neutral-800">
-          <button
-            onClick={async () => {
-              await signOut();
-              window.location.href = "/admin/login";
-            }}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white transition"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout</span>
-          </button>
-        </div>
-      </aside>
+      <AdminSidebar
+        navItems={navItems}
+        activeTab={activeTab}
+        activeNavLabel={activeNavLabel}
+        mobileNavOpen={mobileNavOpen}
+        realtimeState={realtimeState}
+        onSelectTab={setActiveTab}
+        onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
+        onCloseMobileNav={() => setMobileNavOpen(false)}
+      />
 
       {/* MAIN VIEWPORT */}
       <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl mx-auto w-full min-w-0 overflow-x-hidden">
@@ -606,7 +459,7 @@ export default function AdminPage() {
         )}
 
         {activeTab === "overview" && (
-          <AdminOverviewTab metrics={metrics} adminsCount={adminsList.length} />
+          <AdminOverviewTab metrics={metrics} adminsCount={effectiveAdminsCount} />
         )}
 
         {activeTab === "quotations" && (
@@ -614,7 +467,7 @@ export default function AdminPage() {
             quotationsList={quotationsList}
             setQuotationsList={setQuotationsList}
             setOrdersList={setOrdersList}
-            onReload={silentReload}
+            onReload={reloadQuotations}
           />
         )}
 
@@ -628,7 +481,7 @@ export default function AdminPage() {
               setSelectedThread({ kind: "order", id: orderId });
               setActiveTab("inquiries");
             }}
-            onReload={silentReload}
+            onReload={reloadOrders}
           />
         )}
 
@@ -670,8 +523,8 @@ export default function AdminPage() {
             ordersList={ordersList}
             inquiriesList={inquiriesList}
             setInquiriesList={setInquiriesList}
-            loading={loading}
-            onReload={silentReload}
+            loading={loading || inquiriesLoading}
+            onReload={reloadAll}
             onOpenPaymentVerify={setPaymentVerifyOrder}
           />
         )}
@@ -680,7 +533,7 @@ export default function AdminPage() {
       <AdminPaymentVerifyDialog
         order={paymentVerifyOrder}
         onClose={() => setPaymentVerifyOrder(null)}
-        onReload={silentReload}
+        onReload={reloadOrders}
       />
     </div>
   );

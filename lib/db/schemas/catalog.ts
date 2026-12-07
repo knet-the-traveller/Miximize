@@ -26,26 +26,23 @@ export const profiles = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => ({
-    userIdIdx: index("profiles_user_id_idx").on(table.userId),
-    emailIdx: index("profiles_email_idx").on(table.email),
     roleIdx: index("profiles_role_idx").on(table.role),
+    roleActiveCreatedIdx: index("profiles_role_revoked_created_idx").on(
+      table.role,
+      table.accessRevokedAt,
+      table.createdAt
+    ),
   })
 );
 
-export const categories = pgTable(
-  "categories",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    name: text("name").notNull().unique(),
-    slug: text("slug").notNull().unique(),
-    description: text("description"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => ({
-    slugIdx: index("categories_slug_idx").on(table.slug),
-  })
-);
+export const categories = pgTable("categories", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const products = pgTable(
   "products",

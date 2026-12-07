@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { PublicReviewsSummary } from "@/lib/reviews";
@@ -9,17 +9,24 @@ interface VerifiedReviewsSectionProps {
   summary: PublicReviewsSummary;
 }
 
+const SCROLL_PX_PER_SEC = 45; // Matches 0.75px/frame at 60fps
+
 export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps) {
   const { reviews, totalCount, averageRating } = summary;
   const sectionRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const halfWidthRef = useRef<number>(0);
+  const startXRef = useRef<number>(0);
+  const startScrollLeftRef = useRef<number>(0);
+
   const [isVisible, setIsVisible] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [startScrollLeft, setStartScrollLeft] = useState(0);
 
-  const duplicatedReviews = reviews.length > 0 ? [...reviews, ...reviews] : [];
+  const duplicatedReviews = useMemo(
+    () => (reviews.length > 0 ? [...reviews, ...reviews] : []),
+    [reviews]
+  );
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -33,22 +40,45 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
     if (node) observer.observe(node);
 
     return () => {
-      if (node) observer.unobserve(node);
+      observer.disconnect();
     };
   }, []);
 
   useEffect(() => {
-    if (!isVisible || reviews.length === 0) return;
+    const node = scrollRef.current;
+    if (!node) return;
+    const measure = () => {
+      halfWidthRef.current = node.scrollWidth / 2;
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [reviews.length]);
+
+  useEffect(() => {
+    if (!isVisible || isHovered || isDragging || reviews.length === 0) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
 
     let animationFrameId: number;
+    let lastTime: number | null = null;
 
-    const scroll = () => {
-      if (scrollRef.current && !isHovered && !isDragging) {
-        scrollRef.current.scrollLeft += 0.75;
-
-        if (scrollRef.current.scrollLeft >= scrollRef.current.scrollWidth / 2) {
-          scrollRef.current.scrollLeft = 0;
+    const scroll = (now: number) => {
+      const node = scrollRef.current;
+      if (node) {
+        if (lastTime !== null) {
+          const dt = Math.min(now - lastTime, 100) / 1000;
+          const next = node.scrollLeft + SCROLL_PX_PER_SEC * dt;
+          const halfWidth = halfWidthRef.current || node.scrollWidth / 2;
+          node.scrollLeft = halfWidth > 0 && next >= halfWidth ? next - halfWidth : next;
         }
+        lastTime = now;
       }
       animationFrameId = requestAnimationFrame(scroll);
     };
@@ -58,35 +88,11 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
     return () => cancelAnimationFrame(animationFrameId);
   }, [isVisible, isHovered, isDragging, reviews.length]);
 
-  useEffect(() => {
-    const handleWheel = (e: WheelEvent) => {
-      if (scrollRef.current && isHovered) {
-        e.preventDefault();
-        scrollRef.current.scrollLeft += e.deltaY;
-
-        if (scrollRef.current.scrollLeft >= scrollRef.current.scrollWidth / 2) {
-          scrollRef.current.scrollLeft = 0;
-        } else if (scrollRef.current.scrollLeft <= 0) {
-          scrollRef.current.scrollLeft = scrollRef.current.scrollWidth / 2;
-        }
-      }
-    };
-
-    const node = scrollRef.current;
-    if (node) {
-      node.addEventListener("wheel", handleWheel, { passive: false });
-    }
-
-    return () => {
-      if (node) node.removeEventListener("wheel", handleWheel);
-    };
-  }, [isHovered]);
-
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!scrollRef.current) return;
     setIsDragging(true);
-    setStartX(e.pageX - scrollRef.current.offsetLeft);
-    setStartScrollLeft(scrollRef.current.scrollLeft);
+    startXRef.current = e.pageX - scrollRef.current.offsetLeft;
+    startScrollLeftRef.current = scrollRef.current.scrollLeft;
   };
 
   const handleMouseUp = () => {
@@ -99,20 +105,24 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isDragging || !scrollRef.current) return;
+    const node = scrollRef.current;
+    if (!isDragging || !node) return;
     e.preventDefault();
-    const x = e.pageX - scrollRef.current.offsetLeft;
-    const walk = (x - startX) * 1.5;
-    scrollRef.current.scrollLeft = startScrollLeft - walk;
+    const x = e.pageX - node.offsetLeft;
+    const walk = (x - startXRef.current) * 1.5;
+    const next = startScrollLeftRef.current - walk;
+    const halfWidth = halfWidthRef.current || node.scrollWidth / 2;
 
-    if (scrollRef.current.scrollLeft >= scrollRef.current.scrollWidth / 2) {
-      scrollRef.current.scrollLeft = 0;
-      setStartX(e.pageX - scrollRef.current.offsetLeft);
-      setStartScrollLeft(0);
-    } else if (scrollRef.current.scrollLeft <= 0) {
-      scrollRef.current.scrollLeft = scrollRef.current.scrollWidth / 2;
-      setStartX(e.pageX - scrollRef.current.offsetLeft);
-      setStartScrollLeft(scrollRef.current.scrollWidth / 2);
+    if (halfWidth > 0 && next >= halfWidth) {
+      node.scrollLeft = 0;
+      startXRef.current = x;
+      startScrollLeftRef.current = 0;
+    } else if (next <= 0 && halfWidth > 0) {
+      node.scrollLeft = halfWidth;
+      startXRef.current = x;
+      startScrollLeftRef.current = halfWidth;
+    } else {
+      node.scrollLeft = next;
     }
   };
 

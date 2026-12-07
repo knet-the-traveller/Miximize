@@ -2,7 +2,7 @@
 
 import React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { ProductSvg, PRODUCT_GALLERY_MAP } from "@/components/illustrations/ProductSvg";
+import { ProductSvg } from "@/components/illustrations/ProductSvg";
 
 interface ProductImageGalleryProps {
   productId: string;
@@ -19,9 +19,7 @@ export function ProductImageGallery({
   imageIndex,
   onChangeIndex,
 }: ProductImageGalleryProps) {
-  const customImages: string[] = Array.isArray(imageUrls) ? imageUrls : [];
-  const gallery =
-    customImages.length > 0 ? customImages : PRODUCT_GALLERY_MAP[productId] ?? [];
+  const gallery: string[] = Array.isArray(imageUrls) ? imageUrls : [];
   const hasMultiple = gallery.length > 1;
 
   const handlePrev = () =>
@@ -34,7 +32,7 @@ export function ProductImageGallery({
         productId={productId}
         colorHex={colorHex}
         imageIndex={imageIndex}
-        imageUrls={customImages}
+        imageUrls={gallery}
         className="w-full h-full object-cover"
       />
       {hasMultiple && (

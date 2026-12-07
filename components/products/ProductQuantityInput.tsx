@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
-import { MAX_ORDER_QUANTITY } from "@/lib/products";
+import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 
 interface ProductQuantityInputProps {
   id?: string;

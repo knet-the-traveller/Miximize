@@ -1,6 +1,6 @@
 "use server";
 
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   faqs,
@@ -8,6 +8,7 @@ import {
   invoices,
   orderMessages,
   orders,
+  profiles,
   quotationMessages,
   quotations,
   uploads,
@@ -47,32 +48,62 @@ export async function getAdminOverviewAction() {
     await requireAdmin();
     await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
-    const [allQuotes, allOrders, allInquiries, allOrderMessages, persistedMetrics] =
+    const [quoteAggRows, orderAggRows, inquiryAggRows, chatAggRows, adminCountRows, persistedMetrics] =
       await Promise.all([
-        db.select().from(quotations),
-        db.select().from(orders),
-        db.select().from(inquiries),
-        db.select().from(orderMessages),
+        db
+          .select({
+            totalLiveQuotes: sql<number>`count(*)::int`,
+            pendingQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Revision Requested'))::int`,
+          })
+          .from(quotations),
+        db
+          .select({
+            totalOrders: sql<number>`count(*)::int`,
+            liveCompletedOrders: sql<number>`count(*) filter (where ${orders.status} = 'Completed')::int`,
+            liveCancelledOrders: sql<number>`count(*) filter (where ${orders.status} = 'Cancelled')::int`,
+            activeOrders: sql<number>`count(*) filter (where ${orders.status} not in ('Delivered', 'Completed', 'Cancelled'))::int`,
+            liveRevenue: sql<number>`coalesce(sum(case when ${orders.status} <> 'Cancelled' then ${orders.grandTotal}::numeric else 0 end), 0)::double precision`,
+            pendingReviewsCount: sql<number>`count(*) filter (where ${orders.customerReview} is not null and coalesce((${orders.customerReview}->>'approvedForPublic')::boolean, false) = false and coalesce(${orders.customerReview}->>'commentRemovedAt', '') = '')::int`,
+          })
+          .from(orders),
+        db
+          .select({
+            openInquiryCount: sql<number>`count(*) filter (where ${inquiries.status} = 'Open')::int`,
+          })
+          .from(inquiries),
+        db
+          .select({
+            activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId})::int`,
+          })
+          .from(orderMessages),
+        db
+          .select({
+            adminsCount: sql<number>`count(*)::int`,
+          })
+          .from(profiles)
+          .where(and(inArray(profiles.role, ["admin", "owner"]), isNull(profiles.accessRevokedAt))),
         getOrCreateBusinessMetrics(),
       ]);
 
+    const quoteAgg = quoteAggRows[0];
+    const orderAgg = orderAggRows[0];
+    const inquiryAgg = inquiryAggRows[0];
+    const chatAgg = chatAggRows[0];
+    const adminsCount = adminCountRows[0]?.adminsCount || 0;
+    const pendingReviewsCount = orderAgg?.pendingReviewsCount || 0;
+
     const declinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
     const expiredQuotesCount = persistedMetrics.expiredQuotesCount || 0;
-    const totalQuotes = allQuotes.length + declinedQuotesCount + expiredQuotesCount;
-    const pendingQuotes = allQuotes.filter(
-      (q) =>
-        q.status === "Submitted" ||
-        q.status === "Under Review" ||
-        q.status === "Revision Requested"
-    ).length;
+    const totalQuotes = (quoteAgg?.totalLiveQuotes || 0) + declinedQuotesCount + expiredQuotesCount;
+    const pendingQuotes = quoteAgg?.pendingQuotes || 0;
 
-    const totalOrders = allOrders.length;
-    const liveCompletedOrders = allOrders.filter((o) => o.status === "Completed").length;
+    const totalOrders = orderAgg?.totalOrders || 0;
+    const liveCompletedOrders = orderAgg?.liveCompletedOrders || 0;
     const completedOrders = Math.max(
       liveCompletedOrders,
       persistedMetrics.completedOrdersCount || 0
     );
-    const liveCancelledOrders = allOrders.filter((o) => o.status === "Cancelled").length;
+    const liveCancelledOrders = orderAgg?.liveCancelledOrders || 0;
     const cancelledOrdersCount = Math.max(
       liveCancelledOrders,
       persistedMetrics.cancelledOrdersCount || 0
@@ -80,20 +111,15 @@ export async function getAdminOverviewAction() {
     const declinedOrExpiredCount =
       declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
 
-    const activeOrders = allOrders.filter(
-      (o) => o.status !== "Delivered" && o.status !== "Completed" && o.status !== "Cancelled"
-    ).length;
-    const liveRevenue = allOrders
-      .filter((o) => o.status !== "Cancelled")
-      .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+    const activeOrders = orderAgg?.activeOrders || 0;
+    const liveRevenue = Number(orderAgg?.liveRevenue || 0);
     const totalRevenue = Math.max(
       liveRevenue,
       Number(persistedMetrics.totalCompletedRevenue || 0)
     );
 
-    const openInquiryCount = allInquiries.filter((i) => i.status === "Open").length;
-    const activeChatOrderIds = new Set(allOrderMessages.map((m) => m.orderId));
-    const openInquiries = Math.max(openInquiryCount, activeChatOrderIds.size);
+    const openInquiryCount = inquiryAgg?.openInquiryCount || 0;
+    const openInquiries = Math.max(openInquiryCount, chatAgg?.activeChatOrderCount || 0);
 
     return {
       success: true,
@@ -109,6 +135,8 @@ export async function getAdminOverviewAction() {
         expiredQuotesCount,
         cancelledOrdersCount,
         declinedOrExpiredCount,
+        pendingReviewsCount,
+        adminsCount,
       },
     };
   } catch (err: any) {
@@ -127,6 +155,8 @@ export async function getAdminOverviewAction() {
         expiredQuotesCount: 0,
         cancelledOrdersCount: 0,
         declinedOrExpiredCount: 0,
+        pendingReviewsCount: 0,
+        adminsCount: 0,
       },
     };
   }
@@ -251,7 +281,7 @@ export async function saveFaqAction(faqData: {
     await requireAdmin();
 
     if (faqData.id) {
-      await db
+      const [updated] = await db
         .update(faqs)
         .set({
           category: faqData.category,
@@ -260,17 +290,21 @@ export async function saveFaqAction(faqData: {
           answer: faqData.answer,
           updatedAt: new Date(),
         })
-        .where(eq(faqs.id, faqData.id));
+        .where(eq(faqs.id, faqData.id))
+        .returning();
+      return { success: true, faq: updated };
     } else {
-      await db.insert(faqs).values({
-        category: faqData.category,
-        question: faqData.question,
-        keywords: faqData.keywords,
-        answer: faqData.answer,
-      });
+      const [created] = await db
+        .insert(faqs)
+        .values({
+          category: faqData.category,
+          question: faqData.question,
+          keywords: faqData.keywords,
+          answer: faqData.answer,
+        })
+        .returning();
+      return { success: true, faq: created };
     }
-
-    return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to save FAQ." };
   }

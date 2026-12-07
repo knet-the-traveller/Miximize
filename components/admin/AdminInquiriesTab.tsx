@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate } from "@/lib/utils";
@@ -115,23 +115,34 @@ export function AdminInquiriesTab({
     }
   };
 
-  const allThreads = [
-    ...orderThreads.map((t) => ({ ...t, kind: "order" as const })),
-    ...quotationThreads.map((t) => ({ ...t, kind: "quotation" as const })),
-  ].sort(
-    (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+  const allThreads = useMemo(
+    () =>
+      [
+        ...orderThreads.map((t) => ({ ...t, kind: "order" as const })),
+        ...quotationThreads.map((t) => ({ ...t, kind: "quotation" as const })),
+      ].sort(
+        (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      ),
+    [orderThreads, quotationThreads]
   );
 
-  const activeThread = selectedThread
-    ? allThreads.find((t) => t.kind === selectedThread.kind && t.id === selectedThread.id) ||
-      allThreads[0] ||
-      null
-    : allThreads[0] || null;
+  const activeThread = useMemo(
+    () =>
+      selectedThread
+        ? allThreads.find((t) => t.kind === selectedThread.kind && t.id === selectedThread.id) ||
+          allThreads[0] ||
+          null
+        : allThreads[0] || null,
+    [selectedThread, allThreads]
+  );
 
-  const linkedOrder =
-    activeThread?.kind === "order"
-      ? ordersList.find((o) => o.id === activeThread.id) || null
-      : null;
+  const linkedOrder = useMemo(
+    () =>
+      activeThread?.kind === "order"
+        ? ordersList.find((o) => o.id === activeThread.id) || null
+        : null,
+    [activeThread, ordersList]
+  );
   const linkedPayments = linkedOrder?.payments || [];
   const linkedPoDocs = (linkedOrder?.documents || []).filter((d: any) => d.type === "po");
   const hasPendingPayment = linkedPayments.some((p: any) => p.status === "Pending");

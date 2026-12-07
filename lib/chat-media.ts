@@ -57,7 +57,8 @@ export async function getOrCreateBusinessMetrics() {
  */
 async function deleteMediaAssets(
   attachments: ChatAttachment[],
-  extraUploadIds: string[] = []
+  extraUploadIds: string[] = [],
+  prefetchedUploads?: Map<string, typeof uploads.$inferSelect>
 ): Promise<void> {
   const uploadIdSet = new Set<string>(extraUploadIds.filter((id) => UUID_REGEX.test(id)));
   const urlSet = new Set<string>();
@@ -78,22 +79,31 @@ async function deleteMediaAssets(
     }
   }
 
-  const uploadIds = Array.from(uploadIdSet);
-  const urls = Array.from(urlSet);
-
-  let uploadRows: (typeof uploads.$inferSelect)[] = [];
-  if (uploadIds.length > 0 && urls.length > 0) {
-    uploadRows = await db
-      .select()
-      .from(uploads)
-      .where(or(inArray(uploads.id, uploadIds), inArray(uploads.objectKey, urls)));
-  } else if (uploadIds.length > 0) {
-    uploadRows = await db.select().from(uploads).where(inArray(uploads.id, uploadIds));
-  } else if (urls.length > 0) {
-    uploadRows = await db.select().from(uploads).where(inArray(uploads.objectKey, urls));
+  const prefetchedByUrl = new Map<string, typeof uploads.$inferSelect>();
+  const uploadRows: (typeof uploads.$inferSelect)[] = [];
+  if (prefetchedUploads) {
+    for (const row of prefetchedUploads.values()) {
+      uploadRows.push(row);
+      prefetchedByUrl.set(row.objectKey, row);
+    }
   }
 
-  for (const row of uploadRows) {
+  const missingIds = Array.from(uploadIdSet).filter((id) => !prefetchedUploads?.has(id));
+  const missingUrls = Array.from(urlSet).filter((u) => !prefetchedByUrl.has(u));
+
+  let fetchedRows: (typeof uploads.$inferSelect)[] = [];
+  if (missingIds.length > 0 && missingUrls.length > 0) {
+    fetchedRows = await db
+      .select()
+      .from(uploads)
+      .where(or(inArray(uploads.id, missingIds), inArray(uploads.objectKey, missingUrls)));
+  } else if (missingIds.length > 0) {
+    fetchedRows = await db.select().from(uploads).where(inArray(uploads.id, missingIds));
+  } else if (missingUrls.length > 0) {
+    fetchedRows = await db.select().from(uploads).where(inArray(uploads.objectKey, missingUrls));
+  }
+
+  for (const row of [...uploadRows, ...fetchedRows]) {
     const pid = row.publicId || extractCloudinaryPublicId(row.objectKey);
     if (pid) {
       const resourceType = row.contentType === "application/pdf" ? "raw" : "image";
@@ -124,20 +134,22 @@ async function deleteMediaAssets(
 export async function cleanupOrderMediaAndMetrics(
   orderId: string,
   targetStatus: "Completed" | "Cancelled",
-  previousStatus: string
+  previousStatus: string,
+  prefetchedOrder?: typeof orders.$inferSelect | null
 ): Promise<void> {
-  const order = await db.query.orders.findFirst({
-    where: eq(orders.id, orderId),
-  });
+  const order =
+    prefetchedOrder ??
+    (await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+    }));
   if (!order) return;
 
-  const linkedQuote = order.quotationId
-    ? await db.query.quotations.findFirst({
-        where: eq(quotations.id, order.quotationId),
-      })
-    : null;
-
-  const [oMessages, qMessages] = await Promise.all([
+  const [linkedQuote, oMessages, qMessages] = await Promise.all([
+    order.quotationId
+      ? db.query.quotations.findFirst({
+          where: eq(quotations.id, order.quotationId),
+        })
+      : Promise.resolve(null),
     db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)),
     order.quotationId
       ? db
@@ -180,7 +192,7 @@ export async function cleanupOrderMediaAndMetrics(
     ...qMessages.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments : [])),
   ];
 
-  await deleteMediaAssets([...refAttachments, ...messageAttachments], extraUploadIds);
+  await deleteMediaAssets([...refAttachments, ...messageAttachments], extraUploadIds, uploadsById);
 
   await Promise.all([
     db.delete(orderMessages).where(eq(orderMessages.orderId, orderId)),
@@ -279,7 +291,7 @@ export async function cleanupAndDeleteQuotation(
     Array.isArray(m.attachments) ? m.attachments : []
   );
 
-  await deleteMediaAssets([...refAttachments, ...messageAttachments], extraUploadIds);
+  await deleteMediaAssets([...refAttachments, ...messageAttachments], extraUploadIds, uploadsById);
 
   const metrics = await getOrCreateBusinessMetrics();
   const currentYear = new Date().getFullYear();
@@ -318,33 +330,62 @@ export async function cleanupAndDeleteQuotation(
   return { deleted: true };
 }
 
+interface SweepRuntime {
+  inFlight: Promise<number> | null;
+  lastCompletedAt: number;
+}
+
+const SWEEP_COOLDOWN_MS = 60_000;
+const globalForSweep = globalThis as unknown as {
+  __miximizeSweep?: SweepRuntime;
+};
+
+function getSweepRuntime(): SweepRuntime {
+  if (!globalForSweep.__miximizeSweep) {
+    globalForSweep.__miximizeSweep = { inFlight: null, lastCompletedAt: 0 };
+  }
+  return globalForSweep.__miximizeSweep;
+}
+
 /**
  * Finds any unaccepted quotations that are Expired, Declined, or past validUntil,
  * and permanently deletes them + their chats/images while preserving metric counts.
+ * Deduplicates concurrent calls and throttles repeated sweeps within 60s.
  */
 export async function sweepExpiredAndDeclinedQuotations(): Promise<number> {
-  const now = new Date();
-  const stale = await db
-    .select({ id: quotations.id, status: quotations.status })
-    .from(quotations)
-    .where(
-      and(
-        ne(quotations.status, "Accepted"),
-        or(
-          eq(quotations.status, "Declined"),
-          eq(quotations.status, "Expired"),
-          lt(quotations.validUntil, now)
-        )
-      )
-    );
+  const rt = getSweepRuntime();
+  if (rt.inFlight) return rt.inFlight;
+  if (Date.now() - rt.lastCompletedAt < SWEEP_COOLDOWN_MS) return 0;
 
-  let deletedCount = 0;
-  for (const row of stale) {
-    const reason = row.status === "Declined" ? "Declined" : "Expired";
-    const res = await cleanupAndDeleteQuotation(row.id, reason).catch(() => ({
-      deleted: false,
-    }));
-    if (res.deleted) deletedCount++;
-  }
-  return deletedCount;
+  rt.inFlight = (async () => {
+    const now = new Date();
+    const stale = await db
+      .select({ id: quotations.id, status: quotations.status })
+      .from(quotations)
+      .where(
+        and(
+          ne(quotations.status, "Accepted"),
+          or(
+            eq(quotations.status, "Declined"),
+            eq(quotations.status, "Expired"),
+            lt(quotations.validUntil, now)
+          )
+        )
+      );
+
+    let deletedCount = 0;
+    for (const row of stale) {
+      const reason = row.status === "Declined" ? "Declined" : "Expired";
+      const res = await cleanupAndDeleteQuotation(row.id, reason).catch(() => ({
+        deleted: false,
+      }));
+      if (res.deleted) deletedCount++;
+    }
+    rt.lastCompletedAt = Date.now();
+    return deletedCount;
+  })().finally(() => {
+    rt.inFlight = null;
+  });
+
+  return rt.inFlight;
 }

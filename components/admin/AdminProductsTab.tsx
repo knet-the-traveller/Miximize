@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP } from "@/lib/utils";
-import { PRODUCT_CATEGORIES } from "@/lib/products";
+import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { saveProductAction } from "@/lib/actions/products";
 

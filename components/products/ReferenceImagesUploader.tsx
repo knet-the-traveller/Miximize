@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
 
 export interface ReferenceImageItem {
   url: string;
@@ -28,6 +29,25 @@ export function ReferenceImagesUploader({
   uploadError,
   setUploadError,
 }: ReferenceImagesUploaderProps) {
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+
+  const revokeBlobUrl = (url: string) => {
+    if (blobUrlsRef.current.has(url)) {
+      URL.revokeObjectURL(url);
+      blobUrlsRef.current.delete(url);
+    }
+  };
+
+  useEffect(() => {
+    const urls = blobUrlsRef.current;
+    return () => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+      urls.clear();
+    };
+  }, []);
+
   const handleFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
@@ -42,6 +62,7 @@ export function ReferenceImagesUploader({
     const selected = files.slice(0, remainingSlots);
     setUploadError(null);
 
+    const validFiles: File[] = [];
     for (const file of selected) {
       if (file.size > 5 * 1024 * 1024) {
         setUploadError(`"${file.name}" exceeds 5 MB. Please select a smaller image.`);
@@ -51,27 +72,23 @@ export function ReferenceImagesUploader({
         setUploadError(`"${file.name}" is not a PNG, JPG, or WebP image.`);
         continue;
       }
+      validFiles.push(file);
+    }
 
-      const localUrl = URL.createObjectURL(file);
-      setImages((prev) => [...prev, { url: localUrl, name: file.name, uploading: true }]);
+    await Promise.all(
+      validFiles.map(async (file) => {
+        const localUrl = URL.createObjectURL(file);
+        blobUrlsRef.current.add(localUrl);
+        setImages((prev) => [...prev, { url: localUrl, name: file.name, uploading: true }]);
 
-      try {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("category", "mockup");
+        const data = await uploadFileToCloudinary(file, "mockup");
 
-        const res = await fetch("/api/uploads/cloudinary", {
-          method: "POST",
-          body: formData,
-        });
-        const data = await res.json();
-
-        if (res.ok && data.success && data.url) {
+        if (data.success && data.url) {
           setImages((prev) =>
             prev.map((img) =>
               img.url === localUrl
                 ? {
-                    url: data.url,
+                    url: data.url!,
                     publicId: data.publicId || null,
                     uploadId: data.uploadId || null,
                     name: file.name,
@@ -80,20 +97,23 @@ export function ReferenceImagesUploader({
                 : img
             )
           );
+          revokeBlobUrl(localUrl);
           toast.success(`${file.name} uploaded!`);
         } else {
           setImages((prev) => prev.filter((img) => img.url !== localUrl));
+          revokeBlobUrl(localUrl);
           setUploadError(data.error || `Failed to upload ${file.name}.`);
         }
-      } catch {
-        setImages((prev) => prev.filter((img) => img.url !== localUrl));
-        setUploadError(`Failed to upload ${file.name}.`);
-      }
-    }
+      })
+    );
   };
 
   const removeImage = (idx: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== idx));
+    setImages((prev) => {
+      const target = prev[idx];
+      if (target) revokeBlobUrl(target.url);
+      return prev.filter((_, i) => i !== idx);
+    });
     setUploadError(null);
   };
 

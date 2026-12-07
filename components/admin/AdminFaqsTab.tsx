@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { saveFaqAction, deleteFaqAction } from "@/lib/actions/admin";
@@ -45,7 +45,7 @@ export function AdminFaqsTab({ faqsList, setFaqsList }: AdminFaqsTabProps) {
         setFaqsList((prev) =>
           prev.map((f) =>
             f.id === faqForm.id
-              ? {
+              ? res.faq || {
                   ...f,
                   category: faqForm.category,
                   question: faqForm.question,
@@ -55,17 +55,8 @@ export function AdminFaqsTab({ faqsList, setFaqsList }: AdminFaqsTabProps) {
               : f
           )
         );
-      } else {
-        setFaqsList((prev) => [
-          ...prev,
-          {
-            id: `faq-${Date.now()}`,
-            category: faqForm.category,
-            question: faqForm.question,
-            keywords,
-            answer: faqForm.answer,
-          },
-        ]);
+      } else if (res.faq) {
+        setFaqsList((prev) => [res.faq, ...prev]);
       }
       setActiveFaqDialog(false);
     } else {
@@ -84,14 +75,15 @@ export function AdminFaqsTab({ faqsList, setFaqsList }: AdminFaqsTabProps) {
     }
   };
 
-  const filteredFaqs = faqsList.filter((f) => {
+  const filteredFaqs = useMemo(() => {
     const query = faqSearch.toLowerCase();
-    return (
-      f.question?.toLowerCase().includes(query) ||
-      f.answer?.toLowerCase().includes(query) ||
-      (f.keywords || []).some((k: string) => k.toLowerCase().includes(query))
+    return faqsList.filter(
+      (f) =>
+        f.question?.toLowerCase().includes(query) ||
+        f.answer?.toLowerCase().includes(query) ||
+        (f.keywords || []).some((k: string) => k.toLowerCase().includes(query))
     );
-  });
+  }, [faqsList, faqSearch]);
 
   return (
     <div className="space-y-6">

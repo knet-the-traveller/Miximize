@@ -1,5 +1,5 @@
 import React from "react";
-import { ORDER_STATUSES, OrderStatus } from "@/lib/db/schema";
+import { ORDER_STATUSES } from "@/lib/db/schemas/types";
 import { Check, Clock, AlertTriangle, Truck, Package, ShieldCheck, CreditCard, Cog } from "lucide-react";
 
 interface StatusStepperProps {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Clock, Download, Loader2, MessageSquare, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate } from "@/lib/utils";
@@ -217,15 +217,17 @@ export function AdminOrdersTab({
     }
   };
 
-  const filteredOrders = ordersList.filter((o) => {
+  const filteredOrders = useMemo(() => {
     const query = orderSearch.toLowerCase();
-    const matchesSearch =
-      o.id?.toLowerCase().includes(query) ||
-      o.customerName?.toLowerCase().includes(query) ||
-      o.company?.toLowerCase().includes(query);
-    const matchesStatus = orderStatusFilter === "all" || o.status === orderStatusFilter;
-    return matchesSearch && matchesStatus;
-  });
+    return ordersList.filter((o) => {
+      const matchesSearch =
+        o.id?.toLowerCase().includes(query) ||
+        o.customerName?.toLowerCase().includes(query) ||
+        o.company?.toLowerCase().includes(query);
+      const matchesStatus = orderStatusFilter === "all" || o.status === orderStatusFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [ordersList, orderSearch, orderStatusFilter]);
 
   return (
     <div className="space-y-6">

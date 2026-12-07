@@ -97,15 +97,12 @@ export async function verifyMagicBytes(
 }
 
 /**
- * Verifies an attachment/upload URL points to Cloudinary (matching configured cloud name when set)
- * or an internal `/product_pictures/` / `/images/` path — blocking arbitrary external URL injection.
+ * Strictly verifies a URL points to Cloudinary (matching configured cloud name when set).
+ * Used for payment proofs and purchase orders so static storefront paths cannot be spoofed.
  */
-export function isTrustedUploadUrl(rawUrl: string): boolean {
+export function isTrustedCloudinaryUrl(rawUrl: string): boolean {
   const url = (rawUrl || "").trim();
   if (!url) return false;
-  if (url.startsWith("/product_pictures/") || url.startsWith("/images/")) {
-    return !url.includes("..") && !url.startsWith("//");
-  }
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return false;
@@ -118,4 +115,17 @@ export function isTrustedUploadUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Verifies an attachment/upload URL points to Cloudinary (matching configured cloud name when set)
+ * or an internal `/product_pictures/` / `/images/` path — blocking arbitrary external URL injection.
+ */
+export function isTrustedUploadUrl(rawUrl: string): boolean {
+  const url = (rawUrl || "").trim();
+  if (!url) return false;
+  if (url.startsWith("/product_pictures/") || url.startsWith("/images/")) {
+    return !url.includes("..") && !url.startsWith("//");
+  }
+  return isTrustedCloudinaryUrl(url);
 }
