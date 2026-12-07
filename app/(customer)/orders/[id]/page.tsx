@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -11,15 +11,35 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Loader2,
   Lock,
+  PackageCheck,
   Printer,
+  Star,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getOrderByIdAction, uploadOrderPoAction } from "@/lib/actions/orders";
+import {
+  cancelCustomerOrderAction,
+  getOrderByIdAction,
+  uploadOrderPoAction,
+} from "@/lib/actions/orders";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { StatusStepper } from "@/components/orders/StatusStepper";
 import { OrderChat } from "@/components/orders/OrderChat";
 import { OrderBillingCard } from "@/components/orders/OrderBillingCard";
 import { OrderPaymentModal } from "@/components/orders/OrderPaymentModal";
+import { OrderDeliveryReviewDialog } from "@/components/orders/OrderDeliveryReviewDialog";
+import { PrintableInvoice } from "@/components/orders/PrintableInvoice";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -35,33 +55,66 @@ export default function OrderDetailPage() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [payModalOpen, setPayModalOpen] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [submittedReview, setSubmittedReview] = useState<{
+    rating: number;
+    comment: string;
+    submittedAt: string;
+  } | null>(null);
   const [poUploading, setPoUploading] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingOrder, setCancellingOrder] = useState(false);
 
-  const loadOrder = async (tokenOverride?: string | null) => {
-    setLoading(true);
-    setClosedInfo(null);
-    const token =
-      tokenOverride !== undefined
-        ? tokenOverride
-        : typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("access")
-        : null;
-    const res = await getOrderByIdAction(orderId, token);
-    if (res.success && res.order) {
-      setOrder(res.order);
-    } else if ((res as any).closed) {
-      setOrder(null);
-      setClosedInfo({
-        status: (res as any).status,
-        message:
-          res.error ||
-          "This order has been completed and closed. Customer access to order details and chat is no longer available.",
-      });
-    } else {
-      setOrder(null);
-    }
-    setLoading(false);
-  };
+  const silentRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completedInSessionRef = useRef(false);
+
+  const loadOrder = useCallback(
+    async (tokenOverride?: string | null, options?: { silent?: boolean }) => {
+      if (completedInSessionRef.current && options?.silent) return;
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      setClosedInfo(null);
+      const token =
+        tokenOverride !== undefined
+          ? tokenOverride
+          : typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("access")
+          : null;
+      const res = await getOrderByIdAction(orderId, token);
+      if (completedInSessionRef.current && options?.silent) return;
+      if (res.success && res.order) {
+        setOrder(res.order);
+      } else if ((res as any).closed) {
+        if (!completedInSessionRef.current) {
+          setOrder(null);
+          setClosedInfo({
+            status: (res as any).status,
+            message:
+              res.error ||
+              "This order has been completed and closed. Customer access to order details and chat is no longer available.",
+          });
+        }
+      } else if (!options?.silent) {
+        setOrder(null);
+      }
+      if (!options?.silent) {
+        setLoading(false);
+      }
+    },
+    [orderId]
+  );
+
+  const scheduleSilentOrderRefresh = useCallback(() => {
+    if (completedInSessionRef.current || silentRefreshTimerRef.current) return;
+    silentRefreshTimerRef.current = setTimeout(() => {
+      silentRefreshTimerRef.current = null;
+      if (!completedInSessionRef.current) {
+        void loadOrder(undefined, { silent: true });
+      }
+    }, 350);
+  }, [loadOrder]);
 
   useEffect(() => {
     let token: string | null = null;
@@ -72,7 +125,13 @@ export default function OrderDetailPage() {
       setAccessToken(token);
     }
     loadOrder(token);
-  }, [orderId]);
+    return () => {
+      if (silentRefreshTimerRef.current) {
+        clearTimeout(silentRefreshTimerRef.current);
+        silentRefreshTimerRef.current = null;
+      }
+    };
+  }, [orderId, loadOrder]);
 
   const copyOrderId = () => {
     if (!order?.id) return;
@@ -117,6 +176,41 @@ export default function OrderDetailPage() {
       toast.error("Failed to upload Purchase Order.");
     } finally {
       setPoUploading(false);
+    }
+  };
+
+  const handleCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order?.id || cancellingOrder) return;
+    setCancellingOrder(true);
+    try {
+      const res = await cancelCustomerOrderAction({
+        orderId: order.id,
+        reason: cancelReason,
+        accessToken: accessToken || order.accessToken,
+      });
+      if (res.success) {
+        completedInSessionRef.current = true;
+        if (silentRefreshTimerRef.current) {
+          clearTimeout(silentRefreshTimerRef.current);
+          silentRefreshTimerRef.current = null;
+        }
+        setCancelModalOpen(false);
+        setCancelReason("");
+        toast.success(`Order ${order.id} has been cancelled.`);
+        setOrder(null);
+        setClosedInfo({
+          status: "Cancelled",
+          message:
+            "This order has been cancelled. Access to order details and chat is now closed.",
+        });
+      } else {
+        toast.error(res.error || "Failed to cancel order.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to cancel order.");
+    } finally {
+      setCancellingOrder(false);
     }
   };
 
@@ -173,6 +267,12 @@ export default function OrderDetailPage() {
 
   const isPendingReview = order.status === "Pending Review";
   const isCancelled = order.status === "Cancelled";
+  const canConfirmAndReview =
+    (order.status === "Shipped" || order.status === "Delivered") && !submittedReview;
+  const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
+  const canCancelOrder =
+    (order.status === "Pending Review" || order.status === "Pending Payment") &&
+    !hasConfirmedPayment;
   const isCodOrder = order.paymentArrangement?.method === "Cash on Delivery";
   const grandTotalNum = Number(order.grandTotal || 0);
   const confirmedPaidNum = (order.payments || [])
@@ -188,8 +288,84 @@ export default function OrderDetailPage() {
   const poDocs = (order.documents || []).filter((d: any) => d.type === "po");
   const items = Array.isArray(order.itemsSnapshot) ? order.itemsSnapshot : [];
 
+  if (submittedReview) {
+    return (
+      <>
+        <div className="container mx-auto px-4 py-16 max-w-lg print:hidden">
+          <div className="bg-white rounded-2xl border border-neutral-200 p-8 text-center shadow-sm space-y-5">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-700">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="text-xl font-extrabold text-neutral-900">
+                Order Completed — Thank You!
+              </h1>
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                You confirmed receipt of order <strong className="font-mono">{order.id}</strong> and
+                submitted your review.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 text-left space-y-2">
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Star
+                    key={star}
+                    className={`w-4 h-4 ${
+                      star <= submittedReview.rating
+                        ? "fill-amber-400 text-amber-500"
+                        : "text-neutral-300"
+                    }`}
+                  />
+                ))}
+                <span className="ml-1.5 text-xs font-bold text-neutral-900">
+                  {submittedReview.rating}/5
+                </span>
+              </div>
+              {submittedReview.comment && (
+                <p className="text-xs text-neutral-700 italic">
+                  &quot;{submittedReview.comment}&quot;
+                </p>
+              )}
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+                className="text-xs gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Invoice
+              </Button>
+              <Link href="/requests">
+                <Button variant="outline" size="sm" className="text-xs">
+                  Back to My Requests
+                </Button>
+              </Link>
+              <Link href="/products">
+                <Button size="sm" className="text-xs">
+                  Start New Order
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        <PrintableInvoice
+          order={order}
+          items={items}
+          confirmedPaidNum={confirmedPaidNum}
+          remainingBalance={remainingBalance}
+        />
+      </>
+    );
+  }
+
   return (
-    <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
+    <>
+      <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl print:hidden">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
         <Link
@@ -284,11 +460,11 @@ export default function OrderDetailPage() {
       )}
 
       {/* Header Card */}
-      <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm mb-8">
+      <div className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-8 shadow-sm mb-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-black font-mono text-neutral-900">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <h1 className="text-xl sm:text-3xl font-black font-mono text-neutral-900 break-all">
                 {order.id}
               </h1>
               <Badge className="bg-primary text-white text-xs">{order.status}</Badge>
@@ -308,7 +484,16 @@ export default function OrderDetailPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {canConfirmAndReview && (
+              <Button
+                onClick={() => setReviewModalOpen(true)}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+              >
+                <PackageCheck className="w-4 h-4" />
+                Order Received &amp; Review
+              </Button>
+            )}
             {canSubmitPayment && (
               <Button
                 onClick={() => setPayModalOpen(true)}
@@ -331,12 +516,32 @@ export default function OrderDetailPage() {
               <Printer className="w-3.5 h-3.5" />
               Print Invoice
             </Button>
+            {canCancelOrder && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCancelModalOpen(true)}
+                className="text-xs flex items-center gap-1.5 border-red-300 text-destructive hover:bg-red-50 hover:border-destructive"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Cancel Order
+              </Button>
+            )}
           </div>
         </div>
 
         <div className="pt-6 pb-2">
           <StatusStepper currentStatus={order.status} />
         </div>
+
+        {canConfirmAndReview && (
+          <div className="mt-4 pt-4 border-t border-neutral-200 text-xs text-neutral-700">
+            <strong className="text-neutral-900">Your order is on the way / delivered!</strong>{" "}
+            Once you receive your items, click <strong>Order Received &amp; Review</strong> above to
+            confirm delivery and complete your order.
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-8">
@@ -484,7 +689,11 @@ export default function OrderDetailPage() {
       </div>
 
       <div className="mb-8">
-        <OrderChat orderId={order.id} accessToken={accessToken || order.accessToken} />
+        <OrderChat
+          orderId={order.id}
+          accessToken={accessToken || order.accessToken}
+          onOrderUpdated={scheduleSilentOrderRefresh}
+        />
       </div>
 
       <OrderPaymentModal
@@ -498,6 +707,84 @@ export default function OrderDetailPage() {
         remainingBalance={remainingBalance}
         onSubmitted={() => loadOrder()}
       />
-    </div>
+
+      <OrderDeliveryReviewDialog
+        open={reviewModalOpen}
+        onOpenChange={setReviewModalOpen}
+        orderId={order.id}
+        accessToken={accessToken || order.accessToken}
+        onCompleted={(review) => {
+          completedInSessionRef.current = true;
+          if (silentRefreshTimerRef.current) {
+            clearTimeout(silentRefreshTimerRef.current);
+            silentRefreshTimerRef.current = null;
+          }
+          setClosedInfo(null);
+          setSubmittedReview(review);
+        }}
+      />
+
+      <Dialog open={cancelModalOpen} onOpenChange={(next) => !cancellingOrder && setCancelModalOpen(next)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2 text-destructive">
+              <XCircle className="w-5 h-5" />
+              Cancel Order {order.id}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Are you sure you want to cancel this order? This action cannot be undone and will close
+              the order and its chat.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCancelOrder} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="cancelOrderReason" className="text-xs font-bold text-neutral-800">
+                Reason for Cancellation (Optional)
+              </Label>
+              <Textarea
+                id="cancelOrderReason"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                disabled={cancellingOrder}
+                maxLength={500}
+                rows={3}
+                placeholder="e.g., Event postponed, changing item specifications, or ordered by mistake..."
+                className="text-xs bg-white border-neutral-300"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cancellingOrder}
+                onClick={() => setCancelModalOpen(false)}
+                className="text-xs"
+              >
+                Keep Order
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                size="sm"
+                disabled={cancellingOrder}
+                className="text-xs font-semibold gap-1.5"
+              >
+                {cancellingOrder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {cancellingOrder ? "Cancelling..." : "Confirm Cancellation"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      </div>
+
+      <PrintableInvoice
+        order={order}
+        items={items}
+        confirmedPaidNum={confirmedPaidNum}
+        remainingBalance={remainingBalance}
+      />
+    </>
   );
 }

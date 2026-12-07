@@ -8,6 +8,7 @@ import { replyToInquiryAction } from "@/lib/actions/admin";
 import { sendQuotationMessageAction } from "@/lib/actions/quotations";
 import { sendOrderMessageAction } from "@/lib/actions/orders";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
+import { broadcastClientRealtime } from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
 import type { SelectedThread } from "./types";
 
@@ -68,6 +69,12 @@ export function AdminInquiriesTab({
       const res = await sendOrderMessageAction(threadId, body, null, attachments, "admin");
       if (res.success && res.message) {
         appendMessage(setOrderThreads, res.message);
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "order",
+          entityId: threadId,
+          message: res.message,
+        });
         return true;
       }
       toast.error(res.error || "Failed to send message.");
@@ -77,6 +84,12 @@ export function AdminInquiriesTab({
     const res = await sendQuotationMessageAction(threadId, body, null, attachments, "admin");
     if (res.success && res.message) {
       appendMessage(setQuotationThreads, res.message);
+      broadcastClientRealtime({
+        type: "chat_message",
+        kind: "quotation",
+        entityId: threadId,
+        message: res.message,
+      });
       return true;
     }
     toast.error(res.error || "Failed to send message.");
@@ -127,7 +140,7 @@ export function AdminInquiriesTab({
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Inquiries &amp; Customer Chats</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Inquiries &amp; Customer Chats</h1>
           <p className="text-sm text-neutral-500">
             Live conversations with customers on their orders and quotations, plus general inquiries.
           </p>
@@ -145,7 +158,7 @@ export function AdminInquiriesTab({
       {/* Customer Chats Split Inbox */}
       <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[420px]">
         {/* Left: Conversations List */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-neutral-200 divide-y divide-neutral-100 max-h-[520px] overflow-y-auto">
+        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-neutral-200 divide-y divide-neutral-100 max-h-[260px] lg:max-h-[520px] overflow-y-auto">
           <div className="p-3.5 bg-neutral-50 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
             Customer Conversations ({allThreads.length})
           </div>
@@ -214,16 +227,16 @@ export function AdminInquiriesTab({
           {activeThread ? (
             <>
               <div className="p-4 bg-white border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-sm text-neutral-900">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-neutral-900 break-all">
                       {activeThread.id}
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-sm bg-white border border-neutral-900 text-neutral-900 font-semibold">
                       {activeThread.status}
                     </span>
                   </div>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-neutral-500 break-words">
                     {activeThread.customerName} ({activeThread.email})
                     {activeThread.company ? ` • ${activeThread.company}` : ""}
                   </p>

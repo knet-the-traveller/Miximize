@@ -97,7 +97,7 @@ export function AdminFaqsTab({ faqsList, setFaqsList }: AdminFaqsTabProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">AI Knowledge Base FAQs</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">AI Knowledge Base FAQs</h1>
           <p className="text-sm text-neutral-500">
             Manage the exact grounded question-and-answer pairs used by the customer-facing AI Assistant.
           </p>
@@ -113,7 +113,7 @@ export function AdminFaqsTab({ faqsList, setFaqsList }: AdminFaqsTabProps) {
             });
             setActiveFaqDialog(true);
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-3.5 h-3.5" /> Add New FAQ
         </button>

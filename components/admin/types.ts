@@ -2,6 +2,7 @@ export type AdminTabId =
   | "overview"
   | "quotations"
   | "orders"
+  | "reviews"
   | "products"
   | "faqs"
   | "admins"

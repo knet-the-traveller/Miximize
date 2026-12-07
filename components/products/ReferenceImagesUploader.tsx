@@ -106,7 +106,9 @@ export function ReferenceImagesUploader({
         >
           Reference Images / Logo (Up to 3 images) *
         </Label>
-        <span className="text-[11px] text-neutral-500">{images.length} / 3 uploaded</span>
+        <span className="text-[11px] text-neutral-500">
+          {images.filter((img) => !img.uploading).length} / 3 uploaded
+        </span>
       </div>
 
       {images.length > 0 && (

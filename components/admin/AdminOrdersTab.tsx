@@ -1,12 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Clock, Download, MessageSquare, Search } from "lucide-react";
+import { Clock, Download, Loader2, MessageSquare, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate } from "@/lib/utils";
-import { reviewOrderAction, updateOrderStatusAction } from "@/lib/actions/order-admin";
+import {
+  removeOrderReviewCommentAction,
+  reviewOrderAction,
+  updateOrderStatusAction,
+} from "@/lib/actions/order-admin";
 import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReviewDialog";
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
+import { broadcastClientRealtime } from "@/lib/client-realtime";
 
 interface AdminOrdersTabProps {
   ordersList: any[];
@@ -31,14 +36,15 @@ export function AdminOrdersTab({
 
   const [reviewModalOrder, setReviewModalOrder] = useState<any | null>(null);
   const [reviewForm, setReviewForm] = useState<ReviewFormState>({
-    subtotal: "",
-    shippingFee: "",
     estimatedDelivery: "",
     note: "",
   });
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [rejectingOrderId, setRejectingOrderId] = useState<string | null>(null);
 
   const [activeOrderDialog, setActiveOrderDialog] = useState<any | null>(null);
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [removingReviewOrderId, setRemovingReviewOrderId] = useState<string | null>(null);
   const [orderStatusForm, setOrderStatusForm] = useState<OrderStatusFormState>({
     status: "In Production",
     notes: "Materials sourced and factory print production initiated.",
@@ -50,8 +56,6 @@ export function AdminOrdersTab({
   const handleOpenReviewModal = (order: any) => {
     setReviewModalOrder(order);
     setReviewForm({
-      subtotal: String(Number(order.subtotal || 0)),
-      shippingFee: String(Number(order.shippingFee || 0)),
       estimatedDelivery: order.estimatedDelivery || "",
       note: "",
     });
@@ -70,33 +74,44 @@ export function AdminOrdersTab({
     }
 
     setReviewSubmitting(true);
-    const res = await reviewOrderAction({
-      orderId,
-      decision,
-      ...(options?.useModalForm
-        ? {
-            subtotal: reviewForm.subtotal ? Number(reviewForm.subtotal) : undefined,
-            shippingFee: reviewForm.shippingFee ? Number(reviewForm.shippingFee) : undefined,
-            estimatedDelivery: reviewForm.estimatedDelivery,
-            note: reviewForm.note || undefined,
-            verifyUpfrontPayment: options.verifyUpfrontPayment,
-          }
-        : {}),
-    });
-    setReviewSubmitting(false);
+    if (decision === "reject" && !options?.useModalForm) {
+      setRejectingOrderId(orderId);
+    }
+    try {
+      const res = await reviewOrderAction({
+        orderId,
+        decision,
+        ...(options?.useModalForm
+          ? {
+              estimatedDelivery: reviewForm.estimatedDelivery,
+              note: reviewForm.note || undefined,
+              verifyUpfrontPayment: options.verifyUpfrontPayment,
+            }
+          : {}),
+      });
 
-    if (res.success) {
-      toast.success(
-        decision === "approve"
-          ? options?.verifyUpfrontPayment
-            ? `Order ${orderId} approved and payment verified!`
-            : `Order ${orderId} approved!`
-          : `Order ${orderId} rejected and cancelled.`
-      );
-      setReviewModalOrder(null);
-      onReload();
-    } else {
-      toast.error(res.error || "Failed to review order.");
+      if (res.success) {
+        toast.success(
+          decision === "approve"
+            ? options?.verifyUpfrontPayment
+              ? `Order ${orderId} approved and payment verified!`
+              : `Order ${orderId} approved!`
+            : `Order ${orderId} rejected and cancelled.`
+        );
+        setReviewModalOrder(null);
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: orderId,
+          action: decision === "approve" ? "order_approved" : "order_rejected",
+        });
+        onReload();
+      } else {
+        toast.error(res.error || "Failed to review order.");
+      }
+    } finally {
+      setReviewSubmitting(false);
+      setRejectingOrderId(null);
     }
   };
 
@@ -111,52 +126,94 @@ export function AdminOrdersTab({
     });
   };
 
-  const handleSaveOrderStatus = async () => {
-    if (!activeOrderDialog) return;
-    const noteText = `${orderStatusForm.notes}${
-      orderStatusForm.carrier ? ` [Carrier: ${orderStatusForm.carrier}]` : ""
-    }${orderStatusForm.trackingNumber ? ` [Tracking: ${orderStatusForm.trackingNumber}]` : ""}`;
+  const handleRemoveReviewComment = async (orderId: string) => {
+    if (
+      !confirm(
+        `Remove the customer's review comment on order ${orderId}? The numeric star rating will be kept, and the comment will be permanently removed from the public storefront and order record.`
+      )
+    ) {
+      return;
+    }
 
-    const res = await updateOrderStatusAction({
-      orderId: activeOrderDialog.id,
-      status: orderStatusForm.status as any,
-      note: noteText,
-      estimatedDelivery: orderStatusForm.estimatedDelivery,
-    });
-    if (res.success) {
-      toast.success(`Order ${activeOrderDialog.id} status updated to ${orderStatusForm.status}!`);
-      const newEntry = {
-        status: orderStatusForm.status,
-        note: noteText,
-        createdAt: new Date().toISOString(),
-      };
-      setOrdersList((prev) =>
-        prev.map((o) =>
-          o.id === activeOrderDialog.id
-            ? {
-                ...o,
-                status: orderStatusForm.status,
-                trackingNumber: orderStatusForm.trackingNumber,
-                carrier: orderStatusForm.carrier,
-                estimatedDelivery: orderStatusForm.estimatedDelivery || null,
-                history: [newEntry, ...(o.history || [])],
-              }
-            : o
-        )
-      );
-      setOrderThreads((prev) =>
-        orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled"
-          ? prev.filter((t) => t.id !== activeOrderDialog.id)
-          : prev.map((t) =>
-              t.id === activeOrderDialog.id ? { ...t, status: orderStatusForm.status } : t
-            )
-      );
-      setActiveOrderDialog(null);
-      if (orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled") {
-        onReload();
+    setRemovingReviewOrderId(orderId);
+    try {
+      const res = await removeOrderReviewCommentAction(orderId);
+      if (res.success) {
+        toast.success(`Review comment removed from ${orderId}.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  customerReview: (res as any).customerReview,
+                  history: (res as any).history || o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to remove review comment.");
       }
-    } else {
-      toast.error(res.error || "Failed to update order status");
+    } finally {
+      setRemovingReviewOrderId(null);
+    }
+  };
+
+  const handleSaveOrderStatus = async () => {
+    if (!activeOrderDialog || statusSubmitting) return;
+    setStatusSubmitting(true);
+    try {
+      const noteText = `${orderStatusForm.notes}${
+        orderStatusForm.carrier ? ` [Carrier: ${orderStatusForm.carrier}]` : ""
+      }${orderStatusForm.trackingNumber ? ` [Tracking: ${orderStatusForm.trackingNumber}]` : ""}`;
+
+      const res = await updateOrderStatusAction({
+        orderId: activeOrderDialog.id,
+        status: orderStatusForm.status as any,
+        note: noteText,
+        estimatedDelivery: orderStatusForm.estimatedDelivery,
+      });
+      if (res.success) {
+        toast.success(`Order ${activeOrderDialog.id} status updated to ${orderStatusForm.status}!`);
+        const newEntry = {
+          status: orderStatusForm.status,
+          note: noteText,
+          createdAt: new Date().toISOString(),
+        };
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === activeOrderDialog.id
+              ? {
+                  ...o,
+                  status: orderStatusForm.status,
+                  trackingNumber: orderStatusForm.trackingNumber,
+                  carrier: orderStatusForm.carrier,
+                  estimatedDelivery: orderStatusForm.estimatedDelivery || null,
+                  history: [newEntry, ...(o.history || [])],
+                }
+              : o
+          )
+        );
+        setOrderThreads((prev) =>
+          orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled"
+            ? prev.filter((t) => t.id !== activeOrderDialog.id)
+            : prev.map((t) =>
+                t.id === activeOrderDialog.id ? { ...t, status: orderStatusForm.status } : t
+              )
+        );
+        setActiveOrderDialog(null);
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: activeOrderDialog.id,
+          action: "status_updated",
+        });
+        void onReload();
+      } else {
+        toast.error(res.error || "Failed to update order status");
+      }
+    } finally {
+      setStatusSubmitting(false);
     }
   };
 
@@ -174,7 +231,7 @@ export function AdminOrdersTab({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Orders &amp; Timeline Tracker</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Orders &amp; Timeline Tracker</h1>
           <p className="text-sm text-neutral-500">
             Update 8-stage manufacturing timeline, verify payments, and manage tracking couriers.
           </p>
@@ -182,7 +239,7 @@ export function AdminOrdersTab({
         <a
           href="/api/admin/export?type=orders"
           download
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 rounded-lg hover:bg-neutral-50 shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 rounded-lg hover:bg-neutral-50 shadow-sm self-start sm:self-auto"
         >
           <Download className="w-3.5 h-3.5" /> Export Orders CSV
         </a>
@@ -298,41 +355,58 @@ export function AdminOrdersTab({
                           </span>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap align-middle">
-                          <span className="font-medium text-xs text-neutral-800 whitespace-nowrap">
-                            {o.status}
-                          </span>
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="font-medium text-xs text-neutral-800 whitespace-nowrap">
+                              {o.status}
+                            </span>
+                            {o.customerReview?.rating && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 rounded text-[10px] font-bold">
+                                <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                                {o.customerReview.rating}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap align-middle">
-                          <div className="inline-flex items-center justify-end gap-1.5">
+                          <div className="inline-flex items-center justify-end gap-2">
                             <button
+                              type="button"
                               onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
-                              className="h-7 w-[98px] justify-center px-2 text-[11px] font-semibold text-neutral-700 bg-white border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 rounded-sm inline-flex items-center gap-1 transition-colors"
+                              className="h-7 w-[98px] justify-center px-2 text-[11px] font-medium text-neutral-600 bg-white border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 rounded-sm inline-flex items-center gap-1 transition-colors"
                             >
                               <Clock className="w-3 h-3 shrink-0" />
                               {isExpanded
                                 ? "Hide"
                                 : `Timeline${timelineEntries.length ? ` (${timelineEntries.length})` : ""}`}
                             </button>
-                            <div className="w-[140px] flex items-center justify-center gap-1">
+                            <div className="w-[144px] flex items-center justify-center gap-1.5">
                               {isPendingReview ? (
                                 <>
                                   <button
+                                    type="button"
+                                    disabled={reviewSubmitting}
                                     onClick={() => handleOpenReviewModal(o)}
-                                    className="h-7 flex-1 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm transition-colors"
+                                    className="h-7 flex-1 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-sm shadow-sm transition-colors disabled:opacity-50"
                                   >
                                     Approve
                                   </button>
                                   <button
+                                    type="button"
+                                    disabled={reviewSubmitting}
                                     onClick={() => handleReviewOrder(o.id, "reject")}
-                                    className="h-7 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-sm transition-colors"
+                                    className="h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-600 hover:text-white rounded-sm transition-colors disabled:opacity-50"
                                   >
-                                    Reject
+                                    {rejectingOrderId === o.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : null}
+                                    {rejectingOrderId === o.id ? "..." : "Reject"}
                                   </button>
                                 </>
                               ) : !isFullyPaid || hasPendingPayment ? (
                                 <button
+                                  type="button"
                                   onClick={() => onOpenPaymentVerify(o)}
-                                  className="h-7 w-full inline-flex items-center justify-center px-2 text-[11px] font-semibold text-neutral-900 bg-white border border-neutral-900 hover:bg-neutral-900 hover:text-white rounded-sm transition-colors"
+                                  className="h-7 w-full inline-flex items-center justify-center px-2.5 text-[11px] font-semibold text-white bg-accent hover:bg-accent/90 rounded-sm shadow-sm transition-colors"
                                 >
                                   {isCod && !hasPendingPayment
                                     ? "Mark Cash Collected"
@@ -341,8 +415,9 @@ export function AdminOrdersTab({
                               ) : null}
                             </div>
                             <button
+                              type="button"
                               onClick={() => handleOpenOrderDialog(o)}
-                              className="h-7 w-[100px] justify-center inline-flex items-center px-2 text-[11px] font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-sm transition-colors"
+                              className="h-7 w-[106px] justify-center inline-flex items-center px-2.5 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm shadow-sm transition-colors"
                             >
                               Update Status
                             </button>
@@ -385,25 +460,76 @@ export function AdminOrdersTab({
                                   </button>
                                 </div>
                                 <div className="bg-white rounded-lg border border-neutral-200 p-3 space-y-1.5">
-                                  {(o.itemsSnapshot || []).map((item: any, idx: number) => (
-                                    <div
-                                      key={idx}
-                                      className="flex justify-between text-xs border-b last:border-b-0 pb-1 last:pb-0"
-                                    >
-                                      <span>
-                                        <strong>{item.productName}</strong> × {item.quantity} (
-                                        {item.color})
-                                      </span>
-                                      <span className="font-semibold">
-                                        {formatPHP(
-                                          item.subtotal ||
-                                            item.adminSubtotal ||
-                                            item.estimatedSubtotal ||
-                                            0
-                                        )}
-                                      </span>
+                                  {(o.itemsSnapshot || []).map((item: any, idx: number) => {
+                                    const itemAmount = Number(
+                                      item.subtotal ||
+                                        item.adminSubtotal ||
+                                        item.estimatedSubtotal ||
+                                        0
+                                    );
+                                    return (
+                                      <div
+                                        key={idx}
+                                        className="flex justify-between text-xs border-b last:border-b-0 pb-1 last:pb-0"
+                                      >
+                                        <span>
+                                          <strong>{item.productName}</strong> × {item.quantity} (
+                                          {item.color})
+                                          {(item.isCustom || item.productId === "custom") && (
+                                            <span className="ml-1.5 text-[10px] font-semibold uppercase text-accent">
+                                              [Custom]
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="font-semibold">
+                                          {itemAmount > 0 ? formatPHP(itemAmount) : "TBD"}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                  {o.customerReview && (
+                                    <div className="pt-2 border-t border-neutral-100 space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-800">
+                                          <span>Customer Review:</span>
+                                          <span className="inline-flex items-center gap-0.5 text-amber-600">
+                                            <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                            {o.customerReview.rating}/5
+                                          </span>
+                                        </div>
+                                        {o.customerReview.comment ? (
+                                          <button
+                                            type="button"
+                                            disabled={removingReviewOrderId === o.id}
+                                            onClick={() => handleRemoveReviewComment(o.id)}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-600 hover:text-white rounded-sm transition-colors disabled:opacity-50"
+                                          >
+                                            {removingReviewOrderId === o.id ? (
+                                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                            ) : (
+                                              <Trash2 className="w-2.5 h-2.5" />
+                                            )}
+                                            {removingReviewOrderId === o.id
+                                              ? "Removing..."
+                                              : "Remove Comment"}
+                                          </button>
+                                        ) : null}
+                                      </div>
+                                      {o.customerReview.comment ? (
+                                        <p className="text-[11px] text-neutral-600 italic break-words">
+                                          &quot;{o.customerReview.comment}&quot;
+                                        </p>
+                                      ) : o.customerReview.commentRemovedAt ? (
+                                        <p className="text-[10px] text-neutral-400 italic">
+                                          Comment removed by admin
+                                          {o.customerReview.commentRemovedBy
+                                            ? ` (${o.customerReview.commentRemovedBy})`
+                                            : ""}
+                                          .
+                                        </p>
+                                      ) : null}
                                     </div>
-                                  ))}
+                                  )}
                                   <div className="pt-2 text-[11px] text-neutral-500">
                                     Ship to: {o.shippingStreet}, {o.shippingCity}, {o.shippingRegion}{" "}
                                     {o.shippingPostalCode}
@@ -495,7 +621,8 @@ export function AdminOrdersTab({
         order={activeOrderDialog}
         form={orderStatusForm}
         setForm={setOrderStatusForm}
-        onClose={() => setActiveOrderDialog(null)}
+        submitting={statusSubmitting}
+        onClose={() => !statusSubmitting && setActiveOrderDialog(null)}
         onSave={handleSaveOrderStatus}
       />
     </div>

@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { requestRevisionSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
-import { publishChatMessage } from "@/lib/chat-events";
+import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import {
   generateAccessToken,
   getGrantedClientRequests,
@@ -199,7 +199,7 @@ export async function sendQuotationMessageAction(
       })
       .returning();
 
-    publishChatMessage({
+    await publishChatMessage({
       kind: "quotation",
       entityId: quotationId,
       message: created,
@@ -367,6 +367,8 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
       .catch(() => undefined);
 
     await grantClientRequestAccess("order", orderId);
+    await publishEntityUpdate("quotation", quotationId, "quotation_accepted");
+    await publishEntityUpdate("order", orderId, "order_created");
 
     return {
       success: true,
@@ -399,6 +401,8 @@ export async function declineQuotationAction(quotationId: string, accessToken?: 
     if (!res.deleted) {
       return { success: false, error: "Quotation could not be declined or was already accepted." };
     }
+
+    await publishEntityUpdate("quotation", quotationId, "quotation_declined");
 
     return { success: true };
   } catch (err: any) {
@@ -441,6 +445,8 @@ export async function requestRevisionAction(data: {
         updatedAt: new Date(),
       })
       .where(eq(quotations.id, parsed.data.quotationId));
+
+    await publishEntityUpdate("quotation", parsed.data.quotationId, "revision_requested");
 
     return { success: true };
   } catch (err: any) {

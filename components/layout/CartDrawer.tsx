@@ -5,6 +5,7 @@ import Link from "next/link";
 import { X, Minus, Plus, Trash2 } from "lucide-react";
 import { useBasket } from "@/context/basket-context";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { MAX_ORDER_QUANTITY } from "@/lib/products";
 import { formatPHP } from "@/lib/utils";
 
 /**
@@ -30,8 +31,10 @@ export function CartDrawer() {
 
   return (
     <div
-      className={`fixed inset-0 z-[60] transition-opacity duration-300 ${
-        isOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+      className={`fixed inset-0 z-[60] ${
+        isOpen
+          ? "pointer-events-auto opacity-100 transition-opacity duration-300"
+          : "pointer-events-none opacity-0 transition-none"
       }`}
       aria-hidden={!isOpen}
     >
@@ -46,8 +49,10 @@ export function CartDrawer() {
         role="dialog"
         aria-modal="true"
         aria-label="Shopping cart"
-        className={`absolute right-0 top-0 h-full w-full max-w-[440px] bg-white text-neutral-900 border-l border-neutral-200 flex flex-col transition-transform duration-300 ease-out ${
-          isOpen ? "translate-x-0" : "translate-x-full"
+        className={`absolute right-0 top-0 h-full w-full max-w-[440px] bg-white text-neutral-900 border-l border-neutral-200 flex flex-col ${
+          isOpen
+            ? "translate-x-0 transition-transform duration-300 ease-out"
+            : "translate-x-full transition-none"
         }`}
       >
         {/* Header */}
@@ -97,8 +102,16 @@ export function CartDrawer() {
               {items.map((item) => (
                 <div key={item.id} className="py-5 flex gap-4">
                   {/* Thumbnail */}
-                  <div className="w-20 h-20 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center p-2">
-                    <ProductSvg productId={item.productId} className="w-14 h-14" />
+                  <div className="w-20 h-20 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center p-2 overflow-hidden">
+                    <ProductSvg
+                      productId={item.productId}
+                      imageUrls={
+                        item.isCustom || item.productId === "custom"
+                          ? item.referenceUrls || (item.logoUrl ? [item.logoUrl] : [])
+                          : undefined
+                      }
+                      className="w-14 h-14"
+                    />
                   </div>
 
                   {/* Details + Controls */}
@@ -108,10 +121,16 @@ export function CartDrawer() {
                         <h3 className="text-xs font-bold uppercase tracking-[0.06em] text-neutral-900 line-clamp-2 leading-snug">
                           {item.productName}
                         </h3>
-                        <p className="text-xs text-neutral-600 mt-0.5 tabular-nums">
-                          {formatPHP(item.estimatedUnitPrice)}
-                          <span className="text-neutral-400"> / pc</span>
-                        </p>
+                        {item.isCustom || item.productId === "custom" ? (
+                          <p className="text-[11px] font-semibold text-accent mt-0.5">
+                            For Admin Quote
+                          </p>
+                        ) : (
+                          <p className="text-xs text-neutral-600 mt-0.5 tabular-nums">
+                            {formatPHP(item.estimatedUnitPrice)}
+                            <span className="text-neutral-400"> / pc</span>
+                          </p>
+                        )}
                         <p className="text-[11px] text-neutral-500 mt-1 truncate">
                           {item.color}
                           {item.size ? ` · ${item.size}` : ""}
@@ -121,7 +140,9 @@ export function CartDrawer() {
 
                       <div className="text-right shrink-0">
                         <span className="text-xs font-bold text-neutral-900 tabular-nums">
-                          {formatPHP(item.estimatedSubtotal)}
+                          {item.isCustom || item.productId === "custom"
+                            ? "TBD"
+                            : formatPHP(item.estimatedSubtotal)}
                         </span>
                       </div>
                     </div>
@@ -131,7 +152,10 @@ export function CartDrawer() {
                         <button
                           type="button"
                           onClick={() =>
-                            updateQuantity(item.id, Math.max(1, item.quantity - 1))
+                            updateQuantity(
+                              item.id,
+                              Math.max(item.minQty || 1, item.quantity - 1)
+                            )
                           }
                           aria-label="Decrease quantity"
                           className="w-8 h-full flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
@@ -143,7 +167,9 @@ export function CartDrawer() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          onClick={() =>
+                            updateQuantity(item.id, Math.min(MAX_ORDER_QUANTITY, item.quantity + 1))
+                          }
                           aria-label="Increase quantity"
                           className="w-8 h-full flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
                         >
@@ -172,7 +198,11 @@ export function CartDrawer() {
                   Subtotal
                 </span>
                 <span className="text-base font-bold text-neutral-900 tabular-nums">
-                  {formatPHP(estimatedTotal)} PHP
+                  {items.some((i) => i.isCustom || i.productId === "custom")
+                    ? estimatedTotal > 0
+                      ? `${formatPHP(estimatedTotal)}+`
+                      : "For Quote"
+                    : `${formatPHP(estimatedTotal)} PHP`}
                 </span>
               </div>
               <p className="mt-1 text-[11px] text-neutral-500">

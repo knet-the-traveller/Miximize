@@ -81,6 +81,8 @@ export async function buildQuotationItemsWithUploads(
   rawItems: Array<{
     productId: string;
     productName: string;
+    isCustom?: boolean;
+    customDescription?: string;
     quantity: number;
     color: string;
     size?: string | null;
@@ -148,6 +150,12 @@ export async function buildQuotationItemsWithUploads(
       id: crypto.randomUUID(),
       productId: item.productId,
       productName: item.productName,
+      ...(item.isCustom || item.productId === "custom"
+        ? {
+            isCustom: true,
+            customDescription: item.customDescription || item.productName,
+          }
+        : {}),
       quantity: item.quantity,
       color: item.color,
       size: item.size || null,

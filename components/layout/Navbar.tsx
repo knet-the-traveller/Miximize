@@ -22,12 +22,12 @@ export function Navbar() {
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-neutral-200 bg-white/95 backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-neutral-200 bg-white/95 backdrop-blur-md print:hidden">
       <div className="container mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
         {/* Swiss Editorial Brand Mark */}
         <Link href="/" className="flex items-center gap-3 group">
           <div className="flex flex-col">
-            <span className="font-serif text-2xl font-semibold leading-none tracking-[0.06em] text-neutral-900">
+            <span className="font-serif text-xl sm:text-2xl font-semibold leading-none tracking-[0.06em] text-neutral-900">
               MIXIMIZE
             </span>
             <span className="text-[9px] uppercase tracking-[0.22em] text-accent font-semibold mt-0.5">
@@ -83,9 +83,9 @@ export function Navbar() {
               openBasket();
             }}
             aria-label="Open cart"
-            className="relative p-2 border border-neutral-200 bg-white"
+            className="relative p-2\"
           >
-            <ShoppingBag className="w-4 h-4 text-neutral-900" />
+            <ShoppingBag className="w-5 h-5 text-neutral-900" />
             {itemCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 w-4 h-4 text-[10px] font-bold text-white bg-accent flex items-center justify-center">
                 {itemCount}
@@ -95,16 +95,16 @@ export function Navbar() {
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle navigation"
-            className="p-2 border border-neutral-200 text-neutral-900"
+            className="p-2 text-neutral-900"
           >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
         </div>
       </div>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-b border-neutral-200 bg-white px-4 pt-3 pb-6 space-y-1">
+        <div className="md:hidden px-4 pt-3 pb-6 space-y-1">
           {navLinks.map((link) => {
             const Icon = link.icon;
             const isActive =

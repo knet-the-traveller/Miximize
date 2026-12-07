@@ -16,8 +16,9 @@ import {
 import { submitQuotationRequestSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
 import { generateAccessToken, grantClientRequestAccess } from "@/lib/auth/client-token";
-import { FALLBACK_PRODUCTS, calculateTierPrice } from "@/lib/products";
+import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib/products";
 import { isTrustedUploadUrl } from "@/lib/upload-validation";
+import { publishEntityUpdate } from "@/lib/chat-events";
 import {
   buildQuotationItemsWithUploads,
   generateNextInquiryReference,
@@ -51,19 +52,58 @@ export async function confirmDirectOrderAction(formData: any) {
     }
 
     // Recompute authoritative unit prices & MOQs server-side from catalog DB / fallback
-    const productIds = Array.from(new Set(data.items.map((i) => i.productId)));
-    const dbProductRows = productIds.length
+    const catalogIds = Array.from(
+      new Set(data.items.filter((i) => !i.isCustom && i.productId !== "custom").map((i) => i.productId))
+    );
+    const dbProductRows = catalogIds.length
       ? await db
           .select()
           .from(products)
-          .where(inArray(products.id, productIds))
+          .where(inArray(products.id, catalogIds))
           .catch(() => [])
       : [];
     const dbProductsById = new Map(dbProductRows.map((p) => [p.id, p]));
     const fallbackById = new Map(FALLBACK_PRODUCTS.map((p) => [p.id, p]));
 
     const authoritativeItems = [];
+    let hasCustomItems = false;
     for (const item of data.items) {
+      const isCustomItem = Boolean(item.isCustom || item.productId === "custom");
+      const cleanRefs = (item.referenceImages || []).filter((img) => isTrustedUploadUrl(img.url));
+      if (cleanRefs.length === 0) {
+        return {
+          success: false,
+          error: `At least one valid reference image is required for ${item.productName}.`,
+        };
+      }
+
+      if (item.quantity > MAX_ORDER_QUANTITY) {
+        return {
+          success: false,
+          error: `Maximum order quantity for ${item.productName} is ${MAX_ORDER_QUANTITY.toLocaleString()} pcs.`,
+        };
+      }
+      if (isCustomItem) {
+        hasCustomItems = true;
+        if (item.quantity < 1) {
+          return {
+            success: false,
+            error: `Minimum order quantity for ${item.productName} is 1 pc.`,
+          };
+        }
+        authoritativeItems.push({
+          ...item,
+          productId: "custom",
+          isCustom: true,
+          productName: item.productName.trim(),
+          customDescription: (item.customDescription || item.productName).trim(),
+          referenceImages: cleanRefs,
+          estimatedUnitPrice: 0,
+          estimatedSubtotal: 0,
+        });
+        continue;
+      }
+
       const dbProd = dbProductsById.get(item.productId);
       const fbProd = fallbackById.get(item.productId);
       const catalogProduct = dbProd || fbProd;
@@ -77,13 +117,6 @@ export async function confirmDirectOrderAction(formData: any) {
           error: `Minimum order quantity for ${catalogProduct.name} is ${minQty} pcs.`,
         };
       }
-      const cleanRefs = (item.referenceImages || []).filter((img) => isTrustedUploadUrl(img.url));
-      if (cleanRefs.length === 0) {
-        return {
-          success: false,
-          error: `At least one valid reference image is required for ${catalogProduct.name}.`,
-        };
-      }
       const calc = calculateTierPrice(catalogProduct, item.quantity);
       authoritativeItems.push({
         ...item,
@@ -92,6 +125,14 @@ export async function confirmDirectOrderAction(formData: any) {
         estimatedUnitPrice: calc.unitPrice,
         estimatedSubtotal: calc.subtotal,
       });
+    }
+
+    if (hasCustomItems && data.paymentTiming === "pay_now") {
+      return {
+        success: false,
+        error:
+          "Orders containing custom unlisted products require admin pricing review before online payment.",
+      };
     }
 
     const inquiryReference = await generateNextInquiryReference();
@@ -319,6 +360,8 @@ export async function confirmDirectOrderAction(formData: any) {
       .catch(() => undefined);
 
     await grantClientRequestAccess("order", orderId);
+    await publishEntityUpdate("order", orderId, "order_created");
+    await publishEntityUpdate("quotation", quoteId, "quotation_created");
 
     return {
       success: true,

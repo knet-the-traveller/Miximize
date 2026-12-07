@@ -2,10 +2,11 @@ import { NextRequest } from "next/server";
 import { hasClientRequestAccess } from "@/lib/auth/client-token";
 import { getSessionProfile, requireAdmin } from "@/lib/auth/server";
 import {
-  subscribeAdminChat,
-  subscribeChatThread,
+  ensurePgListener,
+  subscribeAdminEvents,
+  subscribeEntityEvents,
   type ChatKind,
-  type ChatRealtimeEvent,
+  type RealtimeEvent,
 } from "@/lib/chat-events";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +20,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const scope = searchParams.get("scope");
 
-  let unsubscribeSetup: ((send: (event: ChatRealtimeEvent) => void) => () => void) | null =
-    null;
+  let unsubscribeSetup: ((send: (event: RealtimeEvent) => void) => () => void) | null = null;
 
   if (scope === "admin") {
     try {
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     } catch {
       return new Response("Unauthorized", { status: 401 });
     }
-    unsubscribeSetup = (send) => subscribeAdminChat(send);
+    unsubscribeSetup = (send) => subscribeAdminEvents(send);
   } else {
     const kindParam = searchParams.get("kind");
     const entityId = (searchParams.get("entityId") || "").trim();
@@ -48,14 +48,14 @@ export async function GET(req: NextRequest) {
       return new Response("Unauthorized", { status: 401 });
     }
 
-    unsubscribeSetup = (send) => subscribeChatThread(kind, entityId, send);
+    unsubscribeSetup = (send) => subscribeEntityEvents(kind, entityId, send);
   }
 
   const encoder = new TextEncoder();
   let cleanup: (() => void) | null = null;
 
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
+    async start(controller) {
       let closed = false;
       const safeEnqueue = (chunk: string) => {
         if (closed) return;
@@ -67,11 +67,12 @@ export async function GET(req: NextRequest) {
         }
       };
 
-      const sendEvent = (event: ChatRealtimeEvent) => {
+      const sendEvent = (event: RealtimeEvent) => {
         safeEnqueue(`data: ${JSON.stringify(event)}\n\n`);
       };
 
       const unsub = unsubscribeSetup!(sendEvent);
+      await ensurePgListener().catch(() => undefined);
       const heartbeat = setInterval(() => {
         safeEnqueue(": ping\n\n");
       }, 25000);

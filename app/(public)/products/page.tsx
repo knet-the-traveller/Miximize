@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles } from "lucide-react";
+import { Search, Filter, X, SlidersHorizontal, ArrowUpDown, Check, Sparkles, Plus } from "lucide-react";
 import { FALLBACK_PRODUCTS, PRODUCT_CATEGORIES } from "@/lib/products";
 import { getProductsAction } from "@/lib/actions/products";
 
@@ -211,21 +211,21 @@ function ProductsContent() {
             </div>
 
             {/* Sort & Mobile Filter Toggle */}
-            <div className="flex items-center justify-between w-full sm:w-auto gap-3">
+            <div className="flex items-center justify-between w-full sm:w-auto gap-2 sm:gap-3">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setMobileFiltersOpen(!mobileFiltersOpen)}
-                className="lg:hidden text-xs flex items-center gap-1.5"
+                className="lg:hidden text-xs flex items-center gap-1.5 shrink-0"
               >
                 <Filter className="w-3.5 h-3.5" />
                 Filters
               </Button>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground whitespace-nowrap">Sort by:</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="hidden sm:inline text-xs text-muted-foreground whitespace-nowrap">Sort by:</span>
                 <Select value={sort} onValueChange={(val) => setSort(val)}>
-                  <SelectTrigger className="w-[170px] h-9 text-xs">
+                  <SelectTrigger className="w-[155px] sm:w-[170px] h-9 text-xs">
                     <SelectValue placeholder="Sort order" />
                   </SelectTrigger>
                   <SelectContent>
@@ -270,74 +270,144 @@ function ProductsContent() {
           </div>
 
           {/* Product Cards Grid */}
-          {filteredProducts.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredProducts.map((prod) => (
-                <div
-                  key={prod.id}
-                  className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Illustration / Photo Preview */}
-                    <div className="relative aspect-square bg-neutral-100 overflow-hidden">
-                      <ProductSvg
-                        productId={prod.id}
-                        imageUrls={(prod as any).imageUrls}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {/* 1st Card: Custom Product Not in List */}
+            <div className="bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
+              <div>
+                <div className="relative aspect-square bg-white border-b border-neutral-200 overflow-hidden flex flex-col items-center justify-center p-6 text-center">
+                  <div className="w-14 h-14 rounded-full border border-neutral-900 flex items-center justify-center mb-3 group-hover:bg-neutral-900 group-hover:text-white transition-colors">
+                    <Plus className="w-6 h-6" />
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-accent">
+                    Bespoke Request
+                  </span>
+                  <p className="font-serif text-xl text-neutral-900 mt-1">
+                    Custom Item Not Listed?
+                  </p>
+                  <p className="text-[11px] text-neutral-500 mt-1.5 max-w-[200px] leading-relaxed">
+                    Tell us the exact product you need and upload your logo or reference photos.
+                  </p>
+                </div>
 
-                    {/* Content */}
-                    <div className="p-5 space-y-2">
-                      <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-[0.16em]">
-                        {prod.category}
-                      </span>
-                      <h3 className="font-serif text-lg font-semibold text-neutral-900 line-clamp-1 group-hover:text-accent transition-colors">
-                        {prod.name}
-                      </h3>
-                      <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
-                        {prod.description}
-                      </p>
+                <div className="p-5 space-y-2">
+                  <span className="text-[10px] font-semibold text-accent uppercase tracking-[0.16em]">
+                    Custom Sourcing
+                  </span>
+                  <h3 className="font-serif text-lg font-semibold text-neutral-900 line-clamp-1 group-hover:text-accent transition-colors">
+                    Custom Product (Not in List)
+                  </h3>
+                  <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
+                    Describe any corporate giveaway (e.g. 1L insulated bottle, custom tech kit), choose quantity &amp; color, and request a tailored quote.
+                  </p>
 
-                      <div className="pt-2 flex items-baseline gap-1">
-                        <span className="text-xs text-neutral-500">From</span>
-                        <span className="text-lg font-black text-neutral-900">₱{prod.basePrice}</span>
-                        <span className="text-xs text-neutral-500">/ pc</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
-                        <span>MOQ: <strong>{prod.minQty} pcs</strong></span>
-                        <span>•</span>
-                        <span className="text-neutral-900 font-medium">Available for Custom Order</span>
-                      </div>
-                    </div>
+                  <div className="pt-2 flex items-baseline gap-1.5">
+                    <span className="text-xs text-neutral-500">Pricing:</span>
+                    <span className="text-sm font-extrabold text-neutral-900">For Admin Quote</span>
                   </div>
 
-                  <div className="p-5 pt-0">
-                    <Link href={`/products/${prod.id}`} className="w-full block">
-                      <Button className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-9">
-                        Customize & Request Quote
-                      </Button>
-                    </Link>
+                  <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
+                    <span>MOQ: <strong>1 pc</strong></span>
+                    <span>•</span>
+                    <span className="text-neutral-900 font-medium">Custom Specification</span>
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            /* Empty State */
-            <div className="bg-white rounded-xl border border-neutral-200 p-12 text-center space-y-4">
-              <div className="w-12 h-12 rounded-full bg-white border border-accent text-accent flex items-center justify-center mx-auto text-xl font-bold">
-                🔍
               </div>
+
+              <div className="p-5 pt-0">
+                <Link
+                  href={
+                    search.trim()
+                      ? `/products/custom?name=${encodeURIComponent(search.trim())}`
+                      : "/products/custom"
+                  }
+                  className="w-full block"
+                >
+                  <Button className="w-full bg-neutral-900 hover:bg-accent text-white text-xs font-semibold h-9">
+                    Customize &amp; Request Quote
+                  </Button>
+                </Link>
+              </div>
+            </div>
+
+            {filteredProducts.map((prod) => (
+              <div
+                key={prod.id}
+                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
+              >
+                <div>
+                  {/* Illustration / Photo Preview */}
+                  <div className="relative aspect-square bg-neutral-100 overflow-hidden">
+                    <ProductSvg
+                      productId={prod.id}
+                      imageUrls={(prod as any).imageUrls}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+
+                  {/* Content */}
+                  <div className="p-5 space-y-2">
+                    <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-[0.16em]">
+                      {prod.category}
+                    </span>
+                    <h3 className="font-serif text-lg font-semibold text-neutral-900 line-clamp-1 group-hover:text-accent transition-colors">
+                      {prod.name}
+                    </h3>
+                    <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
+                      {prod.description}
+                    </p>
+
+                    <div className="pt-2 flex items-baseline gap-1">
+                      <span className="text-xs text-neutral-500">From</span>
+                      <span className="text-lg font-black text-neutral-900">₱{prod.basePrice}</span>
+                      <span className="text-xs text-neutral-500">/ pc</span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
+                      <span>MOQ: <strong>{prod.minQty} pcs</strong></span>
+                      <span>•</span>
+                      <span className="text-neutral-900 font-medium">Available for Custom Order</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-5 pt-0">
+                  <Link href={`/products/${prod.id}`} className="w-full block">
+                    <Button className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-9">
+                      Customize & Request Quote
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {filteredProducts.length === 0 && (
+            /* Empty Catalog State */
+            <div className="bg-white rounded-xl border border-neutral-200 p-8 text-center space-y-3">
               <div>
-                <h3 className="font-bold text-base text-neutral-900">No products match your filters</h3>
-                <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-                  Try adjusting your search query, price limit, or clear active filters to view available giveaway items.
+                <h3 className="font-bold text-sm text-neutral-900">
+                  No catalog products match your filters
+                </h3>
+                <p className="text-xs text-neutral-500 mt-1 max-w-md mx-auto">
+                  You can use the <strong>Custom Product (Not in List)</strong> card above to request any item, or clear your filters to browse the full catalog.
                 </p>
               </div>
-              <Button onClick={clearFilters} variant="outline" size="sm" className="text-xs">
-                Clear all filters
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button onClick={clearFilters} variant="outline" size="sm" className="text-xs">
+                  Clear all filters
+                </Button>
+                <Link
+                  href={
+                    search.trim()
+                      ? `/products/custom?name=${encodeURIComponent(search.trim())}`
+                      : "/products/custom"
+                  }
+                >
+                  <Button size="sm" className="text-xs bg-neutral-900 hover:bg-accent text-white">
+                    Request Custom Product
+                  </Button>
+                </Link>
+              </div>
             </div>
           )}
         </div>

@@ -28,3 +28,10 @@ export const submitPaymentSchema = z.object({
   proofFileName: z.string().optional(),
   accessToken: z.string().nullable().optional(),
 });
+
+export const confirmDeliveryReviewSchema = z.object({
+  orderId: z.string().min(1),
+  rating: z.number().int().min(1, "Please select a rating from 1 to 5 stars.").max(5),
+  comment: z.string().max(1000, "Review must be 1,000 characters or less.").optional().default(""),
+  accessToken: z.string().nullable().optional(),
+});

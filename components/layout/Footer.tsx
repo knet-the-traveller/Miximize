@@ -14,7 +14,7 @@ export function Footer() {
   }
 
   return (
-    <footer className="border-t border-neutral-200 bg-neutral-900 text-neutral-300 text-sm">
+    <footer className="border-t border-neutral-200 bg-neutral-900 text-neutral-300 text-sm print:hidden">
       <div className="container mx-auto px-4 sm:px-6 py-14">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
           {/* Brand Info */}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -46,20 +46,37 @@ export default function QuotationDetailPage() {
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
   const [revisionNotes, setRevisionNotes] = useState("");
 
-  const loadQuote = async (tokenOverride?: string | null) => {
-    setLoading(true);
-    const token =
-      tokenOverride !== undefined
-        ? tokenOverride
-        : typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("access")
-        : null;
-    const res = await getQuotationByIdAction(quotationId, token);
-    if (res.success && res.quotation) {
-      setQuote(res.quotation);
-    }
-    setLoading(false);
-  };
+  const silentRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadQuote = useCallback(
+    async (tokenOverride?: string | null, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      const token =
+        tokenOverride !== undefined
+          ? tokenOverride
+          : typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("access")
+          : null;
+      const res = await getQuotationByIdAction(quotationId, token);
+      if (res.success && res.quotation) {
+        setQuote(res.quotation);
+      }
+      if (!options?.silent) {
+        setLoading(false);
+      }
+    },
+    [quotationId]
+  );
+
+  const scheduleSilentQuoteRefresh = useCallback(() => {
+    if (silentRefreshTimerRef.current) return;
+    silentRefreshTimerRef.current = setTimeout(() => {
+      silentRefreshTimerRef.current = null;
+      void loadQuote(undefined, { silent: true });
+    }, 350);
+  }, [loadQuote]);
 
   useEffect(() => {
     let token: string | null = null;
@@ -68,7 +85,13 @@ export default function QuotationDetailPage() {
       setAccessToken(token);
     }
     loadQuote(token);
-  }, [quotationId]);
+    return () => {
+      if (silentRefreshTimerRef.current) {
+        clearTimeout(silentRefreshTimerRef.current);
+        silentRefreshTimerRef.current = null;
+      }
+    };
+  }, [quotationId, loadQuote]);
 
   const handleAccept = async () => {
     if (!confirm("Are you sure you want to accept this quotation? This will create an official order.")) {
@@ -188,11 +211,11 @@ export default function QuotationDetailPage() {
       </div>
 
       {/* Header Card */}
-      <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm mb-8">
+      <div className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-8 shadow-sm mb-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-black font-mono text-neutral-900">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <h1 className="text-xl sm:text-3xl font-black font-mono text-neutral-900 break-all">
                 {quote.id}
               </h1>
               <Badge
@@ -234,7 +257,7 @@ export default function QuotationDetailPage() {
               <Button
                 onClick={handleAccept}
                 disabled={actionLoading}
-                className="bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+                className="bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 h-auto py-2 whitespace-normal text-left sm:text-center"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {quote.status === "Quoted" ? "Accept Proposal & Get Order ID" : "Confirm Order & Get Order ID"}
@@ -309,7 +332,11 @@ export default function QuotationDetailPage() {
         </div>
       )}
 
-      <QuotationChat quotationId={quote.id} accessToken={accessToken || quote.accessToken} />
+      <QuotationChat
+        quotationId={quote.id}
+        accessToken={accessToken || quote.accessToken}
+        onQuotationUpdated={scheduleSilentQuoteRefresh}
+      />
 
       {/* Items Table */}
       <div className="bg-white rounded-2xl border border-neutral-200 overflow-hidden shadow-sm mb-8">

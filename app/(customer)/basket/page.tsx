@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { confirmDirectOrderAction } from "@/lib/actions/direct-order";
 import { formatPHP } from "@/lib/utils";
+import { MAX_ORDER_QUANTITY } from "@/lib/products";
 import { BasketItemsList } from "@/components/basket/BasketItemsList";
 import {
   BasketPaymentSection,
@@ -113,6 +114,9 @@ export default function BasketPage() {
     }
   };
 
+  const hasCustomItems = items.some((i) => i.isCustom || i.productId === "custom");
+  const effectivePaymentTiming = hasCustomItems ? "pay_after_review" : paymentTiming;
+
   const estimatedShippingFee =
     shippingRegion === "Metro Manila"
       ? 150
@@ -130,15 +134,29 @@ export default function BasketPage() {
       setError("Your quotation basket is empty.");
       return;
     }
+    const invalidMinItem = items.find((i) => i.quantity < (i.minQty || 1));
+    if (invalidMinItem) {
+      setError(
+        `Minimum order quantity for ${invalidMinItem.productName} is ${invalidMinItem.minQty || 1} pcs.`
+      );
+      return;
+    }
+    const invalidMaxItem = items.find((i) => i.quantity > MAX_ORDER_QUANTITY);
+    if (invalidMaxItem) {
+      setError(
+        `Maximum order quantity for ${invalidMaxItem.productName} is ${MAX_ORDER_QUANTITY.toLocaleString()} pcs.`
+      );
+      return;
+    }
     if (
       paymentMethod !== "Cash on Delivery" &&
-      paymentTiming === "pay_now" &&
+      effectivePaymentTiming === "pay_now" &&
       payReference.trim().length < 3
     ) {
       setError("Please enter your GCash/BPI reference number, or switch to Pay After Review.");
       return;
     }
-    if (paymentMethod !== "Cash on Delivery" && paymentTiming === "pay_now" && !payProof?.url) {
+    if (paymentMethod !== "Cash on Delivery" && effectivePaymentTiming === "pay_now" && !payProof?.url) {
       setError("Please upload your GCash/BPI payment screenshot, or switch to Pay After Review.");
       return;
     }
@@ -158,10 +176,13 @@ export default function BasketPage() {
         shippingPostalCode,
         poUpload,
         paymentMethod,
-        paymentTiming: paymentMethod === "Cash on Delivery" ? ("cod" as const) : paymentTiming,
+        paymentTiming:
+          paymentMethod === "Cash on Delivery" ? ("cod" as const) : effectivePaymentTiming,
         paymentTerms,
         paymentProof:
-          paymentMethod !== "Cash on Delivery" && paymentTiming === "pay_now" && payReference.trim()
+          paymentMethod !== "Cash on Delivery" &&
+          effectivePaymentTiming === "pay_now" &&
+          payReference.trim()
             ? {
                 referenceNumber: payReference.trim(),
                 proofUrl: payProof?.url || null,
@@ -172,6 +193,8 @@ export default function BasketPage() {
         items: items.map((i) => ({
           productId: i.productId,
           productName: i.productName,
+          isCustom: Boolean(i.isCustom || i.productId === "custom"),
+          customDescription: i.customDescription || (i.isCustom ? i.productName : ""),
           quantity: i.quantity,
           color: i.color,
           size: i.size || null,
@@ -436,7 +459,7 @@ export default function BasketPage() {
               <BasketPaymentSection
                 paymentMethod={paymentMethod}
                 setPaymentMethod={setPaymentMethod}
-                paymentTiming={paymentTiming}
+                paymentTiming={effectivePaymentTiming}
                 setPaymentTiming={setPaymentTiming}
                 paymentTerms={paymentTerms}
                 setPaymentTerms={setPaymentTerms}
@@ -447,6 +470,7 @@ export default function BasketPage() {
                 payUploading={payUploading}
                 onPayProofUpload={handlePayProofUpload}
                 estimatedGrandTotal={estimatedGrandTotal}
+                hasCustomItems={hasCustomItems}
               />
 
               {/* Pricing Estimate Card */}
@@ -454,7 +478,11 @@ export default function BasketPage() {
                 <div className="flex justify-between text-neutral-600">
                   <span>Estimated Items Subtotal:</span>
                   <span className="font-semibold text-neutral-900">
-                    {formatPHP(estimatedTotal)}
+                    {hasCustomItems
+                      ? estimatedTotal > 0
+                        ? `${formatPHP(estimatedTotal)} + Custom Quote`
+                        : "For Admin Quote"
+                      : formatPHP(estimatedTotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-neutral-600">
@@ -465,7 +493,9 @@ export default function BasketPage() {
                 </div>
                 <div className="flex justify-between text-base font-extrabold text-neutral-900 pt-2 border-t">
                   <span>Estimated Total:</span>
-                  <span className="text-primary">{formatPHP(estimatedGrandTotal)}</span>
+                  <span className="text-primary">
+                    {hasCustomItems ? "Pending Custom Quote" : formatPHP(estimatedGrandTotal)}
+                  </span>
                 </div>
               </div>
 

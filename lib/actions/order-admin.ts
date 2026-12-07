@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
@@ -14,8 +15,17 @@ import {
 import { updateOrderStatusSchema } from "@/lib/validators/orders";
 import { requireAdmin } from "@/lib/auth/server";
 import { cleanupOrderMediaAndMetrics } from "@/lib/chat-media";
+import { publishEntityUpdate } from "@/lib/chat-events";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PRODUCTION_AND_LATER_STATUSES = new Set([
+  "In Production",
+  "Quality Check",
+  "Ready for Shipping",
+  "Shipped",
+  "Delivered",
+  "Completed",
+]);
 
 /**
  * Admin updates order status along the 8-stage pipeline.
@@ -36,8 +46,24 @@ export async function updateOrderStatusAction(data: {
 
     const order = await db.query.orders.findFirst({
       where: eq(orders.id, parsed.data.orderId),
+      with: { payments: true },
     });
     if (!order) return { success: false, error: "Order not found." };
+
+    if (PRODUCTION_AND_LATER_STATUSES.has(parsed.data.status)) {
+      const hasConfirmedPayment = (order.payments || []).some((p) => p.status === "Confirmed");
+      const alreadyPassedPaymentConfirmed =
+        order.status === "Payment Confirmed" ||
+        PRODUCTION_AND_LATER_STATUSES.has(order.status) ||
+        (order.history || []).some((h) => h.status === "Payment Confirmed");
+
+      if (!hasConfirmedPayment && !alreadyPassedPaymentConfirmed) {
+        return {
+          success: false,
+          error: `Payment must be confirmed (or COD order approved) before updating status to ${parsed.data.status}.`,
+        };
+      }
+    }
 
     const nextHistory: OrderStatusEntry[] = [
       ...(order.history || []),
@@ -72,9 +98,7 @@ export async function updateOrderStatusAction(data: {
     }
 
     if (
-      (parsed.data.status === "Delivered" ||
-        parsed.data.status === "Completed" ||
-        parsed.data.status === "Cancelled") &&
+      (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") &&
       order.customerId
     ) {
       const customer = await db.query.profiles.findFirst({
@@ -87,6 +111,8 @@ export async function updateOrderStatusAction(data: {
           .where(eq(profiles.id, customer.id));
       }
     }
+
+    await publishEntityUpdate("order", order.id, "status_updated");
 
     return { success: true };
   } catch (err: any) {
@@ -226,7 +252,7 @@ export async function confirmOrderPaymentAction(
 
     if (!order.stockDeducted && Array.isArray(order.itemsSnapshot)) {
       for (const item of order.itemsSnapshot as any[]) {
-        if (item.productId && item.quantity) {
+        if (item.productId && item.productId !== "custom" && !item.isCustom && item.quantity) {
           await db
             .update(products)
             .set({
@@ -237,6 +263,8 @@ export async function confirmOrderPaymentAction(
         }
       }
     }
+
+    await publishEntityUpdate("order", order.id, "payment_confirmed");
 
     return { success: true };
   } catch (err: any) {
@@ -306,6 +334,8 @@ export async function declineOrderPaymentAction(
       })
       .where(eq(orders.id, orderId));
 
+    await publishEntityUpdate("order", order.id, "payment_declined");
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to decline payment proof." };
@@ -319,8 +349,6 @@ export async function reviewOrderAction(input: {
   orderId: string;
   decision: "approve" | "reject";
   note?: string;
-  subtotal?: number;
-  shippingFee?: number;
   estimatedDelivery?: string;
   verifyUpfrontPayment?: boolean;
 }) {
@@ -366,18 +394,30 @@ export async function reviewOrderAction(input: {
       }
 
       await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status);
+      await publishEntityUpdate("order", order.id, "order_rejected");
+      if (order.quotationId) {
+        await publishEntityUpdate("quotation", order.quotationId, "quotation_declined");
+      }
       return { success: true };
     }
 
-    const nextSubtotal =
-      input.subtotal !== undefined && input.subtotal >= 0
-        ? input.subtotal
-        : Number(order.subtotal);
-    const nextShipping =
-      input.shippingFee !== undefined && input.shippingFee >= 0
-        ? input.shippingFee
-        : Number(order.shippingFee);
-    const nextGrandTotal = nextSubtotal + nextShipping;
+    const hasUnpricedItems =
+      Number(order.subtotal || 0) <= 0 ||
+      (Array.isArray(order.itemsSnapshot) &&
+        order.itemsSnapshot.some(
+          (item: any) => Number(item.subtotal || item.adminSubtotal || item.estimatedSubtotal || 0) <= 0
+        ));
+
+    if (hasUnpricedItems) {
+      return {
+        success: false,
+        error: "Please price this order in the Quotations tab before approving.",
+      };
+    }
+
+    const nextSubtotal = Number(order.subtotal);
+    const nextShipping = Number(order.shippingFee);
+    const nextGrandTotal = Number(order.grandTotal || nextSubtotal + nextShipping);
 
     const isCod = order.paymentArrangement?.method === "Cash on Delivery";
     const pendingPayments = (order.payments || []).filter((p) => p.status === "Pending");
@@ -463,8 +503,122 @@ export async function reviewOrderAction(input: {
         .where(eq(quotations.id, order.quotationId));
     }
 
+    await publishEntityUpdate("order", order.id, "order_approved");
+    if (order.quotationId) {
+      await publishEntityUpdate("quotation", order.quotationId, "quotation_accepted");
+    }
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to review order." };
+  }
+}
+
+/**
+ * Admin toggles whether a verified customer review is featured publicly on the homepage.
+ */
+export async function setOrderReviewVisibilityAction(
+  orderId: string,
+  approvedForPublic: boolean
+) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+    });
+    if (!order) {
+      return { success: false, error: "Order not found." };
+    }
+    if (!order.customerReview) {
+      return { success: false, error: "This order does not have a customer review." };
+    }
+
+    if (approvedForPublic && order.customerReview.commentRemovedAt) {
+      return {
+        success: false,
+        error: "Reviews with removed comments cannot be featured on the homepage.",
+      };
+    }
+
+    const updatedReview = {
+      ...order.customerReview,
+      approvedForPublic,
+      approvedAt: approvedForPublic ? new Date().toISOString() : null,
+      approvedBy: approvedForPublic ? admin.fullName : null,
+    };
+
+    await db
+      .update(orders)
+      .set({
+        customerReview: updatedReview,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, order.id));
+
+    revalidatePath("/");
+    await publishEntityUpdate("order", order.id, "review_visibility_updated");
+
+    return { success: true, customerReview: updatedReview };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to update review visibility." };
+  }
+}
+
+/**
+ * Admin removes an explicit, sensitive, or inappropriate review comment from an order
+ * while preserving the delivery completion and numeric rating.
+ */
+export async function removeOrderReviewCommentAction(orderId: string) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+    });
+    if (!order) {
+      return { success: false, error: "Order not found." };
+    }
+    if (!order.customerReview) {
+      return { success: false, error: "This order does not have a customer review." };
+    }
+
+    const updatedReview = {
+      ...order.customerReview,
+      comment: "",
+      approvedForPublic: false,
+      approvedAt: null,
+      approvedBy: null,
+      commentRemovedAt: new Date().toISOString(),
+      commentRemovedBy: admin.fullName,
+    };
+
+    const sanitizedHistory = (order.history || []).map((entry) => {
+      if (
+        entry.status === "Completed" &&
+        typeof entry.note === "string" &&
+        entry.note.includes("review:")
+      ) {
+        return {
+          ...entry,
+          note: `Customer confirmed order receipt and rated ${order.customerReview!.rating}/5 stars (review comment removed by ${admin.fullName}).`,
+        };
+      }
+      return entry;
+    });
+
+    await db
+      .update(orders)
+      .set({
+        customerReview: updatedReview,
+        history: sanitizedHistory,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, order.id));
+
+    revalidatePath("/");
+    await publishEntityUpdate("order", order.id, "review_comment_removed");
+
+    return { success: true, customerReview: updatedReview, history: sanitizedHistory };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to remove review comment." };
   }
 }

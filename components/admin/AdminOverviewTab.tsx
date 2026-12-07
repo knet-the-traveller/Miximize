@@ -15,12 +15,12 @@ export function AdminOverviewTab({ metrics, adminsCount }: AdminOverviewTabProps
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Operations Overview</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Operations Overview</h1>
           <p className="text-sm text-neutral-500">
             Real-time pipeline metrics and order status distribution.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/admin/export?type=quotations"
             download

@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { requireAdmin } from "@/lib/auth/server";
+import { publishEntityUpdate } from "@/lib/chat-events";
 import {
   collectItemUploadIds,
   extractReferenceImagesFromItems,
@@ -25,7 +26,7 @@ const DEFAULT_FAQS = [
   { id: "faq-01", category: "Ordering & Quotations", question: "What is the quotation process?", keywords: ["quote", "process", "steps"], answer: "Browse products, add to your quotation basket with customized options, submit your request, and receive formal pricing within 24 hours." },
   { id: "faq-02", category: "Ordering & Quotations", question: "Can I request revisions to a quotation?", keywords: ["revision", "change", "modify"], answer: "Yes, once an admin provides a quote, you can request adjustments directly through your customer dashboard." },
   { id: "faq-03", category: "Minimum Orders & Pricing", question: "What are the minimum order quantities (MOQ)?", keywords: ["moq", "minimum", "quantity"], answer: "MOQs vary by item, typically starting at 25 pieces for premium items and 50 to 100 for smaller accessories." },
-  { id: "faq-04", category: "Minimum Orders & Pricing", question: "Are volume discounts available?", keywords: ["bulk", "discount", "tiers"], answer: "Yes! Tiered pricing is automatically calculated as your quantity crosses bulk milestones." },
+  { id: "faq-04", category: "Minimum Orders & Pricing", question: "Are volume discounts available?", keywords: ["bulk", "discount", "tiers"], answer: "Yes! Volume discounts can be manually applied by our team when reviewing your quotation." },
   { id: "faq-05", category: "Customization & Branding", question: "What file formats do you accept for logos?", keywords: ["logo", "format", "artwork", "vector"], answer: "We accept high-resolution PNG, JPG, WEBP, vector AI, EPS, and PDF files. Vector formats yield the sharpest print." },
   { id: "faq-06", category: "Customization & Branding", question: "Can you match specific Pantone (PMS) colors?", keywords: ["pantone", "pms", "color"], answer: "Yes, for silk screen printing and custom dye lots, provide your PMS color codes in your quotation notes." },
   { id: "faq-07", category: "Lead Time & Production", question: "How long does production take?", keywords: ["lead time", "turnaround", "production"], answer: "Standard production ranges from 7 to 14 business days after digital mock-up and payment approval." },
@@ -225,6 +226,11 @@ export async function respondToQuotationAction(formData: any) {
       }
     }
 
+    await publishEntityUpdate("quotation", data.quotationId, "quotation_priced");
+    if (linkedOrder) {
+      await publishEntityUpdate("order", linkedOrder.id, "order_priced");
+    }
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to respond to quotation." };
@@ -297,6 +303,8 @@ export async function replyToInquiryAction(inquiryId: string, replyText: string)
         updatedAt: new Date(),
       })
       .where(eq(inquiries.id, inquiryId));
+
+    await publishEntityUpdate("inquiry", inquiryId, "inquiry_replied");
 
     return { success: true };
   } catch (err: any) {
@@ -407,6 +415,11 @@ export async function getAdminConversationsAction() {
         (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
       );
 
+    const orderIdsSet = new Set(allOrders.map((o) => o.id));
+    const linkedOrderQuoteIds = new Set(
+      allOrders.map((o) => o.quotationId).filter((id): id is string => Boolean(id))
+    );
+
     const quoteMsgsByQuoteId = new Map<string, typeof allQuoteMsgs>();
     for (const msg of allQuoteMsgs) {
       const list = quoteMsgsByQuoteId.get(msg.quotationId) || [];
@@ -415,7 +428,12 @@ export async function getAdminConversationsAction() {
     }
 
     const quotationThreads = allQuotes
-      .filter((q) => q.status !== "Accepted")
+      .filter(
+        (q) =>
+          q.status !== "Accepted" &&
+          !linkedOrderQuoteIds.has(q.id) &&
+          !orderIdsSet.has(q.id)
+      )
       .map((q) => {
         const messages = quoteMsgsByQuoteId.get(q.id) || [];
         const referenceImages = extractReferenceImagesFromItems(q.items, uploadsById);

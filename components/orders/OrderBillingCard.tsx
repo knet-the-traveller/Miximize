@@ -31,13 +31,13 @@ export function OrderBillingCard({
   isCodOrder,
 }: OrderBillingCardProps) {
   return (
-    <div className="lg:col-span-7 bg-white rounded-2xl border border-neutral-200 p-6 sm:p-7 shadow-sm space-y-6">
-      <div className="flex items-center justify-between pb-4 border-b">
-        <div>
+    <div className="lg:col-span-7 bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-sm space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b">
+        <div className="min-w-0">
           <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
             Official Billing
           </span>
-          <h2 className="font-mono font-bold text-neutral-900 text-base">
+          <h2 className="font-mono font-bold text-neutral-900 text-sm sm:text-base break-all">
             {order.invoice?.id || `INV-${order.id}`}
           </h2>
         </div>
@@ -74,9 +74,11 @@ export function OrderBillingCard({
                     </span>
                   </TableCell>
                   <TableCell className="py-3 text-center font-bold">{item.quantity}</TableCell>
-                  <TableCell className="py-3 text-right">{formatPHP(item.unitPrice)}</TableCell>
+                  <TableCell className="py-3 text-right">
+                    {Number(item.unitPrice || 0) > 0 ? formatPHP(item.unitPrice) : "TBD"}
+                  </TableCell>
                   <TableCell className="py-3 text-right font-bold text-neutral-900">
-                    {formatPHP(item.subtotal)}
+                    {Number(item.subtotal || 0) > 0 ? formatPHP(item.subtotal) : "TBD"}
                   </TableCell>
                 </TableRow>
               ))}
@@ -167,7 +169,7 @@ export function OrderBillingCard({
           </span>
           <p className="font-bold text-neutral-900">{order.customerName}</p>
           {order.company && <p className="text-neutral-600">{order.company}</p>}
-          <p className="text-neutral-600">{order.email}</p>
+          <p className="text-neutral-600 break-all">{order.email}</p>
           <p className="text-neutral-600">{order.phone}</p>
         </div>
         <div className="space-y-1">

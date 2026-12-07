@@ -32,6 +32,7 @@ interface BasketPaymentSectionProps {
   payUploading: boolean;
   onPayProofUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   estimatedGrandTotal: number;
+  hasCustomItems?: boolean;
 }
 
 export function BasketPaymentSection({
@@ -48,6 +49,7 @@ export function BasketPaymentSection({
   payUploading,
   onPayProofUpload,
   estimatedGrandTotal,
+  hasCustomItems = false,
 }: BasketPaymentSectionProps) {
   return (
     <div className="space-y-2.5 pt-2 border-t border-neutral-200">
@@ -101,19 +103,29 @@ export function BasketPaymentSection({
             </button>
             <button
               type="button"
-              onClick={() => setPaymentTiming("pay_now")}
+              disabled={hasCustomItems}
+              onClick={() => !hasCustomItems && setPaymentTiming("pay_now")}
               className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold text-left transition-colors ${
-                paymentTiming === "pay_now"
+                hasCustomItems
+                  ? "bg-neutral-100 border-neutral-200 text-neutral-400 cursor-not-allowed"
+                  : paymentTiming === "pay_now"
                   ? "bg-amber-50 border-accent text-neutral-900"
                   : "bg-white border-neutral-200 text-neutral-600 hover:border-neutral-400"
               }`}
             >
               <span className="block">Pay Now (Scan QR)</span>
               <span className="text-[10px] font-normal text-neutral-500">
-                Transfer &amp; attach receipt now
+                {hasCustomItems
+                  ? "Unlocks after custom item quote"
+                  : "Transfer & attach receipt now"}
               </span>
             </button>
           </div>
+          {hasCustomItems && (
+            <p className="text-[11px] text-neutral-600 bg-amber-50/60 border border-amber-200 px-3 py-2 rounded-lg">
+              Your basket includes a custom unlisted product. Our team will quote your final pricing during review before unlocking online payment.
+            </p>
+          )}
 
           {paymentTiming === "pay_now" && (
             <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 space-y-3">

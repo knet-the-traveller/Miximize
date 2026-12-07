@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP } from "@/lib/utils";
 import { confirmOrderPaymentAction, declineOrderPaymentAction } from "@/lib/actions/order-admin";
@@ -59,8 +59,8 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h3 className="font-bold text-lg text-neutral-900">Verify Payment — {order.id}</h3>
@@ -69,8 +69,10 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
             </p>
           </div>
           <button
+            type="button"
+            disabled={confirmingPayment || decliningPayment}
             onClick={handleClose}
-            className="text-neutral-400 hover:text-neutral-600 font-bold text-lg"
+            className="text-neutral-400 hover:text-neutral-600 font-bold text-lg disabled:opacity-40"
           >
             ✕
           </button>
@@ -115,7 +117,7 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 text-neutral-600">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-neutral-600">
                     <div>
                       Amount: <strong className="text-neutral-900">{formatPHP(p.amount)}</strong>
                     </div>
@@ -177,8 +179,9 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
         <div className="flex flex-wrap justify-end gap-2 pt-3 border-t">
           <button
             type="button"
+            disabled={confirmingPayment || decliningPayment}
             onClick={handleClose}
-            className="px-4 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 rounded-sm"
+            className="px-4 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 rounded-sm disabled:opacity-40"
           >
             Close
           </button>
@@ -187,18 +190,20 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
               type="button"
               disabled={decliningPayment || confirmingPayment}
               onClick={handleDeclinePayment}
-              className="px-4 py-2 text-xs font-semibold text-destructive bg-white border border-destructive hover:bg-destructive hover:text-white rounded-sm disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-destructive bg-white border border-destructive hover:bg-destructive hover:text-white rounded-sm disabled:opacity-50"
             >
-              {decliningPayment ? "Declining..." : "Decline Proof"}
+              {decliningPayment && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {decliningPayment ? "Processing..." : "Decline Proof"}
             </button>
           )}
           <button
             type="button"
             disabled={confirmingPayment || decliningPayment}
             onClick={handleConfirmPayment}
-            className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm disabled:opacity-50"
           >
-            {confirmingPayment ? "Verifying..." : "Confirm & Mark Verified"}
+            {confirmingPayment && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {confirmingPayment ? "Processing..." : "Confirm & Mark Verified"}
           </button>
         </div>
       </div>
@@ -218,18 +223,36 @@ interface OrderTimelineDialogProps {
   order: any | null;
   form: OrderStatusFormState;
   setForm: React.Dispatch<React.SetStateAction<OrderStatusFormState>>;
+  submitting?: boolean;
   onClose: () => void;
   onSave: () => Promise<void>;
 }
+
+const PRODUCTION_AND_LATER_STATUSES = new Set([
+  "In Production",
+  "Quality Check",
+  "Ready for Shipping",
+  "Shipped",
+  "Delivered",
+  "Completed",
+]);
 
 export function AdminOrderTimelineDialog({
   order,
   form,
   setForm,
+  submitting = false,
   onClose,
   onSave,
 }: OrderTimelineDialogProps) {
   if (!order) return null;
+
+  const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
+  const canAdvanceToProduction =
+    hasConfirmedPayment ||
+    order.status === "Payment Confirmed" ||
+    PRODUCTION_AND_LATER_STATUSES.has(order.status) ||
+    (order.history || []).some((h: any) => h.status === "Payment Confirmed");
 
   return (
     <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -240,12 +263,21 @@ export function AdminOrderTimelineDialog({
             <p className="text-xs text-neutral-500">Customer: {order.customerName}</p>
           </div>
           <button
+            type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="text-neutral-400 hover:text-neutral-600 font-bold text-lg"
+            className="text-neutral-400 hover:text-neutral-600 font-bold text-lg disabled:opacity-40"
           >
             ✕
           </button>
         </div>
+
+        {submitting && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>Processing order status update... Please wait.</span>
+          </div>
+        )}
 
         <div className="space-y-3 text-xs">
           <div>
@@ -253,30 +285,50 @@ export function AdminOrderTimelineDialog({
               Manufacturing &amp; Logistics Stage
             </label>
             <select
+              disabled={submitting}
               value={form.status}
               onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value }))}
-              className="w-full p-2 border border-neutral-300 rounded text-xs bg-white focus:ring-2 focus:ring-neutral-900"
+              className="w-full p-2 border border-neutral-300 rounded text-xs bg-white focus:ring-2 focus:ring-neutral-900 disabled:opacity-60"
             >
               <option value="Pending Review">0. Pending Review</option>
               <option value="Pending Payment">1. Pending Payment</option>
               <option value="Payment Confirmed">2. Payment Confirmed</option>
-              <option value="In Production">3. In Production</option>
-              <option value="Quality Check">4. Quality Check</option>
-              <option value="Ready for Shipping">5. Ready for Shipping</option>
-              <option value="Shipped">6. Shipped</option>
-              <option value="Delivered">7. Delivered (Done — Closes Customer Access)</option>
-              <option value="Completed">8. Completed (Done — Closes Customer Access)</option>
+              <option value="In Production" disabled={!canAdvanceToProduction}>
+                3. In Production{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+              </option>
+              <option value="Quality Check" disabled={!canAdvanceToProduction}>
+                4. Quality Check{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+              </option>
+              <option value="Ready for Shipping" disabled={!canAdvanceToProduction}>
+                5. Ready for Shipping{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+              </option>
+              <option value="Shipped" disabled={!canAdvanceToProduction}>
+                6. Shipped{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+              </option>
+              <option value="Delivered" disabled={!canAdvanceToProduction}>
+                7. Delivered (Awaiting Customer Confirmation &amp; Review)
+              </option>
+              <option value="Completed" disabled={!canAdvanceToProduction}>
+                8. Completed (Done — Closes Customer Access)
+              </option>
               <option value="Cancelled">Cancelled (Closes Customer Access)</option>
             </select>
+            {!canAdvanceToProduction && (
+              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded mt-1.5">
+                Verify payment (or approve COD order) first before advancing to In Production or
+                later stages.
+              </p>
+            )}
           </div>
 
           <div>
             <label className="block text-neutral-600 font-medium mb-1">Status Update Notes</label>
             <textarea
+              disabled={submitting}
               rows={2}
               value={form.notes}
               onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
-              className="w-full p-2 border border-neutral-300 rounded text-xs focus:ring-2 focus:ring-neutral-900"
+              className="w-full p-2 border border-neutral-300 rounded text-xs focus:ring-2 focus:ring-neutral-900 disabled:opacity-60"
             />
           </div>
 
@@ -285,20 +337,22 @@ export function AdminOrderTimelineDialog({
               Estimated Delivery Date
             </label>
             <input
+              disabled={submitting}
               type="date"
               value={form.estimatedDelivery}
               onChange={(e) => setForm((prev) => ({ ...prev, estimatedDelivery: e.target.value }))}
-              className="w-full p-2 border border-neutral-300 rounded text-xs"
+              className="w-full p-2 border border-neutral-300 rounded text-xs disabled:opacity-60"
             />
           </div>
 
           <div>
             <label className="block text-neutral-600 font-medium mb-1">Courier / Carrier</label>
             <input
+              disabled={submitting}
               type="text"
               value={form.carrier}
               onChange={(e) => setForm((prev) => ({ ...prev, carrier: e.target.value }))}
-              className="w-full p-2 border border-neutral-300 rounded text-xs"
+              className="w-full p-2 border border-neutral-300 rounded text-xs disabled:opacity-60"
             />
           </div>
 
@@ -307,27 +361,33 @@ export function AdminOrderTimelineDialog({
               Tracking Number / Waybill
             </label>
             <input
+              disabled={submitting}
               type="text"
               placeholder="e.g. LLM-90234-PH"
               value={form.trackingNumber}
               onChange={(e) => setForm((prev) => ({ ...prev, trackingNumber: e.target.value }))}
-              className="w-full p-2 border border-neutral-300 rounded text-xs"
+              className="w-full p-2 border border-neutral-300 rounded text-xs disabled:opacity-60"
             />
           </div>
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-3 border-t">
           <button
+            type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg"
+            className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg disabled:opacity-50"
           >
             Cancel
           </button>
           <button
+            type="button"
+            disabled={submitting}
             onClick={onSave}
-            className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm disabled:opacity-60"
           >
-            Update Order Stage
+            {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {submitting ? "Processing..." : "Update Order Stage"}
           </button>
         </div>
       </div>

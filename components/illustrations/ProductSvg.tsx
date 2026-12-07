@@ -296,6 +296,24 @@ export function ProductSvg({
         </svg>
       );
 
+    case "custom":
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 200 200"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-label="Custom Product Request"
+        >
+          <rect x="20" y="20" width="160" height="160" rx="8" fill="#f5f5f5" stroke="#d4d4d4" strokeWidth="2" strokeDasharray="6 4" />
+          <rect x="58" y="62" width="84" height="76" rx="4" fill={primaryColor} fillOpacity="0.9" />
+          <path d="M58 84 L142 84" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="2" />
+          <circle cx="100" cy="110" r="14" fill={accentColor} />
+          <path d="M100 103 V117 M93 110 H107" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      );
+
     default:
       return (
         <div className="w-full h-full flex items-center justify-center bg-neutral-100 rounded-lg text-neutral-400">

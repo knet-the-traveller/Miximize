@@ -126,7 +126,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Products Catalog Management</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Products Catalog Management</h1>
           <p className="text-sm text-neutral-500">
             Manage product specifications, minimum order quantities, base prices, and descriptions.
           </p>
@@ -138,7 +138,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
             setNewColorHex("#1e3a8a");
             setActiveProductDialog(true);
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-3.5 h-3.5" /> New Product
         </button>
@@ -260,7 +260,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-neutral-600 font-medium mb-1">Category</label>
                   <select
@@ -334,12 +334,12 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <input
                     type="color"
                     value={newColorHex}
                     onChange={(e) => setNewColorHex(e.target.value)}
-                    className="w-9 h-8 p-0.5 border border-neutral-300 rounded cursor-pointer bg-white"
+                    className="w-9 h-8 p-0.5 border border-neutral-300 rounded cursor-pointer bg-white shrink-0"
                     title="Pick color"
                   />
                   <input
@@ -353,12 +353,12 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
                         handleAddProductColor();
                       }
                     }}
-                    className="flex-1 p-2 border border-neutral-300 rounded text-xs"
+                    className="flex-1 min-w-0 p-2 border border-neutral-300 rounded text-xs"
                   />
                   <button
                     type="button"
                     onClick={handleAddProductColor}
-                    className="px-3 py-2 text-xs font-semibold text-neutral-900 bg-white hover:bg-neutral-900 hover:text-white rounded border border-neutral-900"
+                    className="px-3 py-2 text-xs font-semibold text-neutral-900 bg-white hover:bg-neutral-900 hover:text-white rounded border border-neutral-900 shrink-0"
                   >
                     + Add
                   </button>

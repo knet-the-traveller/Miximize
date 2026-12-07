@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { MAX_ORDER_QUANTITY } from "@/lib/products";
 
 export interface BasketReferenceImage {
   url: string;
@@ -13,6 +14,9 @@ export interface BasketItem {
   id: string;
   productId: string;
   productName: string;
+  isCustom?: boolean;
+  customDescription?: string;
+  minQty?: number;
   quantity: number;
   color: string;
   size?: string | null;
@@ -83,8 +87,11 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
   }, [items, isLoaded]);
 
   const addItem = (item: Omit<BasketItem, "id">) => {
+    const clampedQty = Math.min(MAX_ORDER_QUANTITY, Math.max(1, item.quantity));
     const newItem: BasketItem = {
       ...item,
+      quantity: clampedQty,
+      estimatedSubtotal: item.isCustom ? 0 : Math.round(item.estimatedUnitPrice * clampedQty),
       id: `basket-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
     };
     setItems((prev) => [...prev, newItem]);
@@ -94,11 +101,11 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
-          const qty = Math.max(1, quantity);
+          const qty = Math.min(MAX_ORDER_QUANTITY, Math.max(0, quantity));
           return {
             ...item,
             quantity: qty,
-            estimatedSubtotal: Math.round(item.estimatedUnitPrice * qty),
+            estimatedSubtotal: item.isCustom ? 0 : Math.round(item.estimatedUnitPrice * qty),
           };
         }
         return item;

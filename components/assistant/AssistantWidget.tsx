@@ -66,7 +66,7 @@ export function AssistantWidget() {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50">
+    <div className="fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-50 print:hidden">
       {/* Floating Toggle Button */}
       {!isOpen && (
         <Button
@@ -80,7 +80,7 @@ export function AssistantWidget() {
 
       {/* Floating Chat Modal */}
       {isOpen && (
-        <div className="w-[90vw] sm:w-[380px] h-[520px] bg-white rounded-2xl shadow-2xl border flex flex-col overflow-hidden animate-in zoom-in-95">
+        <div className="w-[calc(100vw-1.5rem)] sm:w-[380px] h-[520px] max-h-[calc(100dvh-2rem)] bg-white rounded-2xl shadow-2xl border flex flex-col overflow-hidden animate-in zoom-in-95">
           {/* Header */}
           <div className="bg-primary px-4 py-3 flex items-center justify-between text-white">
             <div className="flex items-center gap-2">
@@ -188,14 +188,14 @@ export function AssistantWidget() {
               placeholder="Ask about gifts, budget, FAQs..."
               className="text-xs h-9 focus-visible:ring-1"
             />
-            <Button
+            <button
               type="submit"
-              size="sm"
               disabled={isLoading || !input.trim()}
-              className="bg-primary hover:bg-primary/90 px-3 h-9"
+              aria-label="Send message"
+              className="h-9 w-9 inline-flex items-center justify-center text-neutral-700 hover:text-neutral-900 disabled:opacity-40 transition-colors shrink-0"
             >
-              <Send className="w-3.5 h-3.5" />
-            </Button>
+              <Send className="w-4 h-4" />
+            </button>
           </form>
         </div>
       )}

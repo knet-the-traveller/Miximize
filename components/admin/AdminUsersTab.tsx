@@ -65,7 +65,7 @@ export function AdminUsersTab({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Admin Management</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Admin Management</h1>
           <p className="text-sm text-neutral-500">
             Manage administrator accounts, passwords, and Super Admin privileges. Only the Super Admin
             can delete admin accounts.
@@ -76,7 +76,7 @@ export function AdminUsersTab({
             setNewAdminForm({ fullName: "", email: "", phone: "", password: "" });
             setCreateAdminModalOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-900 text-white text-xs font-semibold shadow-sm"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-900 text-white text-xs font-semibold shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           Create Admin Account

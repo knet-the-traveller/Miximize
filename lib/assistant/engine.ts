@@ -165,11 +165,6 @@ export function scoreAndRecommendProducts(
       }
     }
 
-    if (tier.discountPercent > 0) {
-      score += 10;
-      reasons.push(`${tier.discountPercent}% wholesale bulk discount applied`);
-    }
-
     if (prod.stock >= qty) {
       score += 15;
       reasons.push(`Ready factory inventory (${prod.stock} pcs in stock)`);
@@ -185,7 +180,6 @@ export function scoreAndRecommendProducts(
         productName: prod.name,
         unitPrice: tier.unitPrice,
         subtotal: itemTotal,
-        discountPercent: tier.discountPercent,
         reasons: reasons.slice(0, 2),
         score,
       });

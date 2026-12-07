@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CreditCard } from "lucide-react";
+import { CreditCard, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -139,7 +139,7 @@ export function OrderPaymentModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !payLoading && onOpenChange(next)}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-base font-bold flex items-center gap-2">
@@ -264,6 +264,7 @@ export function OrderPaymentModal({
               type="button"
               variant="outline"
               size="sm"
+              disabled={payLoading}
               onClick={() => onOpenChange(false)}
               className="text-xs"
             >
@@ -273,10 +274,11 @@ export function OrderPaymentModal({
               type="submit"
               size="sm"
               disabled={payLoading || !payReference.trim() || !payProofKey}
-              className="bg-primary text-xs font-semibold"
+              className="bg-primary text-xs font-semibold gap-1.5"
             >
+              {payLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {payLoading
-                ? "Submitting..."
+                ? "Processing..."
                 : pendingPayment
                 ? "Update Payment Proof"
                 : "Submit Payment Proof"}

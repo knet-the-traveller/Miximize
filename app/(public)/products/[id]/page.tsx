@@ -6,36 +6,22 @@ import { useParams } from "next/navigation";
 import { AlertCircle, ShoppingBag } from "lucide-react";
 import { useBasket } from "@/context/basket-context";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ProductImageGallery } from "@/components/products/ProductImageGallery";
 import {
   ReferenceImagesUploader,
   type ReferenceImageItem,
 } from "@/components/products/ReferenceImagesUploader";
-import { FALLBACK_PRODUCTS, calculateTierPrice } from "@/lib/products";
+import { ProductColorSelector } from "@/components/products/ProductColorSelector";
+import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
+import {
+  EVENT_OPTIONS,
+  ProductEventFields,
+} from "@/components/products/ProductEventFields";
+import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib/products";
 import { getProductByIdAction } from "@/lib/actions/products";
 import { formatPHP } from "@/lib/utils";
-
-const EVENT_OPTIONS = [
-  "Company Seminar / Workshop",
-  "Corporate Conference / Summit",
-  "Company Anniversary / Gala",
-  "Employee Onboarding Kit",
-  "Year-End / Holiday Giveaway",
-  "VIP Client Appreciation",
-  "Trade Show / Exhibition Booth",
-  "Team Building & Sportsfest",
-  "Others",
-];
 
 export default function ProductDetailPage() {
   const params = useParams();
@@ -150,6 +136,10 @@ export default function ProductDetailPage() {
       setFormError(`Minimum order quantity for this item is ${product.minQty} pieces.`);
       return;
     }
+    if (quantity > MAX_ORDER_QUANTITY) {
+      setFormError(`Maximum order quantity per item is ${MAX_ORDER_QUANTITY.toLocaleString()} pieces.`);
+      return;
+    }
 
     if (eventType === "Others") {
       const trimmed = eventTypeOther.trim();
@@ -191,6 +181,7 @@ export default function ProductDetailPage() {
     addItem({
       productId: product.id,
       productName: product.name,
+      minQty: product.minQty,
       quantity,
       color: selectedColor,
       size: product.options.sizes ? selectedSize : null,
@@ -270,21 +261,19 @@ export default function ProductDetailPage() {
                     htmlFor="quantity"
                     className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
                   >
-                    Order Quantity (Min: {product.minQty} pcs) *
+                    Order Quantity (Min: {product.minQty} – Max: {MAX_ORDER_QUANTITY.toLocaleString()} pcs) *
                   </Label>
                   <p className="text-[11px] text-neutral-600">
-                    Tier discounts apply automatically as you increase volume.
+                    Discounts and final bulk pricing may be applied by our team upon review.
                   </p>
                 </div>
                 <div className="w-32">
-                  <Input
+                  <ProductQuantityInput
                     id="quantity"
-                    type="number"
-                    min={product.minQty}
                     value={quantity}
-                    onChange={(e) => setQuantity(parseInt(e.target.value, 10) || product.minQty)}
-                    className="text-center font-bold text-sm bg-white border-neutral-200"
-                    required
+                    minQty={product.minQty}
+                    maxQty={MAX_ORDER_QUANTITY}
+                    onChange={setQuantity}
                   />
                 </div>
               </div>
@@ -297,11 +286,6 @@ export default function ProductDetailPage() {
                   <span className="text-base font-bold text-neutral-900">
                     {formatPHP(priceCalculation?.unitPrice || product.basePrice)} / pc
                   </span>
-                  {priceCalculation?.discountPercent ? (
-                    <span className="ml-2 text-[10px] text-accent font-semibold bg-white border border-accent px-1.5 py-0.5">
-                      -{priceCalculation.discountPercent}% bulk
-                    </span>
-                  ) : null}
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
@@ -315,31 +299,15 @@ export default function ProductDetailPage() {
             </div>
 
             {/* 2. Color Selection */}
-            <div className="space-y-2.5">
-              <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
-                Color: <span className="text-accent">{selectedColor}</span>
-              </Label>
-              <div className="flex flex-wrap gap-2">
-                {(product.options?.colors || []).map((c: any) => (
-                  <button
-                    type="button"
-                    key={c.name}
-                    onClick={() => setSelectedColor(c.name)}
-                    className={`flex items-center gap-2 px-3 py-2 border text-xs font-medium transition-colors ${
-                      selectedColor === c.name
-                        ? "border-neutral-900 bg-neutral-900 text-white"
-                        : "border-neutral-200 bg-white text-neutral-900 hover:border-neutral-900"
-                    }`}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                    <span>{c.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ProductColorSelector
+              colors={product.options?.colors || []}
+              selectedColor={selectedColor}
+              selectedColorHex={selectedColorHex}
+              onSelectColor={(name, hex) => {
+                setSelectedColor(name);
+                setSelectedColorHex(hex);
+              }}
+            />
 
             {/* Size Selection (If Apparel) */}
             {product.options.sizes && (
@@ -375,54 +343,17 @@ export default function ProductDetailPage() {
             />
 
             {/* 4. Intended Corporate Event */}
-            <div className="space-y-3 pt-1">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="eventType"
-                  className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-                >
-                  Intended Corporate Event *
-                </Label>
-                <Select value={eventType} onValueChange={handleEventTypeChange}>
-                  <SelectTrigger id="eventType" className="text-xs h-10 bg-white border-neutral-200">
-                    <SelectValue placeholder="Select your event" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EVENT_OPTIONS.map((opt) => (
-                      <SelectItem key={opt} value={opt} className="text-xs">
-                        {opt}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {eventType === "Others" && (
-                <div className="space-y-1.5 p-3.5 bg-white border border-neutral-200">
-                  <Label htmlFor="eventTypeOther" className="text-xs font-semibold text-neutral-900">
-                    Please specify your event *
-                  </Label>
-                  <Input
-                    ref={otherInputRef}
-                    id="eventTypeOther"
-                    placeholder="e.g., Product launch, Charity run, Graduation"
-                    value={eventTypeOther}
-                    onChange={(e) => {
-                      setEventTypeOther(e.target.value);
-                      if (eventTypeOtherError) setEventTypeOtherError(null);
-                    }}
-                    maxLength={60}
-                    className="text-xs bg-white border-neutral-200"
-                    required
-                  />
-                  {eventTypeOtherError && (
-                    <p className="text-[11px] text-destructive font-medium mt-1">
-                      {eventTypeOtherError}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+            <ProductEventFields
+              eventType={eventType}
+              eventTypeOther={eventTypeOther}
+              eventTypeOtherError={eventTypeOtherError}
+              otherInputRef={otherInputRef}
+              onEventTypeChange={handleEventTypeChange}
+              onEventTypeOtherChange={(val) => {
+                setEventTypeOther(val);
+                if (eventTypeOtherError) setEventTypeOtherError(null);
+              }}
+            />
 
             {/* 5. Design Notes */}
             <div className="space-y-1.5">

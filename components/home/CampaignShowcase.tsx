@@ -38,7 +38,7 @@ export function CampaignShowcase({ ads }: CampaignShowcaseProps) {
   }, [activeIndex, ads.length]);
 
   return (
-    <section id="campaigns" className="py-16 bg-white border-y border-neutral-200">
+    <section id="campaigns" className="py-16 bg-neutral-50">
       <div className="container mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Left Editorial Column */}
@@ -75,7 +75,7 @@ export function CampaignShowcase({ ads }: CampaignShowcaseProps) {
           </div>
 
           {/* Right 8-Image Grid (4x2 on desktop) */}
-          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
             {ads.map((adUrl, idx) => (
               <button
                 key={adUrl}

@@ -4,7 +4,7 @@ import { LIFESTYLE_PRODUCTS } from "./catalog/lifestyle-products";
 
 export const BRAND_ASSETS = {
   logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
-  hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize_hero.jpg",
+  hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/e_upscale/e_sharpen:60/q_auto:best,f_auto/v1796225626/miximize/assets/miximize_hero.jpg",
   ads: [
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_1.jpg",
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_3.jpg",
@@ -33,30 +33,22 @@ export const FALLBACK_PRODUCTS = [
   ...LIFESTYLE_PRODUCTS,
 ];
 
+export const MAX_ORDER_QUANTITY = 10000;
+
 /**
- * Calculates unit price and subtotal for a given quantity based on tiered discounts.
+ * Calculates estimated unit price and subtotal using the product's base price.
+ * Any bulk/volume discounts are applied manually by an admin upon review.
  */
 export function calculateTierPrice(product: any, quantity: number) {
-  const qty = Math.max(1, quantity);
-  const tiers = [...(product.priceTiers || [])].sort((a, b) => b.minQty - a.minQty);
-
-  let activeTier = null;
-  for (const tier of tiers) {
-    if (qty >= tier.minQty) {
-      activeTier = tier;
-      break;
-    }
-  }
-
-  const unitPrice = activeTier ? Number(activeTier.unitPrice) : Number(product.basePrice);
-  const discountPercent = activeTier ? Number(activeTier.discountPercent || 0) : 0;
+  const qty = Math.min(MAX_ORDER_QUANTITY, Math.max(1, Math.round(quantity || 1)));
+  const unitPrice = Number(product.basePrice || 0);
   const subtotal = Math.round(unitPrice * qty);
 
   return {
     unitPrice,
     subtotal,
-    discountPercent,
-    tier: activeTier,
+    discountPercent: 0,
+    tier: null,
   };
 }
 

@@ -1,10 +1,17 @@
 import { z } from "zod";
+import { MAX_ORDER_QUANTITY } from "@/lib/products";
 
 export const quotationItemInputSchema = z
   .object({
     productId: z.string().min(1),
-    productName: z.string().min(1),
-    quantity: z.number().int().min(1),
+    productName: z.string().min(2, "Product description must be at least 2 characters").max(200),
+    isCustom: z.boolean().optional().default(false),
+    customDescription: z.string().max(1500).optional().default(""),
+    quantity: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_ORDER_QUANTITY, `Maximum order quantity is ${MAX_ORDER_QUANTITY.toLocaleString()} pieces per item.`),
     color: z.string().min(1),
     size: z.string().nullable().optional(),
     printMethod: z.string().min(1),
@@ -26,8 +33,25 @@ export const quotationItemInputSchema = z
     eventType: z.string().min(1),
     eventTypeOther: z.string().optional().default(""),
     targetDeliveryDate: z.string().optional().default(""),
-    estimatedUnitPrice: z.number().positive(),
-    estimatedSubtotal: z.number().positive(),
+    estimatedUnitPrice: z.number().min(0),
+    estimatedSubtotal: z.number().min(0),
+  })
+  .superRefine((item, ctx) => {
+    const isCustom = item.isCustom || item.productId === "custom";
+    if (!isCustom && (item.estimatedUnitPrice <= 0 || item.estimatedSubtotal <= 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Catalog items must have a positive estimated price.",
+        path: ["estimatedUnitPrice"],
+      });
+    }
+    if (isCustom && item.productName.trim().length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Please enter a product description (at least 3 characters).",
+        path: ["productName"],
+      });
+    }
   })
   .refine(
     (item) => {

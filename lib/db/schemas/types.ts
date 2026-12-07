@@ -77,6 +77,8 @@ export interface QuotationItemRecord {
   id: string;
   productId: string | null;
   productName: string;
+  isCustom?: boolean;
+  customDescription?: string;
   quantity: number;
   color: string;
   size: string | null;
@@ -93,6 +95,17 @@ export interface QuotationItemRecord {
   estimatedSubtotal: string;
   adminUnitPrice?: string | null;
   adminSubtotal?: string | null;
+}
+
+export interface OrderCustomerReview {
+  rating: number;
+  comment: string;
+  submittedAt: string;
+  approvedForPublic?: boolean;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  commentRemovedAt?: string | null;
+  commentRemovedBy?: string | null;
 }
 
 export interface OrderStatusEntry {
