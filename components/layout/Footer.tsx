@@ -13,17 +13,12 @@ export function Footer() {
             <div className="flex items-center gap-3">
               <img
                 src={brandMark(96)}
-                alt="Miximize Corporate Giveaways"
+                alt="Miximize Marketing"
                 className="w-10 h-10 object-cover border border-neutral-700"
               />
-              <div>
-                <span className="type-brand text-xl text-white block">
-                  MIXIMIZE
-                </span>
-                <span className="text-[9px] uppercase tracking-[0.22em] text-accent font-semibold mt-1 block">
-                  Corporate Giveaways
-                </span>
-              </div>
+              <span className="type-brand text-xl text-white">
+                MIXIMIZE MARKETING
+              </span>
             </div>
             <p className="text-xs text-neutral-400 leading-relaxed">
               Give more. Brand better. Precision-crafted corporate giveaways and custom merchandise for forward-thinking Philippine businesses.

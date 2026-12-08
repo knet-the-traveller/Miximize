@@ -369,9 +369,9 @@ export function ChatThreadPanel({
                   >
                     {mine
                       ? viewerRole === "admin"
-                        ? "Miximize Admin"
+                        ? "Miximize Marketing"
                         : "You"
-                      : otherPartyLabel || (viewerRole === "admin" ? "Customer" : "Miximize team")}{" "}
+                      : otherPartyLabel || (viewerRole === "admin" ? "Customer" : "Miximize Marketing team")}{" "}
                     · {formatDate(message.createdAt)}
                   </p>
                 </div>

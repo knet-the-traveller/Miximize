@@ -201,7 +201,7 @@ export function EntityChat({
         entityId={entityId}
         accessToken={accessToken}
         viewerRole="customer"
-        otherPartyLabel="Miximize team"
+        otherPartyLabel="Miximize Marketing team"
         messages={messages}
         referenceImages={referenceImages}
         loading={loading}

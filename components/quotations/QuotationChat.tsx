@@ -17,7 +17,7 @@ export function QuotationChat({
       kind="quotation"
       entityId={quotationId}
       accessToken={accessToken}
-      title="Chat with Miximize"
+      title="Chat with Miximize Marketing"
       subtitle="Ask about pricing, artwork, or delivery. You can send images here and our team will reply."
       emptyText="No messages yet. Start the conversation or send an image below."
       sectionClassName="mb-8 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-6 shadow-sm space-y-4"
