@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { brandMark } from "@/lib/constants/catalog";
 
 const serif = Cormorant_Garamond({
   subsets: ["latin"],
@@ -16,7 +17,11 @@ const sans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Miximize | Corporate Giveaways & Custom Merchandising",
+  title: "Miximize Marketing",
+  icons: {
+    icon: brandMark(64, "png"),
+    apple: brandMark(180, "png"),
+  },
   description:
     "Give more. Brand better. Request instant quotations, customize premium corporate giveaways with tiered bulk pricing, and track live production.",
 };
