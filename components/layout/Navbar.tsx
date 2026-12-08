@@ -60,7 +60,7 @@ export function Navbar() {
             <span className="type-brand text-2xl sm:text-[1.9rem] text-neutral-900">
               MIXIMIZE
             </span>
-            <span className="-mr-[0.16em] font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] leading-none text-accent-600">
+            <span className="-mr-[0.16em] font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] leading-none text-accent">
               Corporate Giveaways
             </span>
           </span>

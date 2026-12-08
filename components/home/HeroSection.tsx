@@ -90,14 +90,14 @@ export function HeroSection() {
         <div className="mt-6 flex w-full max-w-[22rem] flex-col gap-3 sm:mt-8 sm:w-auto sm:max-w-none sm:flex-row">
           <Link
             href="/products/custom"
-            className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap bg-neutral-900 px-8 text-xs tracking-[0.14em] text-white transition-colors hover:bg-neutral-800 type-label sm:w-auto sm:flex-none"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap bg-neutral-900 px-8 text-xs tracking-[0.14em] text-white transition-colors hover:bg-accent type-label sm:w-auto sm:flex-none"
           >
             Request a Quote
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
           <Link
             href="/products"
-            className="inline-flex h-12 w-full items-center justify-center whitespace-nowrap border border-neutral-300 bg-white/80 px-8 text-xs tracking-[0.14em] text-neutral-900 transition-colors hover:bg-neutral-100 type-label sm:w-auto sm:flex-none"
+            className="inline-flex h-12 w-full items-center justify-center whitespace-nowrap border border-neutral-300 bg-white/80 px-8 text-xs tracking-[0.14em] text-neutral-900 transition-colors hover:border-accent hover:text-accent type-label sm:w-auto sm:flex-none"
           >
             Browse Products
           </Link>
