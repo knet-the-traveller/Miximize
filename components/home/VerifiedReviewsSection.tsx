@@ -131,7 +131,7 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
       <div className="container mx-auto px-4 sm:px-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10 pb-4 border-b border-neutral-200">
           <div>
-            <h2 className="font-serif text-3xl sm:text-4xl font-normal text-neutral-900 tracking-tight">
+            <h2 className="type-h2 text-neutral-900">
               Customer Reviews &amp; Testimonials
             </h2>
           </div>
@@ -150,7 +150,7 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
                   />
                 ))}
               </div>
-              <div className="text-xs text-neutral-700">
+              <div className="type-small text-neutral-700">
                 <strong className="font-bold text-neutral-900">{averageRating.toFixed(1)}</strong> / 5
                 <span className="text-neutral-400 mx-1.5">·</span>
                 <span>
@@ -173,7 +173,7 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
             <p className="text-sm font-semibold text-neutral-900">
               No verified customer reviews yet
             </p>
-            <p className="text-xs text-neutral-500 max-w-md mx-auto">
+            <p className="type-small text-neutral-500 max-w-md mx-auto">
               Reviews appear here automatically as corporate clients confirm delivery of their orders.
             </p>
           </div>
@@ -216,7 +216,7 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
                     </div>
 
                     {review.comment ? (
-                      <p className="text-sm text-neutral-700 leading-relaxed">
+                      <p className="type-body text-neutral-700">
                         &ldquo;{review.comment}&rdquo;
                       </p>
                     ) : (
@@ -232,11 +232,11 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
                         {review.customerLabel}
                         {review.company ? ` · ${review.company}` : ""}
                       </div>
-                      <div className="text-[11px] text-neutral-500 truncate mt-0.5">
+                      <div className="type-meta text-neutral-500 truncate mt-0.5">
                         {review.productSummary}
                       </div>
                     </div>
-                    <span className="text-[10px] text-neutral-400 whitespace-nowrap shrink-0">
+                    <span className="type-meta text-neutral-400 whitespace-nowrap shrink-0">
                       {formatDate(review.submittedAt)}
                     </span>
                   </div>
