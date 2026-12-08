@@ -354,7 +354,7 @@ export const SEED_FAQS = [
     category: "Support & Contact",
     question: "How do I contact customer support or sales?",
     keywords: ["contact", "support", "sales", "email", "phone", "admin", "talk to human", "inquiry"],
-    answer: "You can reach our corporate sales team at sales@miximize.com or call +63 2 8888 6494 (Mon-Fri 8:30 AM - 5:30 PM PHT). You can also use the 'Contact Admin' inquiry form right here in our AI Assistant or on the contact sections to leave an instant message.",
+    answer: "You can reach our corporate sales team at miximizemarketing@gmail.com or call +63 2 8888 6494 (Mon-Fri 8:30 AM - 5:30 PM PHT). You can also use the 'Contact Admin' inquiry form right here in our AI Assistant or on the contact sections to leave an instant message.",
   },
   {
     category: "Samples",

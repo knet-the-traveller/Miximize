@@ -48,7 +48,7 @@ export function AssistantWidget() {
           ...prev,
           {
             role: "assistant",
-            text: "I couldn't process your question right now. You can reach our sales team directly at sales@miximize.com or submit an inquiry.",
+            text: "I couldn't process your question right now. You can reach our sales team directly at miximizemarketing@gmail.com or submit an inquiry.",
           },
         ]);
       }
