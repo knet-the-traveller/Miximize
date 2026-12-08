@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { Search, Filter, X, SlidersHorizontal, Check, Plus } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
+import { PriceFilter, cleanPrice, describePriceRange } from "@/components/products/PriceFilter";
 
 const CATEGORIES = ["All", ...PRODUCT_CATEGORIES.map((c) => c.name)];
 
@@ -29,7 +30,11 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
 
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [category, setCategory] = useState(searchParams.get("category") || "All");
-  const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "500");
+  const [minPrice, setMinPrice] = useState(cleanPrice(searchParams.get("minPrice")));
+  // Older links used maxPrice=500 to mean "no limit"
+  const [maxPrice, setMaxPrice] = useState(
+    searchParams.get("maxPrice") === "500" ? "" : cleanPrice(searchParams.get("maxPrice"))
+  );
   const [inStockOnly, setInStockOnly] = useState(searchParams.get("inStock") === "true");
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -41,7 +46,8 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
     const params = new URLSearchParams();
     if (search) params.set("search", search);
     if (category && category !== "All") params.set("category", category);
-    if (maxPrice && maxPrice !== "500") params.set("maxPrice", maxPrice);
+    if (minPrice) params.set("minPrice", minPrice);
+    if (maxPrice) params.set("maxPrice", maxPrice);
     if (inStockOnly) params.set("inStock", "true");
     if (sort && sort !== "featured") params.set("sort", sort);
 
@@ -54,12 +60,13 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [search, category, maxPrice, inStockOnly, sort, router]);
+  }, [search, category, minPrice, maxPrice, inStockOnly, sort, router]);
 
   const clearFilters = () => {
     setSearch("");
     setCategory("All");
-    setMaxPrice("500");
+    setMinPrice("");
+    setMaxPrice("");
     setInStockOnly(false);
     setSort("featured");
   };
@@ -67,7 +74,8 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
   const hasActiveFilters =
     Boolean(search) ||
     category !== "All" ||
-    maxPrice !== "500" ||
+    Boolean(minPrice) ||
+    Boolean(maxPrice) ||
     inStockOnly;
 
   const filteredProducts = useMemo(() => {
@@ -87,9 +95,9 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
       list = list.filter((p) => p.category.toLowerCase() === category.toLowerCase());
     }
 
-    const parsedMax = Number(maxPrice);
-    const priceLimit = parsedMax && parsedMax < 500 ? parsedMax : Infinity;
-    list = list.filter((p) => p.basePrice <= priceLimit);
+    const priceFloor = minPrice ? Number(minPrice) : 0;
+    const priceLimit = maxPrice ? Number(maxPrice) : Infinity;
+    list = list.filter((p) => p.basePrice >= priceFloor && p.basePrice <= priceLimit);
 
     if (inStockOnly) {
       list = list.filter((p) => p.stock > 0);
@@ -113,7 +121,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
     }
 
     return list;
-  }, [initialProducts, search, category, maxPrice, inStockOnly, sort]);
+  }, [initialProducts, search, category, minPrice, maxPrice, inStockOnly, sort]);
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8">
@@ -172,28 +180,16 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
           </div>
 
           {/* Price Range */}
-          <div className="space-y-2 pt-2 border-t">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
-                Max Price
-              </span>
-            <span className="text-xs font-extrabold text-primary">
-              {Number(maxPrice) >= 500 ? "₱500+" : `₱${maxPrice}`}
-            </span>
-            </div>
-            <input
-              type="range"
-              min="50"
-              max="500"
-              step="10"
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(e.target.value)}
-              className="w-full accent-primary cursor-pointer"
+          <div className="pt-4 border-t">
+            <PriceFilter
+              min={minPrice}
+              max={maxPrice}
+              onChange={(r) => {
+                setMinPrice(r.min);
+                setMaxPrice(r.max);
+              }}
+              resultCount={filteredProducts.length}
             />
-            <div className="flex justify-between text-[10px] text-muted-foreground">
-              <span>₱50</span>
-              <span>₱500+</span>
-            </div>
           </div>
         </aside>
 
@@ -292,29 +288,25 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
-                    Max Price
-                  </span>
-                  <span className="text-xs font-extrabold text-primary">
-                    {Number(maxPrice) >= 500 ? "₱500+" : `₱${maxPrice}`}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="500"
-                  step="10"
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(e.target.value)}
-                  className="w-full accent-primary cursor-pointer"
+              <div className="pt-4 border-t">
+                <PriceFilter
+                  min={minPrice}
+                  max={maxPrice}
+                  onChange={(r) => {
+                    setMinPrice(r.min);
+                    setMaxPrice(r.max);
+                  }}
+                  resultCount={filteredProducts.length}
                 />
-                <div className="flex justify-between text-[10px] text-muted-foreground">
-                  <span>₱50</span>
-                  <span>₱500+</span>
-                </div>
               </div>
+
+              <Button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="w-full h-11 text-xs font-semibold"
+              >
+                Show {filteredProducts.length} {filteredProducts.length === 1 ? "product" : "products"}
+              </Button>
             </div>
           )}
 
@@ -329,6 +321,18 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                   <Badge variant="secondary" className="text-[10px] gap-1">
                     {category}
                     <X className="w-3 h-3 cursor-pointer" onClick={() => setCategory("All")} />
+                  </Badge>
+                )}
+                {(minPrice || maxPrice) && (
+                  <Badge variant="secondary" className="text-[10px] gap-1">
+                    {describePriceRange({ min: minPrice, max: maxPrice })}
+                    <X
+                      className="w-3 h-3 cursor-pointer"
+                      onClick={() => {
+                        setMinPrice("");
+                        setMaxPrice("");
+                      }}
+                    />
                   </Badge>
                 )}
                 {inStockOnly && (
@@ -350,7 +354,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
           {/* Product Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* 1st Card: Custom Product Not in List */}
-            <div className="relative bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 focus-within:border-neutral-900 transition-colors group flex flex-col justify-between">
+            <div className="bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
               <div>
                 <div className="relative aspect-square bg-white border-b border-neutral-200 overflow-hidden flex flex-col items-center justify-center p-6 text-center">
                   <div className="w-14 h-14 rounded-full border border-neutral-900 flex items-center justify-center mb-3 group-hover:bg-neutral-900 group-hover:text-white transition-colors">
@@ -400,9 +404,9 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                       ? `/products/custom?name=${encodeURIComponent(search.trim())}`
                       : "/products/custom"
                   }
-                  className="w-full block after:absolute after:inset-0 after:content-['']"
+                  className="w-full block"
                 >
-                  <Button className="w-full bg-neutral-900 group-hover:bg-accent text-white text-xs font-semibold h-9">
+                  <Button className="w-full bg-neutral-900 hover:bg-accent text-white text-xs font-semibold h-9">
                     Customize &amp; Request Quote
                   </Button>
                 </Link>
@@ -412,7 +416,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
             {filteredProducts.map((prod) => (
               <div
                 key={prod.id}
-                className="relative bg-white border border-neutral-200 hover:border-neutral-900 focus-within:border-neutral-900 transition-colors group flex flex-col justify-between"
+                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
               >
                 <div>
                   {/* Illustration / Photo Preview */}
@@ -453,11 +457,8 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                 </div>
 
                 <div className="p-5 pt-0">
-                  <Link
-                    href={`/products/${prod.id}`}
-                    className="w-full block after:absolute after:inset-0 after:content-['']"
-                  >
-                    <Button className="w-full bg-neutral-900 group-hover:bg-accent text-white text-xs font-semibold h-9">
+                  <Link href={`/products/${prod.id}`} className="w-full block">
+                    <Button className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-9">
                       Customize &amp; Request Quote
                     </Button>
                   </Link>
