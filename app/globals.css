@@ -56,6 +56,63 @@
   }
 }
 
+/*
+ * Miximize type system
+ * Serif (Cormorant Garamond)  -> headings & wordmark
+ * Sans  (Plus Jakarta Sans)   -> labels, buttons, body copy
+ * Mono                        -> order / quotation IDs and codes only
+ * Colour is NOT set here; add text-* on the element.
+ * To shrink a style in a tight spot, add a size utility after it
+ * (e.g. "type-h2 sm:text-3xl"); utilities win over these classes.
+ */
+@layer components {
+  /* Serif: headings */
+  .type-display {
+    @apply font-serif font-normal text-4xl sm:text-6xl lg:text-[4.5rem] leading-[1.03] tracking-[-0.02em];
+  }
+  .type-h2 {
+    @apply font-serif font-normal text-3xl sm:text-4xl leading-[1.12] tracking-tight;
+  }
+  .type-h3 {
+    @apply font-serif font-semibold text-lg sm:text-xl leading-snug;
+  }
+  .type-brand {
+    @apply font-serif font-semibold leading-none tracking-[0.06em];
+  }
+
+  /* Sans: labels */
+  .type-eyebrow {
+    @apply font-sans text-[10px] font-semibold uppercase tracking-[0.16em];
+  }
+  .type-label {
+    @apply font-sans text-xs font-semibold uppercase tracking-[0.14em];
+  }
+
+  /* Sans: reading text */
+  .type-body-lg {
+    @apply font-sans text-sm sm:text-base leading-relaxed;
+  }
+  .type-body {
+    @apply font-sans text-sm leading-relaxed;
+  }
+  .type-small {
+    @apply font-sans text-xs leading-relaxed;
+  }
+  .type-meta {
+    @apply font-sans text-[11px] leading-snug;
+  }
+
+  /* Sans: figures */
+  .type-price {
+    @apply font-sans font-bold tabular-nums;
+  }
+
+  /* Mono: IDs and codes */
+  .type-id {
+    @apply font-mono font-medium tracking-wide;
+  }
+}
+
 /* Custom scrollbars for modals and tables */
 ::-webkit-scrollbar {
   width: 6px;

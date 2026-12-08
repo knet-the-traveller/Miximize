@@ -1,3 +1,14 @@
+const CLOUDINARY_BASE = "https://res.cloudinary.com/dfbw0rokq/image/upload";
+
+/**
+ * Square brand mark (M logo). Cloudinary resizes it on the fly, so the
+ * 1.08 MB original is never sent to the browser.
+ * Usage: brandMark(160) for the navbar/footer, brandMark(64, "png") for the favicon.
+ */
+export function brandMark(width = 160, format: "auto" | "png" = "auto") {
+  return `${CLOUDINARY_BASE}/f_${format},q_auto,w_${width},h_${width},c_fill/miximize-logo.png`;
+}
+
 export const BRAND_ASSETS = {
   logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
   hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/e_upscale/e_sharpen:60/q_auto:best,f_auto/v1796225626/miximize/assets/miximize_hero.jpg",

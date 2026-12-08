@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { BRAND_ASSETS } from "@/lib/constants/catalog";
+import { brandMark } from "@/lib/constants/catalog";
 import { Mail, Phone, MapPin, ShieldCheck } from "lucide-react";
 
 export function Footer() {
@@ -12,15 +12,15 @@ export function Footer() {
           <div className="space-y-4 md:col-span-1">
             <div className="flex items-center gap-3">
               <img
-                src={BRAND_ASSETS.logo}
+                src={brandMark(96)}
                 alt="Miximize Corporate Giveaways"
                 className="w-10 h-10 object-cover border border-neutral-700"
               />
               <div>
-                <span className="font-serif text-xl font-semibold tracking-[0.06em] text-white block leading-none">
+                <span className="type-brand text-xl text-white block">
                   MIXIMIZE
                 </span>
-                <span className="text-[9px] uppercase tracking-[0.2em] text-accent font-semibold mt-1 block">
+                <span className="text-[9px] uppercase tracking-[0.22em] text-accent font-semibold mt-1 block">
                   Corporate Giveaways
                 </span>
               </div>
@@ -32,7 +32,7 @@ export function Footer() {
 
           {/* Explore */}
           <div className="space-y-3">
-            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+            <h4 className="type-label text-white">
               Catalog
             </h4>
             <ul className="space-y-2.5 text-xs text-neutral-400">
@@ -56,7 +56,7 @@ export function Footer() {
 
           {/* Customer Portal */}
           <div className="space-y-3">
-            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+            <h4 className="type-label text-white">
               Client Portal
             </h4>
             <ul className="space-y-2.5 text-xs text-neutral-400">
@@ -75,7 +75,7 @@ export function Footer() {
 
           {/* Contact Details */}
           <div className="space-y-3">
-            <h4 className="text-[11px] font-semibold text-white uppercase tracking-[0.18em]">
+            <h4 className="type-label text-white">
               Miximize Marketing
             </h4>
             <div className="space-y-2.5 text-xs text-neutral-400">
