@@ -145,7 +145,7 @@ export default async function HomePage() {
             {featured.map((item) => (
               <div
                 key={item.id}
-                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col"
+                className="relative bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col"
               >
                 <div className="relative aspect-square bg-neutral-100 overflow-hidden">
                   <ProductSvg
@@ -174,7 +174,7 @@ export default async function HomePage() {
                   <div className="mt-5 pt-4 border-t border-neutral-100">
                     <Link
                       href={`/products/${item.id}`}
-                      className="w-full inline-flex items-center justify-center py-2.5 px-4 border border-neutral-900 type-label text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors"
+                      className="w-full inline-flex items-center justify-center py-2.5 px-4 border border-neutral-900 type-label text-neutral-900 group-hover:bg-neutral-900 group-hover:text-white transition-colors after:absolute after:inset-0 after:content-['']"
                     >
                       Customize &amp; Quote
                     </Link>
