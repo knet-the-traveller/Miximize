@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
+import { HeroSection } from "@/components/home/HeroSection";
 import { CampaignShowcase } from "@/components/home/CampaignShowcase";
 import { VerifiedReviewsSection } from "@/components/home/VerifiedReviewsSection";
 import { getProductsAction } from "@/lib/actions/products";
@@ -34,57 +35,18 @@ export default async function HomePage() {
 
   return (
     <div className="flex flex-col min-h-screen bg-white text-neutral-900">
-      {/* Main Hero Banner (Focused Content) */}
-      <section className="relative bg-white">
-        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 py-4 lg:py-4">
-          <div className="w-full space-y-4 lg:space-y-5">
-            <div className="relative p-1.5 lg:p-2">
-              <img
-                src={BRAND_ASSETS.hero}
-                alt="Miximize Marketing"
-                className="w-full h-auto max-h-[380px] sm:max-h-[440px] lg:max-h-[520px] object-cover"
-              />
-              <div className="hidden sm:flex items-center gap-2.5 bg-neutral-900 text-white px-3.5 py-2 absolute -bottom-4 right-4 border border-neutral-700">
-                <span className="type-eyebrow text-neutral-300">
-                  Corporate Orders
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-4 sm:pt-8 px-1 lg:px-2 flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6">
-              <p className="type-body-lg text-neutral-700 max-w-2xl">
-                Precision-crafted corporate merchandise with transparent tiered wholesale pricing, instant quotation baskets, and live production tracking from mockup to delivery.
-              </p>
-              <div className="flex flex-wrap gap-3 shrink-0 w-full sm:w-auto">
-                <Link
-                  href="/products"
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 sm:px-7 py-3.5 bg-neutral-900 hover:bg-neutral-800 text-white type-label transition-colors"
-                >
-                  Start Your Quote
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-                <a
-                  href="#campaigns"
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center px-5 sm:px-7 py-3.5 bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 type-label transition-colors"
-                >
-                  View Campaigns
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      <HeroSection />
 
       {/* Editorial Tagline & Product Spotlight (Moved Below Hero) */}
       <section className="py-16 bg-neutral-50">
         <div className="container mx-auto px-4 sm:px-6">
           <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
             <div className="space-y-3">
-              <h1 className="type-display text-neutral-900">
+              <h2 className="type-display text-neutral-900">
                 Give More.
                 <br />
                 Brand Better.
-              </h1>
+              </h2>
             </div>
 
             {/* Floating Spotlight Card (Swiss Editorial Pattern) */}

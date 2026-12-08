@@ -19,6 +19,8 @@ export function ogImage() {
 
 export const BRAND_ASSETS = {
   logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
+  cover:
+    "https://res.cloudinary.com/dfbw0rokq/image/upload/f_auto,q_auto/cover_photo.png",
   hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/e_upscale/e_sharpen:60/q_auto:best,f_auto/v1796225626/miximize/assets/miximize_hero.jpg",
   ads: [
     "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225618/miximize/assets/ad_1.jpg",
