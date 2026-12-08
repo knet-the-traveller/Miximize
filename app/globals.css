@@ -66,6 +66,11 @@
  * (e.g. "type-h2 sm:text-3xl"); utilities win over these classes.
  */
 @layer components {
+
+  /* Soft warm-grey section tint, sampled from the Miximize poster background */
+  .bg-paper {
+    background-color: #f5f5ef;
+  }
   /* Serif: headings */
   .type-display {
     @apply font-serif font-normal text-4xl sm:text-6xl lg:text-[4.5rem] leading-[1.03] tracking-[-0.02em];
