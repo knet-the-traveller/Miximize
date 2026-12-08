@@ -133,7 +133,7 @@ export async function POST(req: Request) {
 
     // 3. Fallback when out of scope or unconfident
     return NextResponse.json({
-      reply: `I cannot confirm an exact answer for that question based on our current catalog and FAQs. To make sure you get accurate specifications and wholesale rates, please contact our corporate sales team at sales@miximize.com or submit an inquiry using our Contact form.`,
+      reply: `I cannot confirm an exact answer for that question based on our current catalog and FAQs. To make sure you get accurate specifications and wholesale rates, please contact our corporate sales team at miximizemarketing@gmail.com or submit an inquiry using our Contact form.`,
       recommendations: [],
       escalateToAdmin: true,
     });
