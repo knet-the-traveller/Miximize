@@ -17,7 +17,7 @@ export function OrderChat({
       kind="order"
       entityId={orderId}
       accessToken={accessToken}
-      title="Messages with Miximize"
+      title="Messages with Miximize Marketing"
       subtitle="Ask about your order, delivery, artwork, or payment. You can attach reference images too."
       emptyText="No messages yet. Send a message or reference image and the team will reply here."
       logLabel="OrderChat"

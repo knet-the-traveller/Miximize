@@ -29,19 +29,14 @@ export function Navbar() {
         <Link href="/" className="flex items-center gap-3 group">
           <img
             src={brandMark(96)}
-            alt="Miximize logo"
+            alt="Miximize Marketing logo"
             width={40}
             height={40}
             className="w-9 h-9 sm:w-10 sm:h-10 object-cover shrink-0"
           />
-          <div className="flex flex-col">
-            <span className="type-brand text-xl sm:text-2xl text-neutral-900">
-              MIXIMIZE
-            </span>
-            <span className="text-[9px] uppercase tracking-[0.22em] text-accent font-semibold mt-0.5">
-              Corporate Giveaways
-            </span>
-          </div>
+          <span className="type-brand text-lg sm:text-2xl text-neutral-900 whitespace-nowrap">
+            MIXIMIZE MARKETING
+          </span>
         </Link>
 
         {/* Centered Minimalist Navigation */}

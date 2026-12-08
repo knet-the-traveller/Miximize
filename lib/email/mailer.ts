@@ -78,20 +78,20 @@ export async function sendAccessCodeEmail(params: {
     "miximizemarketing@gmail.com";
 
   const subject = params.requestId
-    ? `Your Miximize Access Code for ${params.requestId}`
-    : "Your Miximize Requests Access Code";
+    ? `Your Miximize Marketing Access Code for ${params.requestId}`
+    : "Your Miximize Marketing Requests Access Code";
   const heading = params.requestId
     ? `Access Code for ${params.requestId}`
     : "Your Requests Access Code";
 
   await transporter.sendMail({
-    from: `"Miximize Corporate Giveaways" <${from}>`,
+    from: `"Miximize Marketing" <${from}>`,
     to: params.to,
     subject,
-    text: `Your Miximize verification code is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
+    text: `Your Miximize Marketing verification code is: ${params.code}\n\nThis code expires in 15 minutes. If you did not request this, you can safely ignore this email.`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #E5E5E5; background: #FFFFFF; color: #171717;">
-        <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Corporate Giveaways</p>
+        <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Marketing</p>
         <h2 style="margin: 0 0 12px; font-size: 20px;">${heading}</h2>
         <p style="font-size: 13px; color: #525252; line-height: 1.5; margin: 0 0 20px;">
           Use the 6-digit verification code below to unlock your orders and quotations on your browser:

@@ -41,7 +41,7 @@ export default async function HomePage() {
             <div className="relative p-1.5 lg:p-2">
               <img
                 src={BRAND_ASSETS.hero}
-                alt="Miximize Marketing Corporate Giveaways"
+                alt="Miximize Marketing"
                 className="w-full h-auto max-h-[380px] sm:max-h-[440px] lg:max-h-[520px] object-cover"
               />
               <div className="hidden sm:flex items-center gap-2.5 bg-neutral-900 text-white px-3.5 py-2 absolute -bottom-4 right-4 border border-neutral-700">
@@ -189,12 +189,12 @@ export default async function HomePage() {
       {/* Featured Campaigns & Services */}
       <CampaignShowcase ads={BRAND_ASSETS.ads} />
 
-      {/* How Miximize Works */}
+      {/* How Miximize Marketing Works */}
       <section className="py-16 bg-white">
         <div className="container mx-auto px-4 sm:px-6">
           <div className="mb-12 pb-4 border-b border-neutral-200">
             <h2 className="type-h2 text-neutral-900 mt-1">
-              How Miximize Works
+              How Miximize Marketing Works
             </h2>
           </div>
 

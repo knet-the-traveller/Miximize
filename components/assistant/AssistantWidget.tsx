@@ -12,7 +12,7 @@ export function AssistantWidget() {
   >([
     {
       role: "assistant",
-      text: "👋 Hi! I'm your Miximize Corporate Giveaway Assistant. Need gift recommendations based on your event, budget, or quantity? Or have questions about MOQs and lead times?",
+      text: "👋 Hi! I'm the Miximize Marketing Assistant. Need gift recommendations based on your event, budget, or quantity? Or have questions about MOQs and lead times?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -88,8 +88,8 @@ export function AssistantWidget() {
                 <MessageSquare className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h3 className="font-bold text-sm">Miximize Assistant</h3>
-                <p className="text-[10px] text-neutral-200">Grounded in Miximize catalog & FAQs</p>
+                <h3 className="font-bold text-sm">Miximize Marketing Assistant</h3>
+                <p className="text-[10px] text-neutral-200">Grounded in Miximize Marketing catalog & FAQs</p>
               </div>
             </div>
             <button
