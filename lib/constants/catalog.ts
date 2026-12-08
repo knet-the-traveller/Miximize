@@ -17,6 +17,14 @@ export function ogImage() {
   return `${CLOUDINARY_BASE}/c_fit,h_420/c_pad,w_1200,h_630,b_white/f_jpg,q_auto/miximize-logo.png`;
 }
 
+/**
+ * Cover photo resized by Cloudinary. Only used by the phone-sized <source> in the hero,
+ * so desktop keeps loading BRAND_ASSETS.cover exactly as before.
+ */
+export function coverPhoto(width: number) {
+  return `${CLOUDINARY_BASE}/f_auto,q_auto,w_${width}/cover_photo.png`;
+}
+
 export const BRAND_ASSETS = {
   logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
   cover:

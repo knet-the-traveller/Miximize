@@ -173,7 +173,7 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
   };
 
   return (
-    <section ref={sectionRef} className="py-16 bg-neutral-50 overflow-hidden">
+    <section ref={sectionRef} className="py-12 sm:py-16 bg-neutral-50 overflow-hidden">
       <div className="container mx-auto px-4 sm:px-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10 pb-4 border-b border-neutral-200">
           <div>

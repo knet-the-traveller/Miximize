@@ -38,7 +38,7 @@ export function CampaignShowcase({ ads }: CampaignShowcaseProps) {
   }, [activeIndex, ads.length]);
 
   return (
-    <section id="campaigns" className="py-16 bg-neutral-50">
+    <section id="campaigns" className="py-12 sm:py-16 bg-neutral-50">
       <div className="container mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Left Editorial Column */}
