@@ -34,8 +34,13 @@ export function Navbar() {
             height={40}
             className="w-9 h-9 sm:w-10 sm:h-10 object-cover shrink-0"
           />
-          <span className="type-brand text-lg sm:text-2xl text-neutral-900 whitespace-nowrap">
-            MIXIMIZE MARKETING
+          <span className="flex flex-col gap-1.5 whitespace-nowrap">
+            <span className="type-brand text-xl sm:text-2xl text-neutral-900">
+              MIXIMIZE
+            </span>
+            <span className="font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.22em] leading-none text-accent-600">
+              Corporate Giveaways
+            </span>
           </span>
         </Link>
 
