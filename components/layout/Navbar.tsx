@@ -32,13 +32,20 @@ export function Navbar() {
             alt="Miximize Marketing logo"
             width={40}
             height={40}
-            className="w-9 h-9 sm:w-10 sm:h-10 object-cover shrink-0"
+            className="w-9 h-9 sm:w-12 sm:h-12 object-cover shrink-0"
           />
-          <span className="flex flex-col gap-1.5 whitespace-nowrap">
-            <span className="type-brand text-xl sm:text-2xl text-neutral-900">
-              MIXIMIZE
+          <span className="flex flex-col justify-between h-9 sm:h-12 whitespace-nowrap">
+            <span
+              aria-label="MIXIMIZE"
+              className="type-brand flex justify-between text-2xl sm:text-[1.75rem] text-neutral-900 !tracking-normal"
+            >
+              {"MIXIMIZE".split("").map((letter, i) => (
+                <span key={i} aria-hidden="true">
+                  {letter}
+                </span>
+              ))}
             </span>
-            <span className="font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.22em] leading-none text-accent-600">
+            <span className="-mr-[0.22em] font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.22em] leading-none text-accent-600">
               Corporate Giveaways
             </span>
           </span>
