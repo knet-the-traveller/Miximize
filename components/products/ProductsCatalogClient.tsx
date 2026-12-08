@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, Filter, X, SlidersHorizontal, Check, Plus } from "lucide-react";
+import { Search, Filter, X, SlidersHorizontal, Check, Plus, ArrowRight } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { PriceFilter, cleanPrice, describePriceRange } from "@/components/products/PriceFilter";
 
@@ -125,17 +125,12 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8">
-      {/* Breadcrumb & Heading */}
-      <div className="mb-8">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
-          <Link href="/" className="hover:text-primary transition-colors">
-            Home
-          </Link>
-          <span>/</span>
-          <span className="text-neutral-900 font-semibold">Products</span>
-        </div>
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        </div>
+      {/* Page heading */}
+      <div className="mb-8 pb-5 border-b border-neutral-200">
+        <h1 className="type-h2 text-neutral-900">Products</h1>
+        <p className="type-body text-neutral-600 mt-2 max-w-2xl">
+          Pick a product to customize it with your logo and request a quote.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
@@ -354,7 +349,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
           {/* Product Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* 1st Card: Custom Product Not in List */}
-            <div className="bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
+            <div className="relative bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
               <div>
                 <div className="relative aspect-square bg-white border-b border-neutral-200 overflow-hidden flex flex-col items-center justify-center p-6 text-center">
                   <div className="w-14 h-14 rounded-full border border-neutral-900 flex items-center justify-center mb-3 group-hover:bg-neutral-900 group-hover:text-white transition-colors">
@@ -389,7 +384,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
 
                   <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
                     <span>
-                      MOQ: <strong>1 pc</strong>
+                      Min. order: <strong>1 pc</strong>
                     </span>
                     <span>•</span>
                     <span className="text-neutral-900 font-medium">Custom Specification</span>
@@ -404,9 +399,9 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                       ? `/products/custom?name=${encodeURIComponent(search.trim())}`
                       : "/products/custom"
                   }
-                  className="w-full block"
+                  className="w-full block after:absolute after:inset-0 after:content-['']"
                 >
-                  <Button className="w-full bg-neutral-900 hover:bg-accent text-white text-xs font-semibold h-9">
+                  <Button className="w-full bg-neutral-900 hover:bg-accent group-hover:bg-accent text-white text-xs font-semibold h-9 transition-colors">
                     Customize &amp; Request Quote
                   </Button>
                 </Link>
@@ -416,9 +411,9 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
             {filteredProducts.map((prod) => (
               <div
                 key={prod.id}
-                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
+                className="relative bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
               >
-                <div>
+                <div className="flex flex-col flex-1">
                   {/* Illustration / Photo Preview */}
                   <div className="relative aspect-square bg-neutral-100 overflow-hidden">
                     <ProductSvg
@@ -429,16 +424,19 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                   </div>
 
                   {/* Content */}
-                  <div className="p-5 space-y-2">
+                  <div className="p-5 space-y-2 flex flex-col flex-1">
                     <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-[0.16em]">
                       {prod.category}
                     </span>
-                    <h3 className="font-serif text-lg font-semibold text-neutral-900 line-clamp-1 group-hover:text-accent transition-colors">
+                    <h3 className="font-serif text-lg font-semibold leading-snug text-neutral-900 break-words group-hover:text-accent transition-colors">
                       {prod.name}
                     </h3>
                     <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
                       {prod.description}
                     </p>
+
+                    {/* Spacer: pushes price, MOQ and Customize to the same line on every card */}
+                    <div className="flex-1" aria-hidden="true" />
 
                     <div className="pt-2 flex items-baseline gap-1">
                       <span className="text-xs text-neutral-500">From</span>
@@ -446,23 +444,22 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                       <span className="text-xs text-neutral-500">/ pc</span>
                     </div>
 
-                    <div className="flex items-center gap-2 text-[11px] text-neutral-500 pt-1">
-                      <span>
-                        MOQ: <strong>{prod.minQty} pcs</strong>
-                      </span>
-                      <span>•</span>
-                      <span className="text-neutral-900 font-medium">Available for Custom Order</span>
+                    <div className="text-[11px] text-neutral-500 pt-1">
+                      Min. order: <strong>{prod.minQty} pcs</strong>
+                    </div>
+
+                    <div className="pt-2">
+                      <Link
+                        href={`/products/${prod.id}`}
+                        className="inline-flex items-center gap-1.5 type-label text-neutral-900 group-hover:text-accent transition-colors after:absolute after:inset-0 after:content-['']"
+                      >
+                        Customize
+                        <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </Link>
                     </div>
                   </div>
                 </div>
 
-                <div className="p-5 pt-0">
-                  <Link href={`/products/${prod.id}`} className="w-full block">
-                    <Button className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-9">
-                      Customize &amp; Request Quote
-                    </Button>
-                  </Link>
-                </div>
               </div>
             ))}
           </div>
