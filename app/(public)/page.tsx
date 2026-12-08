@@ -95,7 +95,7 @@ export default async function HomePage() {
                     <p className="type-eyebrow text-neutral-500">
                       {heroSpotlight.category}
                     </p>
-                    <h3 className="type-h3 text-base text-neutral-900 line-clamp-1 mt-0.5">
+                    <h3 className="type-h3 text-base text-neutral-900 break-words mt-0.5">
                       {heroSpotlight.name}
                     </h3>
                     <p className="type-price text-sm text-neutral-900 mt-1">
@@ -154,29 +154,33 @@ export default async function HomePage() {
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <span className="type-eyebrow text-neutral-500">
-                      {item.category}
-                    </span>
-                    <h3 className="type-h3 text-neutral-900 mt-1 line-clamp-1">
-                      {item.name}
-                    </h3>
-                    <div className="mt-3 flex items-baseline gap-1.5">
-                      <span className="type-meta uppercase tracking-wider text-neutral-500">From</span>
-                      <span className="type-price text-lg text-neutral-900">₱{item.price}</span>
-                      <span className="type-meta text-neutral-500">/ pc</span>
-                    </div>
-                    <div className="mt-1.5 type-meta text-neutral-600">
-                      MOQ: <strong className="text-neutral-900">{item.minQty} pcs</strong>
-                    </div>
+                <div className="p-5 flex-1 flex flex-col">
+                  <span className="type-eyebrow text-neutral-500">
+                    {item.category}
+                  </span>
+                  <h3 className="type-h3 text-neutral-900 mt-1 leading-snug break-words group-hover:text-accent transition-colors">
+                    {item.name}
+                  </h3>
+
+                  {/* Spacer: keeps price, min. order and Customize on the same line in every card */}
+                  <div className="flex-1" aria-hidden="true" />
+
+                  <div className="mt-3 flex items-baseline gap-1.5">
+                    <span className="type-meta uppercase tracking-wider text-neutral-500">From</span>
+                    <span className="type-price text-lg text-neutral-900">₱{item.price}</span>
+                    <span className="type-meta text-neutral-500">/ pc</span>
                   </div>
-                  <div className="mt-5 pt-4 border-t border-neutral-100">
+                  <div className="mt-1.5 type-meta text-neutral-600">
+                    Min. order: <strong className="text-neutral-900">{item.minQty} pcs</strong>
+                  </div>
+
+                  <div className="mt-4">
                     <Link
                       href={`/products/${item.id}`}
-                      className="w-full inline-flex items-center justify-center py-2.5 px-4 border border-neutral-900 type-label text-neutral-900 group-hover:bg-neutral-900 group-hover:text-white transition-colors after:absolute after:inset-0 after:content-['']"
+                      className="inline-flex items-center gap-1.5 type-label text-neutral-900 group-hover:text-accent transition-colors after:absolute after:inset-0 after:content-['']"
                     >
-                      Customize &amp; Quote
+                      Customize
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                     </Link>
                   </div>
                 </div>
