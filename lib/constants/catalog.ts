@@ -9,6 +9,14 @@ export function brandMark(width = 160, format: "auto" | "png" = "auto") {
   return `${CLOUDINARY_BASE}/f_${format},q_auto,w_${width},h_${width},c_fill/miximize-logo.png`;
 }
 
+/**
+ * 1200x630 link-preview image (Messenger, Facebook, Viber, etc.).
+ * Logo is scaled to 420px tall and centered on a white canvas, so nothing gets cropped.
+ */
+export function ogImage() {
+  return `${CLOUDINARY_BASE}/c_fit,h_420/c_pad,w_1200,h_630,b_white/f_jpg,q_auto/miximize-logo.png`;
+}
+
 export const BRAND_ASSETS = {
   logo: "https://res.cloudinary.com/dfbw0rokq/image/upload/v1796225626/miximize/assets/miximize.jpg",
   hero: "https://res.cloudinary.com/dfbw0rokq/image/upload/e_upscale/e_sharpen:60/q_auto:best,f_auto/v1796225626/miximize/assets/miximize_hero.jpg",
