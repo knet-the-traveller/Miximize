@@ -350,7 +350,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
           {/* Product Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* 1st Card: Custom Product Not in List */}
-            <div className="bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
+            <div className="relative bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 focus-within:border-neutral-900 transition-colors group flex flex-col justify-between">
               <div>
                 <div className="relative aspect-square bg-white border-b border-neutral-200 overflow-hidden flex flex-col items-center justify-center p-6 text-center">
                   <div className="w-14 h-14 rounded-full border border-neutral-900 flex items-center justify-center mb-3 group-hover:bg-neutral-900 group-hover:text-white transition-colors">
@@ -400,9 +400,9 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                       ? `/products/custom?name=${encodeURIComponent(search.trim())}`
                       : "/products/custom"
                   }
-                  className="w-full block"
+                  className="w-full block after:absolute after:inset-0 after:content-['']"
                 >
-                  <Button className="w-full bg-neutral-900 hover:bg-accent text-white text-xs font-semibold h-9">
+                  <Button className="w-full bg-neutral-900 group-hover:bg-accent text-white text-xs font-semibold h-9">
                     Customize &amp; Request Quote
                   </Button>
                 </Link>
@@ -412,7 +412,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
             {filteredProducts.map((prod) => (
               <div
                 key={prod.id}
-                className="bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
+                className="relative bg-white border border-neutral-200 hover:border-neutral-900 focus-within:border-neutral-900 transition-colors group flex flex-col justify-between"
               >
                 <div>
                   {/* Illustration / Photo Preview */}
@@ -453,8 +453,11 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                 </div>
 
                 <div className="p-5 pt-0">
-                  <Link href={`/products/${prod.id}`} className="w-full block">
-                    <Button className="w-full bg-primary hover:bg-primary/90 text-xs font-semibold h-9">
+                  <Link
+                    href={`/products/${prod.id}`}
+                    className="w-full block after:absolute after:inset-0 after:content-['']"
+                  >
+                    <Button className="w-full bg-neutral-900 group-hover:bg-accent text-white text-xs font-semibold h-9">
                       Customize &amp; Request Quote
                     </Button>
                   </Link>
