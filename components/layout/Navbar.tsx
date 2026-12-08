@@ -35,17 +35,10 @@ export function Navbar() {
             className="w-9 h-9 sm:w-12 sm:h-12 object-cover shrink-0"
           />
           <span className="flex flex-col justify-between h-9 sm:h-12 whitespace-nowrap">
-            <span
-              aria-label="MIXIMIZE"
-              className="type-brand flex justify-between text-2xl sm:text-[1.75rem] text-neutral-900 !tracking-normal"
-            >
-              {"MIXIMIZE".split("").map((letter, i) => (
-                <span key={i} aria-hidden="true">
-                  {letter}
-                </span>
-              ))}
+            <span className="type-brand text-2xl sm:text-[1.9rem] text-neutral-900">
+              MIXIMIZE
             </span>
-            <span className="-mr-[0.22em] font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.22em] leading-none text-accent-600">
+            <span className="-mr-[0.16em] font-sans text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] leading-none text-accent-600">
               Corporate Giveaways
             </span>
           </span>
