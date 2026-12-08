@@ -7,7 +7,7 @@ import { VerifiedReviewsSection } from "@/components/home/VerifiedReviewsSection
 import { getProductsAction } from "@/lib/actions/products";
 import { getPublicVerifiedReviews } from "@/lib/reviews";
 import { BRAND_ASSETS } from "@/lib/constants/catalog";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -31,60 +31,9 @@ export default async function HomePage() {
       imageUrls: (p as any).imageUrls as string[] | undefined,
     }));
 
-  const heroSpotlight = featured[0] || null;
-
   return (
     <div className="flex flex-col min-h-screen bg-white text-neutral-900">
       <HeroSection />
-
-      {/* Editorial Tagline & Product Spotlight (Moved Below Hero) */}
-      <section className="py-12 sm:py-16 bg-neutral-50">
-        <div className="container mx-auto px-4 sm:px-6">
-          <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-            <div className="space-y-3">
-              <h2 className="type-display text-neutral-900">
-                Give More.
-                <br />
-                Brand Better.
-              </h2>
-            </div>
-
-            {/* Floating Spotlight Card (Swiss Editorial Pattern) */}
-            {heroSpotlight && (
-              <div className="w-full sm:max-w-[270px] mx-auto md:mx-0 bg-white border border-neutral-200 p-4 relative group shrink-0">
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div>
-                    <p className="type-eyebrow text-neutral-500">
-                      {heroSpotlight.category}
-                    </p>
-                    <h3 className="type-h3 text-base text-neutral-900 break-words mt-0.5">
-                      {heroSpotlight.name}
-                    </h3>
-                    <p className="type-price text-sm text-neutral-900 mt-1">
-                      ₱{heroSpotlight.price}
-                      <span className="type-meta font-normal text-neutral-500"> / pc</span>
-                    </p>
-                  </div>
-                </div>
-                <div className="aspect-[4/3] bg-white overflow-hidden">
-                  <ProductSvg
-                    productId={heroSpotlight.id}
-                    imageUrls={heroSpotlight.imageUrls}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <Link
-                  href={`/products/${heroSpotlight.id}`}
-                  aria-label={`Customize ${heroSpotlight.name}`}
-                  className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white border border-neutral-200 shadow-sm flex items-center justify-center text-neutral-900 hover:bg-neutral-900 hover:text-white transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
 
       {/* Featured Corporate Giveaways */}
       <section className="py-12 sm:py-16 bg-white">
@@ -174,7 +123,7 @@ export default async function HomePage() {
               {
                 step: "2",
                 title: "Receive Price Quote",
-                desc: "Our sales team verifies factory schedules and issues formal pricing within 1–2 business days.",
+                desc: "Our team reviews your request, does the sourcing and costing, and sends a formal quotation.",
               },
               {
                 step: "3",
@@ -184,7 +133,7 @@ export default async function HomePage() {
               {
                 step: "4",
                 title: "Track Production",
-                desc: "Follow your order across 8 production stages from Quality Check to door-to-door delivery.",
+                desc: "Follow your order's production progress and delivery status from your account.",
               },
             ].map((item) => (
               <div
