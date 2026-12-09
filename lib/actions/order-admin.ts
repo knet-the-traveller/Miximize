@@ -19,6 +19,7 @@ import { requireAdmin } from "@/lib/auth/server";
 import { cleanupOrderMediaAndMetrics, sanitizeAttachments } from "@/lib/chat-media";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import { formatDate } from "@/lib/utils";
+import { getCustomerOrderStatusLabel } from "@/components/admin/types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRODUCTION_AND_LATER_STATUSES = new Set([
@@ -86,7 +87,9 @@ function buildStageUpdateChatBody(params: {
     if (params.nextStatus === "Cancelled") {
       lines.push(`Order update: Your order ${params.orderId} has been cancelled.`);
     } else {
-      lines.push(`Order update: Your order ${params.orderId} is now ${params.nextStatus}.`);
+      lines.push(
+        `Order update: Your order ${params.orderId} is now ${getCustomerOrderStatusLabel(params.nextStatus)}.`
+      );
     }
   } else {
     lines.push(`Miximize Marketing shared new photos for your order ${params.orderId}.`);
@@ -229,7 +232,7 @@ export async function updateOrderStatusAction(data: {
     const baseTimelineNote =
       cleanCustomNote ||
       (stageChanged
-        ? `Order stage updated to ${parsed.data.status}.`
+        ? `Order stage updated to ${getCustomerOrderStatusLabel(parsed.data.status)}.`
         : hasPhotos
         ? `Shared ${cleanAttachments.length} photo${cleanAttachments.length === 1 ? "" : "s"}.`
         : parsed.data.note?.trim() || `Order details updated.`);

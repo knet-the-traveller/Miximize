@@ -24,7 +24,7 @@ import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReview
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
 import { AdminConfirmModal } from "./AdminConfirmModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
-import { doesOrderNeedPaymentVerification } from "./types";
+import { doesOrderNeedPaymentVerification, getAdminStatusLabel } from "./types";
 import { AdminStatusBadge, AdminStatusTabs } from "./AdminTablePrimitives";
 
 interface AdminOrdersTabProps {
@@ -42,6 +42,7 @@ interface AdminOrdersTabProps {
 
 type OrderTabId =
   | "all"
+  | "active"
   | "Pending Review"
   | "Payment Confirmed"
   | "In Production"
@@ -54,18 +55,23 @@ type OrderTabId =
 
 const ORDER_STATUS_TABS: { id: OrderTabId; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "Pending Review", label: "Pending" },
-  { id: "Payment Confirmed", label: "Payment Confirmed" },
-  { id: "In Production", label: "In Production" },
-  { id: "Quality Check", label: "Quality Check" },
-  { id: "Ready for Shipping", label: "Ready for Shipping" },
-  { id: "Shipped", label: "Shipped" },
-  { id: "Delivered", label: "Delivered" },
-  { id: "Completed", label: "Completed" },
-  { id: "Cancelled", label: "Cancelled" },
+  { id: "active", label: "Active" },
+  { id: "Pending Review", label: getAdminStatusLabel("Pending Review") },
+  { id: "Payment Confirmed", label: getAdminStatusLabel("Payment Confirmed") },
+  { id: "In Production", label: getAdminStatusLabel("In Production") },
+  { id: "Quality Check", label: getAdminStatusLabel("Quality Check") },
+  { id: "Ready for Shipping", label: getAdminStatusLabel("Ready for Shipping") },
+  { id: "Shipped", label: getAdminStatusLabel("Shipped") },
+  { id: "Delivered", label: getAdminStatusLabel("Delivered") },
+  { id: "Completed", label: getAdminStatusLabel("Completed") },
+  { id: "Cancelled", label: getAdminStatusLabel("Cancelled") },
 ];
 
 const ORDER_TAB_ID_SET = new Set<string>(ORDER_STATUS_TABS.map((t) => t.id));
+
+function isActiveOrderStatus(status: string | null | undefined): boolean {
+  return status !== "Completed" && status !== "Cancelled";
+}
 
 function formatPaymentMode(order: any): string {
   const rawPaymentMethod =
@@ -378,7 +384,9 @@ export function AdminOrdersTab({
         if (notificationFailed && retryPayload) {
           showNotificationRetryToast(retryPayload);
         } else {
-          toast.success(`Order ${targetOrderId} status updated to ${orderStatusForm.status}!`);
+          toast.success(
+            `Order ${targetOrderId} status updated to ${getAdminStatusLabel(orderStatusForm.status)}!`
+          );
         }
 
         const newEntry = serverHistoryEntry || {
@@ -446,6 +454,7 @@ export function AdminOrdersTab({
   const tabCounts = useMemo(() => {
     const counts: Record<OrderTabId, number> = {
       all: ordersList.length,
+      active: 0,
       "Pending Review": 0,
       "Payment Confirmed": 0,
       "In Production": 0,
@@ -459,6 +468,9 @@ export function AdminOrdersTab({
 
     for (const o of ordersList) {
       const status: string = typeof o.status === "string" ? o.status : "";
+      if (isActiveOrderStatus(status)) {
+        counts.active += 1;
+      }
       if (
         status === "Pending Review" ||
         status === "Payment Confirmed" ||
@@ -480,7 +492,12 @@ export function AdminOrdersTab({
   const filteredOrders = useMemo(() => {
     const query = orderSearch.trim().toLowerCase();
     return ordersList.filter((o) => {
-      const matchesStatus = orderStatusFilter === "all" || o.status === orderStatusFilter;
+      const matchesStatus =
+        orderStatusFilter === "all"
+          ? true
+          : orderStatusFilter === "active"
+          ? isActiveOrderStatus(o.status)
+          : o.status === orderStatusFilter;
       if (!matchesStatus) return false;
       if (!query) return true;
 
@@ -763,7 +780,7 @@ export function AdminOrdersTab({
                                         <span className="w-2.5 h-2.5 rounded-full bg-neutral-900 absolute -left-[21px] top-1 border-2 border-white" />
                                         <div className="flex items-center justify-between gap-2">
                                           <span className="font-bold text-neutral-900">
-                                            {h.status}
+                                            {getAdminStatusLabel(h.status)}
                                           </span>
                                           <span className="text-[10px] text-neutral-400">
                                             {formatDate(h.createdAt)}

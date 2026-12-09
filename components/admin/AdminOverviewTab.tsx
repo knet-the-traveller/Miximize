@@ -7,7 +7,7 @@ import {
   Download,
 } from "lucide-react";
 import { formatDate, formatPHP } from "@/lib/utils";
-import type { AdminMetrics, AdminTabId } from "./types";
+import { getAdminStatusLabel, type AdminMetrics, type AdminTabId } from "./types";
 
 interface AdminOverviewTabProps {
   metrics: AdminMetrics;
@@ -161,7 +161,7 @@ export function AdminOverviewTab({
                 >
                   <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
                     <span className="font-medium text-neutral-700 group-hover:text-neutral-900 flex items-center gap-1.5 truncate">
-                      {s.status}
+                      {getAdminStatusLabel(s.status)}
                       <span
                         className={`text-[11px] font-semibold tabular-nums ${
                           s.count ? (urgent ? "text-accent" : "text-neutral-900") : "text-neutral-400"
@@ -255,7 +255,7 @@ export function AdminOverviewTab({
                     </div>
                     <div className="flex items-center gap-4 shrink-0">
                       <span className="hidden sm:inline-block text-[11px] font-medium text-neutral-600 w-24 text-right truncate">
-                        {e.status}
+                        {getAdminStatusLabel(e.status)}
                       </span>
                       <span className="text-[11px] text-neutral-400 tabular-nums w-12 text-right">
                         {timeAgo(e.timestamp)}

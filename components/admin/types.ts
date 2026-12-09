@@ -96,11 +96,14 @@ export interface StatusBadgeConfig {
   textHex: string;
   dotHex: string;
   label: string;
+  /** Customer-facing display label when it differs from the compact Admin UI label. */
+  customerLabel?: string;
 }
 
 /**
- * Shared status-color map used across Admin Console tables and detail modals
- * (both Quotation Management and Orders & Timeline Tracker).
+ * Shared status-color and display-label map used as the single source of truth
+ * across Admin Console tables, tabs, dropdowns, timelines, inquiries, exports,
+ * and customer-facing status views.
  */
 export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
   // Quotation statuses
@@ -111,6 +114,7 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     textHex: "#4338CA",
     dotHex: "#6366F1",
     label: "New",
+    customerLabel: "Submitted",
   },
   "Under Review": {
     badge: "bg-orange-50 text-orange-700",
@@ -161,6 +165,7 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     textHex: "#4338CA",
     dotHex: "#6366F1",
     label: "Pending",
+    customerLabel: "Pending Review",
   },
   "Pending Payment": {
     badge: "bg-amber-50 text-amber-700",
@@ -176,7 +181,8 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     bgHex: "#F0FDFA",
     textHex: "#0F766E",
     dotHex: "#14B8A6",
-    label: "Payment Confirmed",
+    label: "Payments",
+    customerLabel: "Payment Confirmed",
   },
   "In Production": {
     badge: "bg-orange-50 text-orange-700",
@@ -200,7 +206,8 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     bgHex: "#ECFEFF",
     textHex: "#0E7490",
     dotHex: "#06B6D4",
-    label: "Ready for Shipping",
+    label: "To Ship",
+    customerLabel: "To Ship",
   },
   Shipped: {
     badge: "bg-blue-50 text-blue-700",
@@ -252,6 +259,15 @@ export function getAdminStatusBadge(
     dotHex: "#A3A3A3",
     label: status || "Unknown",
   };
+}
+
+export function getAdminStatusLabel(status: string | null | undefined): string {
+  return getAdminStatusBadge(status).label;
+}
+
+export function getCustomerOrderStatusLabel(status: string | null | undefined): string {
+  const badge = getAdminStatusBadge(status);
+  return badge.customerLabel ?? badge.label;
 }
 
 export const getQuotationStatusBadge = getAdminStatusBadge;
