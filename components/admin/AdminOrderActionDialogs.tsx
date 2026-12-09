@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/order-admin";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
+import { getAdminStatusLabel } from "./types";
 import type { ChatAttachment } from "@/lib/db/schema";
 
 interface PaymentVerifyDialogProps {
@@ -517,26 +518,34 @@ export function AdminOrderTimelineDialog({
             >
               <option value="Pending Review">0. Pending Review</option>
               <option value="Pending Payment">1. Pending Payment</option>
-              <option value="Payment Confirmed">2. Payment Confirmed</option>
+              <option value="Payment Confirmed">
+                2. {getAdminStatusLabel("Payment Confirmed")}
+              </option>
               <option value="In Production" disabled={!canAdvanceToProduction}>
-                3. In Production{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+                3. {getAdminStatusLabel("In Production")}
+                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
               </option>
               <option value="Quality Check" disabled={!canAdvanceToProduction}>
-                4. Quality Check{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+                4. {getAdminStatusLabel("Quality Check")}
+                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
               </option>
               <option value="Ready for Shipping" disabled={!canAdvanceToProduction}>
-                5. Ready for Shipping{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+                5. {getAdminStatusLabel("Ready for Shipping")}
+                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
               </option>
               <option value="Shipped" disabled={!canAdvanceToProduction}>
-                6. Shipped{!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+                6. {getAdminStatusLabel("Shipped")}
+                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
               </option>
               <option value="Delivered" disabled={!canAdvanceToProduction}>
-                7. Delivered (Awaiting Customer Confirmation &amp; Review)
+                7. {getAdminStatusLabel("Delivered")} (Awaiting Customer Confirmation &amp; Review)
               </option>
               <option value="Completed" disabled={!canAdvanceToProduction}>
-                8. Completed (Done — Closes Customer Access)
+                8. {getAdminStatusLabel("Completed")} (Done — Closes Customer Access)
               </option>
-              <option value="Cancelled">Cancelled (Closes Customer Access)</option>
+              <option value="Cancelled">
+                {getAdminStatusLabel("Cancelled")} (Closes Customer Access)
+              </option>
             </select>
             {!canAdvanceToProduction && (
               <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded mt-1.5">

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { quotations, orders } from "@/lib/db/schema";
 import { getSessionProfile } from "@/lib/auth/server";
 import { formatEventType } from "@/lib/utils";
+import { getAdminStatusLabel } from "@/components/admin/types";
 
 function escapeCsvCell(value: any): string {
   if (value === null || value === undefined) return '""';
@@ -116,7 +117,7 @@ export async function GET(req: Request) {
           escapeCsvCell(o.company),
           escapeCsvCell(o.email),
           escapeCsvCell(o.phone),
-          escapeCsvCell(o.status),
+          escapeCsvCell(getAdminStatusLabel(o.status)),
           escapeCsvCell(events),
           escapeCsvCell(o.subtotal),
           escapeCsvCell(o.shippingFee),

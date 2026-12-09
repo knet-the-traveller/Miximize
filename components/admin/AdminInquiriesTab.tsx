@@ -10,7 +10,7 @@ import { sendOrderMessageAction } from "@/lib/actions/orders";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
-import type { SelectedThread } from "./types";
+import { getAdminStatusLabel, type SelectedThread } from "./types";
 
 interface AdminInquiriesTabProps {
   orderThreads: any[];
@@ -196,7 +196,7 @@ export function AdminInquiriesTab({
                       {thread.id}
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-sm bg-neutral-100 text-neutral-700 font-semibold">
-                      {thread.status}
+                      {getAdminStatusLabel(thread.status)}
                     </span>
                   </div>
                   <div className="text-xs font-semibold text-neutral-800 mt-1">
@@ -244,7 +244,7 @@ export function AdminInquiriesTab({
                       {activeThread.id}
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-sm bg-white border border-neutral-900 text-neutral-900 font-semibold">
-                      {activeThread.status}
+                      {getAdminStatusLabel(activeThread.status)}
                     </span>
                   </div>
                   <p className="text-xs text-neutral-500 break-words">

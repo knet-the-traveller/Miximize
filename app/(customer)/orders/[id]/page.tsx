@@ -45,6 +45,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { getCustomerOrderStatusLabel } from "@/components/admin/types";
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -460,7 +461,9 @@ export default function OrderDetailPage() {
               <h1 className="text-xl sm:text-3xl font-black font-mono text-neutral-900 break-all">
                 {order.id}
               </h1>
-              <Badge className="bg-primary text-white text-xs">{order.status}</Badge>
+              <Badge className="bg-primary text-white text-xs">
+                {getCustomerOrderStatusLabel(order.status)}
+              </Badge>
             </div>
             <p className="text-xs text-neutral-500 mt-1 flex flex-wrap items-center gap-2">
               <Calendar className="w-3.5 h-3.5 text-neutral-400" />
@@ -551,7 +554,9 @@ export default function OrderDetailPage() {
                 <span className="w-3 h-3 rounded-full bg-primary absolute -left-[23px] top-1 border-2 border-white ring-2 ring-primary/20" />
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-neutral-900">{h.status}</span>
+                    <span className="font-bold text-xs text-neutral-900">
+                      {getCustomerOrderStatusLabel(h.status)}
+                    </span>
                     <span className="text-[10px] text-neutral-400">{formatDate(h.createdAt)}</span>
                   </div>
                   <p className="text-xs text-neutral-600 leading-relaxed whitespace-pre-line">

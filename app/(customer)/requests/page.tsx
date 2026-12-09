@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";
+import { getCustomerOrderStatusLabel } from "@/components/admin/types";
 import { toast } from "sonner";
 
 export default function RequestsPage() {
@@ -276,7 +277,7 @@ export default function RequestsPage() {
                 <div className="flex items-center justify-between sm:justify-end gap-4">
                   <div className="sm:text-right">
                     <span className="inline-block px-2.5 py-0.5 text-[10px] uppercase tracking-[0.12em] font-semibold bg-neutral-900 text-white">
-                      {entry.status}
+                      {getCustomerOrderStatusLabel(entry.status)}
                     </span>
                     <div className="mt-1 text-sm font-bold text-neutral-900">
                       {formatPHP(entry.amount)}

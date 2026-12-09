@@ -1,5 +1,6 @@
 import React from "react";
 import { ORDER_STATUSES } from "@/lib/db/schemas/types";
+import { getCustomerOrderStatusLabel } from "@/components/admin/types";
 import { Check, Clock, AlertTriangle, Truck, Package, ShieldCheck, CreditCard, Cog } from "lucide-react";
 
 interface StatusStepperProps {
@@ -70,7 +71,7 @@ export function StatusStepper({ currentStatus }: StatusStepperProps) {
                     : "text-neutral-400"
                 }`}
               >
-                {step}
+                {getCustomerOrderStatusLabel(step)}
               </span>
             </div>
           );
@@ -106,7 +107,7 @@ export function StatusStepper({ currentStatus }: StatusStepperProps) {
                     : "text-neutral-400"
                 }`}
               >
-                {step}
+                {getCustomerOrderStatusLabel(step)}
               </span>
             </div>
           );
