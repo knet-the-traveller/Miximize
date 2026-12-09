@@ -126,7 +126,7 @@ export default function QuotationDetailPage() {
   };
 
   const handleDecline = async () => {
-    if (!confirm("Are you sure you want to decline this quotation? This will permanently delete the quotation and its chat.")) {
+    if (!confirm("Are you sure you want to decline this quotation?")) {
       return;
     }
 
@@ -134,8 +134,16 @@ export default function QuotationDetailPage() {
     try {
       const res = await declineQuotationAction(quotationId, accessToken);
       if (res.success) {
-        toast.info("Quotation declined and removed.");
-        router.push("/requests");
+        toast.success("Quotation declined.");
+        if ((res as any).quotation) {
+          setQuote((prev: any) => ({
+            ...prev,
+            ...(res as any).quotation,
+            status: "Declined",
+          }));
+        } else {
+          await loadQuote(accessToken);
+        }
       } else {
         toast.error(res.error || "Failed to decline quotation.");
       }
@@ -198,6 +206,7 @@ export default function QuotationDetailPage() {
 
   const canConfirm = quote.status === "Quoted" || quote.status === "Submitted";
   const isAccepted = quote.status === "Accepted";
+  const isDeclined = quote.status === "Declined";
 
   return (
     <div className="container mx-auto px-4 sm:px-6 py-8 max-w-5xl">
@@ -224,6 +233,8 @@ export default function QuotationDetailPage() {
                     ? "bg-neutral-900 text-white border-neutral-900 text-xs"
                     : quote.status === "Accepted"
                     ? "bg-neutral-900 text-white text-xs"
+                    : quote.status === "Declined"
+                    ? "bg-red-50 text-red-700 border border-red-200 text-xs"
                     : "bg-white border border-neutral-900 text-neutral-800 text-xs"
                 }
               >
@@ -281,6 +292,13 @@ export default function QuotationDetailPage() {
             </div>
           )}
 
+          {isDeclined && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-red-700 bg-red-50 px-3 py-2 rounded-lg border border-red-200">
+              <XCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>Declined</span>
+            </div>
+          )}
+
           {isAccepted && (
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-neutral-900 bg-white px-3 py-2 rounded-lg border border-neutral-900">
@@ -323,6 +341,26 @@ export default function QuotationDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Declined banner if present */}
+      {isDeclined && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 mb-8 text-xs text-red-900 space-y-1">
+          <div className="font-bold flex flex-wrap items-center gap-2">
+            <span>This quotation has been declined.</span>
+            {quote.declinedAt && (
+              <span className="font-normal text-red-700">
+                ({formatDate(quote.declinedAt)})
+              </span>
+            )}
+          </div>
+          {quote.declineReason && (
+            <p className="text-red-800">
+              <span className="font-semibold">Reason: </span>
+              {quote.declineReason}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Revision notes banner if present */}
       {quote.revisionNotes && (

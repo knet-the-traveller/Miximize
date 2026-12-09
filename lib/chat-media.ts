@@ -248,17 +248,22 @@ export async function cleanupOrderMediaAndMetrics(
 }
 
 /**
- * Permanently deletes a Declined or Expired quotation along with its inquiry, chat messages,
+ * Permanently deletes an Expired quotation along with its inquiry, chat messages,
  * and all Cloudinary images, while recording the count in business_metrics.
+ * Declined quotations are preserved in the database as a status update and are never deleted.
  */
 export async function cleanupAndDeleteQuotation(
   quotationId: string,
-  reason: "Declined" | "Expired"
+  reason: "Expired"
 ): Promise<{ deleted: boolean }> {
+  if (reason !== "Expired") {
+    return { deleted: false };
+  }
+
   const quote = await db.query.quotations.findFirst({
     where: eq(quotations.id, quotationId),
   });
-  if (!quote || quote.status === "Accepted") {
+  if (!quote || quote.status === "Accepted" || quote.status === "Declined") {
     return { deleted: false };
   }
 
@@ -307,9 +312,7 @@ export async function cleanupAndDeleteQuotation(
   await db
     .update(businessMetrics)
     .set({
-      ...(reason === "Declined"
-        ? { declinedQuotesCount: sql`${businessMetrics.declinedQuotesCount} + 1` }
-        : { expiredQuotesCount: sql`${businessMetrics.expiredQuotesCount} + 1` }),
+      expiredQuotesCount: sql`${businessMetrics.expiredQuotesCount} + 1`,
       ...(seqFromId > 0
         ? { lastQuotationYear: currentYear, lastQuotationSeq: nextStoredSeq }
         : {}),
@@ -348,8 +351,9 @@ function getSweepRuntime(): SweepRuntime {
 }
 
 /**
- * Finds any unaccepted quotations that are Expired, Declined, or past validUntil,
+ * Finds any unaccepted, non-declined quotations that are Expired or past validUntil,
  * and permanently deletes them + their chats/images while preserving metric counts.
+ * Declined quotations are kept in the database and excluded from this sweep.
  * Deduplicates concurrent calls and throttles repeated sweeps within 60s.
  */
 export async function sweepExpiredAndDeclinedQuotations(): Promise<number> {
@@ -365,8 +369,8 @@ export async function sweepExpiredAndDeclinedQuotations(): Promise<number> {
       .where(
         and(
           ne(quotations.status, "Accepted"),
+          ne(quotations.status, "Declined"),
           or(
-            eq(quotations.status, "Declined"),
             eq(quotations.status, "Expired"),
             lt(quotations.validUntil, now)
           )
@@ -375,8 +379,7 @@ export async function sweepExpiredAndDeclinedQuotations(): Promise<number> {
 
     let deletedCount = 0;
     for (const row of stale) {
-      const reason = row.status === "Declined" ? "Declined" : "Expired";
-      const res = await cleanupAndDeleteQuotation(row.id, reason).catch(() => ({
+      const res = await cleanupAndDeleteQuotation(row.id, "Expired").catch(() => ({
         deleted: false,
       }));
       if (res.deleted) deletedCount++;

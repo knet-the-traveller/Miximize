@@ -44,6 +44,9 @@ export async function GET(req: Request) {
         "Items Count",
         "Estimated Total (PHP)",
         "Quoted Total (PHP)",
+        "Declined At",
+        "Declined By",
+        "Decline Reason",
       ];
 
       const rows = quotesList.map((q) => {
@@ -64,6 +67,9 @@ export async function GET(req: Request) {
           escapeCsvCell(count),
           escapeCsvCell(q.estimatedTotal),
           escapeCsvCell(q.adminGrandTotal || "N/A"),
+          escapeCsvCell(q.declinedAt || ""),
+          escapeCsvCell(q.declinedBy || ""),
+          escapeCsvCell(q.declineReason || ""),
         ].join(",");
       });
 

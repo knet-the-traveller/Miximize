@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
@@ -108,23 +108,81 @@ export async function updateOrderStatusAction(data: {
       },
     ];
 
+    const now = new Date();
     const deliveryUpdate =
       parsed.data.estimatedDelivery !== undefined
         ? { estimatedDelivery: parsed.data.estimatedDelivery.trim() || null }
         : {};
 
-    await db
-      .update(orders)
-      .set({
-        status: parsed.data.status,
-        history: nextHistory,
-        ...deliveryUpdate,
-        ...(parsed.data.status === "In Production" && !order.productionAuthorizedBy
-          ? { productionAuthorizedBy: actor.id, productionAuthorizedAt: new Date() }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, parsed.data.orderId));
+    let declinedQuotation: typeof quotations.$inferSelect | null = null;
+
+    if (parsed.data.status === "Cancelled") {
+      const quoteLookupIds = Array.from(
+        new Set([order.quotationId, order.id].filter((id): id is string => Boolean(id)))
+      );
+      const linkedQuote =
+        quoteLookupIds.length > 0
+          ? await db.query.quotations.findFirst({
+              where:
+                quoteLookupIds.length === 1
+                  ? eq(quotations.id, quoteLookupIds[0])
+                  : or(eq(quotations.id, quoteLookupIds[0]), eq(quotations.id, quoteLookupIds[1])),
+            })
+          : null;
+
+      const shouldDeclineQuote = Boolean(linkedQuote && linkedQuote.status !== "Declined");
+      const declinedBy = actor.fullName || actor.email || actor.id;
+      const declineReason = parsed.data.note?.trim() || "Order cancelled.";
+
+      if (shouldDeclineQuote && linkedQuote) {
+        const [, declinedQuoteRows] = await db.batch([
+          db
+            .update(orders)
+            .set({
+              status: parsed.data.status,
+              history: nextHistory,
+              ...deliveryUpdate,
+              updatedAt: now,
+            })
+            .where(eq(orders.id, parsed.data.orderId)),
+          db
+            .update(quotations)
+            .set({
+              status: "Declined",
+              declinedAt: now,
+              declinedBy,
+              declineReason,
+              updatedAt: now,
+            })
+            .where(and(eq(quotations.id, linkedQuote.id), ne(quotations.status, "Declined")))
+            .returning(),
+        ]);
+        declinedQuotation = declinedQuoteRows?.[0] ?? null;
+      } else {
+        await db
+          .update(orders)
+          .set({
+            status: parsed.data.status,
+            history: nextHistory,
+            ...deliveryUpdate,
+            updatedAt: now,
+          })
+          .where(eq(orders.id, parsed.data.orderId));
+      }
+    } else {
+      await db
+        .update(orders)
+        .set({
+          status: parsed.data.status,
+          history: nextHistory,
+          ...deliveryUpdate,
+          ...(parsed.data.status === "In Production" && !order.productionAuthorizedBy
+            ? { productionAuthorizedBy: actor.id, productionAuthorizedAt: now }
+            : {}),
+          updatedAt: now,
+        })
+        .where(eq(orders.id, parsed.data.orderId));
+    }
 
     if (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") {
       await cleanupOrderMediaAndMetrics(order.id, parsed.data.status, order.status, order);
@@ -141,8 +199,11 @@ export async function updateOrderStatusAction(data: {
     }
 
     await publishEntityUpdate("order", order.id, "status_updated");
+    if (declinedQuotation) {
+      await publishEntityUpdate("quotation", declinedQuotation.id, "quotation_declined");
+    }
 
-    return { success: true };
+    return { success: true, declinedQuotation };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to update order status." };
   }
@@ -391,28 +452,61 @@ export async function reviewOrderAction(input: {
         },
       ];
 
-      await db
-        .update(orders)
-        .set({
-          status: "Cancelled",
-          history: nextHistory,
-          updatedAt: new Date(),
-        })
-        .where(eq(orders.id, order.id));
+      const declinedNow = new Date();
+      const quoteLookupIds = Array.from(
+        new Set([order.quotationId, order.id].filter((id): id is string => Boolean(id)))
+      );
+      const linkedQuote =
+        quoteLookupIds.length > 0
+          ? await db.query.quotations.findFirst({
+              where:
+                quoteLookupIds.length === 1
+                  ? eq(quotations.id, quoteLookupIds[0])
+                  : or(eq(quotations.id, quoteLookupIds[0]), eq(quotations.id, quoteLookupIds[1])),
+            })
+          : null;
 
-      if (order.quotationId) {
+      let declinedQuotation: typeof quotations.$inferSelect | null = null;
+      if (linkedQuote && linkedQuote.status !== "Declined") {
+        const [, declinedQuoteRows] = await db.batch([
+          db
+            .update(orders)
+            .set({
+              status: "Cancelled",
+              history: nextHistory,
+              updatedAt: declinedNow,
+            })
+            .where(eq(orders.id, order.id)),
+          db
+            .update(quotations)
+            .set({
+              status: "Declined",
+              declinedAt: declinedNow,
+              declinedBy: admin.fullName || admin.email || admin.id,
+              declineReason: rejectNote,
+              updatedAt: declinedNow,
+            })
+            .where(and(eq(quotations.id, linkedQuote.id), ne(quotations.status, "Declined")))
+            .returning(),
+        ]);
+        declinedQuotation = declinedQuoteRows?.[0] ?? null;
+      } else {
         await db
-          .update(quotations)
-          .set({ status: "Declined", updatedAt: new Date() })
-          .where(eq(quotations.id, order.quotationId));
+          .update(orders)
+          .set({
+            status: "Cancelled",
+            history: nextHistory,
+            updatedAt: declinedNow,
+          })
+          .where(eq(orders.id, order.id));
       }
 
       await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status, order);
       await publishEntityUpdate("order", order.id, "order_rejected");
-      if (order.quotationId) {
-        await publishEntityUpdate("quotation", order.quotationId, "quotation_declined");
+      if (declinedQuotation) {
+        await publishEntityUpdate("quotation", declinedQuotation.id, "quotation_declined");
       }
-      return { success: true };
+      return { success: true, declinedQuotation };
     }
 
     const hasUnpricedItems =

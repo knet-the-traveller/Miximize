@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   orderDocuments,
@@ -581,20 +581,52 @@ export async function cancelCustomerOrderAction(input: {
       },
     ];
 
-    await db
-      .update(orders)
-      .set({
-        status: "Cancelled",
-        history: nextHistory,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, order.id));
+    const declinedNow = new Date();
+    const quoteLookupIds = Array.from(
+      new Set([order.quotationId, order.id].filter((id): id is string => Boolean(id)))
+    );
+    const linkedQuote =
+      quoteLookupIds.length > 0
+        ? await db.query.quotations.findFirst({
+            where:
+              quoteLookupIds.length === 1
+                ? eq(quotations.id, quoteLookupIds[0])
+                : or(eq(quotations.id, quoteLookupIds[0]), eq(quotations.id, quoteLookupIds[1])),
+          })
+        : null;
 
-    if (order.quotationId) {
+    let declinedQuoteId: string | null = null;
+    if (linkedQuote && linkedQuote.status !== "Declined") {
+      await db.batch([
+        db
+          .update(orders)
+          .set({
+            status: "Cancelled",
+            history: nextHistory,
+            updatedAt: declinedNow,
+          })
+          .where(eq(orders.id, order.id)),
+        db
+          .update(quotations)
+          .set({
+            status: "Declined",
+            declinedAt: declinedNow,
+            declinedBy: user?.fullName || user?.email || order.customerName || "Customer",
+            declineReason: cleanReason || "Order cancelled.",
+            updatedAt: declinedNow,
+          })
+          .where(and(eq(quotations.id, linkedQuote.id), ne(quotations.status, "Declined"))),
+      ]);
+      declinedQuoteId = linkedQuote.id;
+    } else {
       await db
-        .update(quotations)
-        .set({ status: "Declined", updatedAt: new Date() })
-        .where(eq(quotations.id, order.quotationId));
+        .update(orders)
+        .set({
+          status: "Cancelled",
+          history: nextHistory,
+          updatedAt: declinedNow,
+        })
+        .where(eq(orders.id, order.id));
     }
 
     await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status, order);
@@ -607,8 +639,8 @@ export async function cancelCustomerOrderAction(input: {
     }
 
     await publishEntityUpdate("order", order.id, "order_cancelled");
-    if (order.quotationId) {
-      await publishEntityUpdate("quotation", order.quotationId, "quotation_declined");
+    if (declinedQuoteId) {
+      await publishEntityUpdate("quotation", declinedQuoteId, "quotation_declined");
     }
 
     return { success: true };
