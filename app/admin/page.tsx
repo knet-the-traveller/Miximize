@@ -22,7 +22,14 @@ import { getAdminsAction } from "@/lib/actions/admin-users";
 import { getQuotationsAction } from "@/lib/actions/quotations";
 import { getOrdersAction } from "@/lib/actions/orders";
 import { getProductsAction } from "@/lib/actions/products";
-import { EMPTY_METRICS, type AdminMetrics, type AdminTabId, type SelectedThread } from "@/components/admin/types";
+import {
+  EMPTY_METRICS,
+  doesOrderNeedAttention,
+  isQuotationNeedsAction,
+  type AdminMetrics,
+  type AdminTabId,
+  type SelectedThread,
+} from "@/components/admin/types";
 import { AdminSidebar, type AdminNavItem } from "@/components/admin/AdminSidebar";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import { AdminQuotationsTab } from "@/components/admin/AdminQuotationsTab";
@@ -59,6 +66,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [inquiriesLoading, setInquiriesLoading] = useState(false);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [quotationsLoaded, setQuotationsLoaded] = useState(false);
   const [adminsLoaded, setAdminsLoaded] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>("connecting");
@@ -141,6 +149,7 @@ export default function AdminPage() {
 
         if (key === "quotations" && (res as any)?.quotations) {
           setQuotationsList((res as any).quotations);
+          setQuotationsLoaded(true);
           loaded.add(key);
         } else if (key === "orders" && (res as any)?.orders) {
           setOrdersList((res as any).orders);
@@ -279,6 +288,7 @@ export default function AdminPage() {
     loadedResourcesRef.current.clear();
     loadingResourcesRef.current.clear();
     setOrdersLoaded(false);
+    setQuotationsLoaded(false);
     setAdminsLoaded(false);
     try {
       const overviewRes = await getAdminOverviewAction();
@@ -412,14 +422,24 @@ export default function AdminPage() {
     ).length;
   }, [ordersLoaded, ordersList, metrics.pendingReviewsCount]);
 
+  const needsActionQuotesCount = useMemo(() => {
+    if (!quotationsLoaded) return metrics.pendingQuotes;
+    return quotationsList.filter((q) => isQuotationNeedsAction(q.status)).length;
+  }, [quotationsLoaded, quotationsList, metrics.pendingQuotes]);
+
+  const ordersNeedingAttentionCount = useMemo(() => {
+    if (!ordersLoaded) return metrics.pendingOrderActions;
+    return ordersList.filter((o) => doesOrderNeedAttention(o)).length;
+  }, [ordersLoaded, ordersList, metrics.pendingOrderActions]);
+
   const effectiveAdminsCount = adminsLoaded
     ? adminsList.length
     : metrics.adminsCount ?? adminsList.length;
 
   const navItems: AdminNavItem[] = [
     { id: "overview", label: "Overview & Metrics", icon: LayoutDashboard },
-    { id: "quotations", label: "Quotations", icon: FileSpreadsheet, badge: metrics.pendingQuotes },
-    { id: "orders", label: "Orders & Timeline", icon: Package, badge: metrics.activeOrders },
+    { id: "quotations", label: "Quotations", icon: FileSpreadsheet, badge: needsActionQuotesCount },
+    { id: "orders", label: "Orders & Timeline", icon: Package, badge: ordersNeedingAttentionCount },
     { id: "reviews", label: "Reviews", icon: Star, badge: pendingReviewsCount },
     { id: "products", label: "Products", icon: Layers },
     { id: "faqs", label: "Knowledge FAQs", icon: HelpCircle },
@@ -476,7 +496,18 @@ export default function AdminPage() {
             quotationsList={quotationsList}
             setQuotationsList={setQuotationsList}
             setOrdersList={setOrdersList}
-            onReload={reloadQuotations}
+            onLinkedOrdersCancelled={(cancelledOrders) => {
+              if (!ordersLoaded && cancelledOrders.length > 0) {
+                setMetrics((prev) => ({
+                  ...prev,
+                  pendingOrderActions: Math.max(
+                    0,
+                    prev.pendingOrderActions - cancelledOrders.length
+                  ),
+                }));
+              }
+            }}
+            onReload={reloadAll}
           />
         )}
 
@@ -484,6 +515,7 @@ export default function AdminPage() {
           <AdminOrdersTab
             ordersList={ordersList}
             setOrdersList={setOrdersList}
+            setQuotationsList={setQuotationsList}
             setOrderThreads={setOrderThreads}
             statusFilter={orderStatusFilter}
             onStatusFilterChange={setOrderStatusFilter}
@@ -492,7 +524,8 @@ export default function AdminPage() {
               setSelectedThread({ kind: "order", id: orderId });
               setActiveTab("inquiries");
             }}
-            onReload={reloadOrders}
+            onReload={reloadAll}
+            loading={!ordersLoaded}
           />
         )}
 

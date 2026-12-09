@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   inquiries,
@@ -10,6 +10,7 @@ import {
   quotationMessages,
   quotations,
   type ChatAttachment,
+  type OrderStatusEntry,
 } from "@/lib/db/schema";
 import { requestRevisionSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
@@ -93,15 +94,14 @@ export async function getQuotationByIdAction(id: string, accessToken?: string | 
 
     if (
       q.status !== "Accepted" &&
-      (q.status === "Declined" ||
-        q.status === "Expired" ||
+      q.status !== "Declined" &&
+      (q.status === "Expired" ||
         (q.validUntil && new Date(q.validUntil).getTime() < Date.now()))
     ) {
-      const reason = q.status === "Declined" ? "Declined" : "Expired";
-      await cleanupAndDeleteQuotation(q.id, reason).catch(() => undefined);
+      await cleanupAndDeleteQuotation(q.id, "Expired").catch(() => undefined);
       return {
         success: false,
-        error: `This quotation has ${reason.toLowerCase()} and been removed.`,
+        error: "This quotation has expired and been removed.",
       };
     }
 
@@ -363,24 +363,125 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
 }
 
 /**
- * Customer (or staff) declines a quotation -> permanently deletes the quotation,
- * inquiry, chat, and images while recording the declined count in business_metrics.
+ * Customer or staff declines a quotation -> updates status to "Declined" and records
+ * declinedAt, declinedBy, and optional declineReason while preserving all quotation data.
  */
-export async function declineQuotationAction(quotationId: string, accessToken?: string | null) {
+export async function declineQuotationAction(
+  quotationId: string,
+  accessToken?: string | null,
+  reason?: string | null
+) {
   try {
-    const { hasAccess } = await resolveEntityAccess("quotation", quotationId, accessToken);
+    const { user, isStaff, hasAccess } = await resolveEntityAccess(
+      "quotation",
+      quotationId,
+      accessToken
+    );
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
     }
 
-    const res = await cleanupAndDeleteQuotation(quotationId, "Declined");
-    if (!res.deleted) {
-      return { success: false, error: "Quotation could not be declined or was already accepted." };
+    const quote = await db.query.quotations.findFirst({
+      where: eq(quotations.id, quotationId),
+    });
+
+    if (!quote) {
+      return { success: false, error: "Quotation not found." };
     }
 
-    await publishEntityUpdate("quotation", quotationId, "quotation_declined");
+    if (quote.status === "Accepted") {
+      return { success: false, error: "Accepted quotations cannot be declined." };
+    }
 
-    return { success: true };
+    if (quote.status === "Declined") {
+      return { success: false, error: "This quotation is already declined." };
+    }
+
+    const now = new Date();
+    const cleanReason =
+      typeof reason === "string" && reason.trim().length > 0
+        ? reason.trim().slice(0, 1000)
+        : null;
+    const declinedBy =
+      isStaff && user
+        ? user.fullName || user.email || user.id
+        : user
+        ? user.fullName || user.email || "Customer"
+        : quote.customerName || "Customer";
+
+    // Find any linked orders (via quotationId or matching ID) that are not already Cancelled
+    const linkedOrders = await db
+      .select()
+      .from(orders)
+      .where(or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)));
+
+    const ordersToCancel = linkedOrders
+      .filter((o) => o.status !== "Cancelled")
+      .map((o) => {
+        const noteParts = [`Cancelled – quotation declined by ${declinedBy}`];
+        if (cleanReason) {
+          noteParts.push(`Reason: ${cleanReason}`);
+        }
+        const cancelEntry: OrderStatusEntry = {
+          status: "Cancelled",
+          note: noteParts.join(". "),
+          createdAt: now.toISOString(),
+          actorId: user?.id,
+        };
+        const nextHistory: OrderStatusEntry[] = [...(o.history || []), cancelEntry];
+        return { order: o, nextHistory };
+      });
+
+    // Execute quotation decline and linked order cancellation atomically in a single transaction
+    const [updatedQuotes, ...cancelledOrderRows] = await db.batch([
+      db
+        .update(quotations)
+        .set({
+          status: "Declined",
+          declinedAt: now,
+          declinedBy,
+          declineReason: cleanReason,
+          updatedAt: now,
+        })
+        .where(and(eq(quotations.id, quotationId), ne(quotations.status, "Declined")))
+        .returning(),
+      ...ordersToCancel.map(({ order: linkedOrder, nextHistory }) =>
+        db
+          .update(orders)
+          .set({
+            status: "Cancelled",
+            history: nextHistory,
+            updatedAt: now,
+          })
+          .where(and(eq(orders.id, linkedOrder.id), ne(orders.status, "Cancelled")))
+          .returning()
+      ),
+    ]);
+
+    const updated = updatedQuotes?.[0];
+    if (!updated || updated.status !== "Declined") {
+      return {
+        success: false,
+        affectedRows: 0,
+        error: "Failed to persist quotation decline in the database (0 rows updated).",
+      };
+    }
+
+    const cancelledOrders = cancelledOrderRows
+      .flatMap((rows) => rows || [])
+      .filter(Boolean);
+
+    await publishEntityUpdate("quotation", quotationId, "quotation_declined");
+    for (const cancelledOrder of cancelledOrders) {
+      await publishEntityUpdate("order", cancelledOrder.id, "order_cancelled");
+    }
+
+    return {
+      success: true,
+      affectedRows: updatedQuotes.length,
+      quotation: updated,
+      cancelledOrders,
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to decline quotation." };
   }
@@ -407,6 +508,20 @@ export async function requestRevisionAction(data: {
     );
     if (!hasAccess) {
       return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
+    const existing = await db.query.quotations.findFirst({
+      where: eq(quotations.id, parsed.data.quotationId),
+      columns: { id: true, status: true },
+    });
+    if (!existing) {
+      return { success: false, error: "Quotation not found." };
+    }
+    if (existing.status === "Declined" || existing.status === "Accepted") {
+      return {
+        success: false,
+        error: `Cannot request a revision on a ${existing.status.toLowerCase()} quotation.`,
+      };
     }
 
     await db

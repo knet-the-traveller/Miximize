@@ -76,6 +76,7 @@ export async function getAdminOverviewAction() {
           totalLiveQuotes: sql<number>`count(*)::int`,
           pendingQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Revision Requested'))::int`,
           acceptedQuotes: sql<number>`count(*) filter (where ${quotations.status} = 'Accepted')::int`,
+          liveDeclinedQuotes: sql<number>`count(*) filter (where ${quotations.status} = 'Declined')::int`,
           expiringQuotes: sql<number>`count(*) filter (where ${quotations.status} in ('Submitted', 'Under Review', 'Quoted', 'Revision Requested') and ${quotations.validUntil} is not null and ${quotations.validUntil} between now() and now() + interval '48 hours')::int`,
         })
         .from(quotations),
@@ -170,11 +171,14 @@ export async function getAdminOverviewAction() {
     const pendingOrderActions =
       (byStatus.get("Pending Review")?.count || 0) + (byStatus.get("Pending Payment")?.count || 0);
 
-    const declinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
+    const deletedDeclinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
+    const liveDeclinedQuotesCount = quoteAgg?.liveDeclinedQuotes || 0;
+    const declinedQuotesCount = liveDeclinedQuotesCount + deletedDeclinedQuotesCount;
     const expiredQuotesCount = persistedMetrics.expiredQuotesCount || 0;
     const acceptedQuotesCount = quoteAgg?.acceptedQuotes || 0;
     const expiringQuotesCount = quoteAgg?.expiringQuotes || 0;
-    const totalQuotes = (quoteAgg?.totalLiveQuotes || 0) + declinedQuotesCount + expiredQuotesCount;
+    const totalQuotes =
+      (quoteAgg?.totalLiveQuotes || 0) + deletedDeclinedQuotesCount + expiredQuotesCount;
     const pendingQuotes = quoteAgg?.pendingQuotes || 0;
     const declinedOrExpiredCount = declinedQuotesCount + expiredQuotesCount + cancelledOrdersCount;
 
@@ -279,6 +283,9 @@ export async function respondToQuotationAction(formData: any) {
     });
     if (!existing) {
       return { success: false, error: "Quotation not found." };
+    }
+    if (existing.status === "Declined") {
+      return { success: false, error: "Declined quotations cannot be priced or edited." };
     }
 
     const pricingMap = new Map(data.itemPricings.map((itemP) => [itemP.itemId, itemP]));

@@ -1,9 +1,19 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Clock, Download, Loader2, MessageSquare, Search, Star, Trash2 } from "lucide-react";
+import {
+  Clock,
+  Download,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
-import { formatPHP, formatDate } from "@/lib/utils";
+import { formatPHP, formatDate, formatRelativeDate } from "@/lib/utils";
 import {
   removeOrderReviewCommentAction,
   reviewOrderAction,
@@ -13,27 +23,70 @@ import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReview
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
 import { AdminConfirmModal } from "./AdminConfirmModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
+import { doesOrderNeedPaymentVerification } from "./types";
+import { AdminStatusBadge, AdminStatusTabs } from "./AdminTablePrimitives";
 
 interface AdminOrdersTabProps {
   ordersList: any[];
   setOrdersList: React.Dispatch<React.SetStateAction<any[]>>;
+  setQuotationsList: React.Dispatch<React.SetStateAction<any[]>>;
   setOrderThreads: React.Dispatch<React.SetStateAction<any[]>>;
   statusFilter: string;
   onStatusFilterChange: (status: string) => void;
   onOpenPaymentVerify: (order: any) => void;
   onOpenOrderChat: (orderId: string) => void;
   onReload: () => Promise<void>;
+  loading?: boolean;
+}
+
+type OrderTabId =
+  | "all"
+  | "Pending Review"
+  | "Payment Confirmed"
+  | "In Production"
+  | "Quality Check"
+  | "Ready for Shipping"
+  | "Shipped"
+  | "Delivered"
+  | "Completed"
+  | "Cancelled";
+
+const ORDER_STATUS_TABS: { id: OrderTabId; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "Pending Review", label: "Pending" },
+  { id: "Payment Confirmed", label: "Payment Confirmed" },
+  { id: "In Production", label: "In Production" },
+  { id: "Quality Check", label: "Quality Check" },
+  { id: "Ready for Shipping", label: "Ready for Shipping" },
+  { id: "Shipped", label: "Shipped" },
+  { id: "Delivered", label: "Delivered" },
+  { id: "Completed", label: "Completed" },
+  { id: "Cancelled", label: "Cancelled" },
+];
+
+const ORDER_TAB_ID_SET = new Set<string>(ORDER_STATUS_TABS.map((t) => t.id));
+
+function formatPaymentMode(order: any): string {
+  const rawPaymentMethod =
+    order.paymentArrangement?.method ||
+    (order.payments && order.payments.length > 0 ? order.payments[0].method : null);
+  if (rawPaymentMethod === "Bank Transfer (BPI)") return "BPI";
+  if (rawPaymentMethod === "Cash on Delivery") return "COD";
+  if (rawPaymentMethod === "GCash") return "GCash";
+  return rawPaymentMethod || "—";
 }
 
 export function AdminOrdersTab({
   ordersList,
   setOrdersList,
+  setQuotationsList,
   setOrderThreads,
   statusFilter: orderStatusFilter,
   onStatusFilterChange: setOrderStatusFilter,
   onOpenPaymentVerify,
   onOpenOrderChat,
   onReload,
+  loading = false,
 }: AdminOrdersTabProps) {
   const [orderSearch, setOrderSearch] = useState("");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
@@ -92,6 +145,7 @@ export function AdminOrdersTab({
       });
 
       if (res.success) {
+        const declinedQuotation = (res as any).declinedQuotation;
         toast.success(
           decision === "approve"
             ? options?.verifyUpfrontPayment
@@ -99,6 +153,44 @@ export function AdminOrdersTab({
               : `Order ${orderId} approved!`
             : `Order ${orderId} rejected and cancelled.`
         );
+        if (decision === "reject") {
+          const nowIso = new Date().toISOString();
+          setOrdersList((prev) =>
+            prev.map((o) =>
+              o.id === orderId
+                ? {
+                    ...o,
+                    status: "Cancelled",
+                    history: [
+                      ...(Array.isArray(o.history) ? o.history : []),
+                      {
+                        status: "Cancelled",
+                        note:
+                          (options?.useModalForm && reviewForm.note.trim()) ||
+                          "Order rejected during admin review.",
+                        createdAt: nowIso,
+                      },
+                    ],
+                  }
+                : o
+            )
+          );
+          if (declinedQuotation) {
+            setQuotationsList((prev) =>
+              prev.map((q) =>
+                q.id === declinedQuotation.id
+                  ? { ...q, ...declinedQuotation, status: "Declined" }
+                  : q
+              )
+            );
+            broadcastClientRealtime({
+              type: "entity_updated",
+              domain: "quotation",
+              entityId: declinedQuotation.id,
+              action: "quotation_declined",
+            });
+          }
+        }
         setReviewModalOrder(null);
         broadcastClientRealtime({
           type: "entity_updated",
@@ -114,6 +206,18 @@ export function AdminOrdersTab({
       setReviewSubmitting(false);
       setRejectingOrderId(null);
     }
+  };
+
+  const handleReviewOrder = async (
+    orderId: string,
+    decision: "approve" | "reject",
+    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
+  ) => {
+    if (decision === "reject") {
+      setConfirmRejectOrder({ orderId, options });
+      return;
+    }
+    await executeReviewOrder(orderId, decision, options);
   };
 
   const handleOpenOrderDialog = (order: any) => {
@@ -175,6 +279,7 @@ export function AdminOrdersTab({
         estimatedDelivery: orderStatusForm.estimatedDelivery,
       });
       if (res.success) {
+        const declinedQuotation = (res as any).declinedQuotation;
         toast.success(`Order ${activeOrderDialog.id} status updated to ${orderStatusForm.status}!`);
         const newEntry = {
           status: orderStatusForm.status,
@@ -190,11 +295,26 @@ export function AdminOrdersTab({
                   trackingNumber: orderStatusForm.trackingNumber,
                   carrier: orderStatusForm.carrier,
                   estimatedDelivery: orderStatusForm.estimatedDelivery || null,
-                  history: [newEntry, ...(o.history || [])],
+                  history: [...(Array.isArray(o.history) ? o.history : []), newEntry],
                 }
               : o
           )
         );
+        if (declinedQuotation) {
+          setQuotationsList((prev) =>
+            prev.map((q) =>
+              q.id === declinedQuotation.id
+                ? { ...q, ...declinedQuotation, status: "Declined" }
+                : q
+            )
+          );
+          broadcastClientRealtime({
+            type: "entity_updated",
+            domain: "quotation",
+            entityId: declinedQuotation.id,
+            action: "quotation_declined",
+          });
+        }
         setOrderThreads((prev) =>
           orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled"
             ? prev.filter((t) => t.id !== activeOrderDialog.id)
@@ -218,35 +338,67 @@ export function AdminOrdersTab({
     }
   };
 
+  const tabCounts = useMemo(() => {
+    const counts: Record<OrderTabId, number> = {
+      all: ordersList.length,
+      "Pending Review": 0,
+      "Payment Confirmed": 0,
+      "In Production": 0,
+      "Quality Check": 0,
+      "Ready for Shipping": 0,
+      Shipped: 0,
+      Delivered: 0,
+      Completed: 0,
+      Cancelled: 0,
+    };
+
+    for (const o of ordersList) {
+      const status: string = typeof o.status === "string" ? o.status : "";
+      if (
+        status === "Pending Review" ||
+        status === "Payment Confirmed" ||
+        status === "In Production" ||
+        status === "Quality Check" ||
+        status === "Ready for Shipping" ||
+        status === "Shipped" ||
+        status === "Delivered" ||
+        status === "Completed" ||
+        status === "Cancelled"
+      ) {
+        counts[status] += 1;
+      }
+    }
+
+    return counts;
+  }, [ordersList]);
+
   const filteredOrders = useMemo(() => {
-    const query = orderSearch.toLowerCase();
+    const query = orderSearch.trim().toLowerCase();
     return ordersList.filter((o) => {
-      const matchesSearch =
+      const matchesStatus = orderStatusFilter === "all" || o.status === orderStatusFilter;
+      if (!matchesStatus) return false;
+      if (!query) return true;
+
+      return (
         o.id?.toLowerCase().includes(query) ||
         o.customerName?.toLowerCase().includes(query) ||
-        o.company?.toLowerCase().includes(query);
-      const matchesStatus = orderStatusFilter === "all" || o.status === orderStatusFilter;
-      return matchesSearch && matchesStatus;
+        o.company?.toLowerCase().includes(query) ||
+        o.email?.toLowerCase().includes(query)
+      );
     });
   }, [ordersList, orderSearch, orderStatusFilter]);
 
-  const handleReviewOrder = async (
-    orderId: string,
-    decision: "approve" | "reject",
-    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
-  ) => {
-    if (decision === "reject") {
-      setConfirmRejectOrder({ orderId, options });
-      return;
-    }
-    await executeReviewOrder(orderId, decision, options);
-  };
+  const hasCustomStatusFilter =
+    orderStatusFilter !== "all" && !ORDER_TAB_ID_SET.has(orderStatusFilter);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">Orders &amp; Timeline Tracker</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">
+            Orders &amp; Timeline Tracker
+          </h1>
           <p className="text-sm text-neutral-500">
             Update 8-stage manufacturing timeline, verify payments, and manage tracking couriers.
           </p>
@@ -260,226 +412,272 @@ export function AdminOrdersTab({
         </a>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white flex flex-col sm:flex-row items-center gap-3">
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-neutral-400" />
+      {/* Search Bar & Horizontal Status Tabs */}
+      <div className="space-y-3">
+        <div className="relative w-full">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />
           <input
             type="text"
             placeholder="Search by order ID, customer name, company..."
             value={orderSearch}
             onChange={(e) => setOrderSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 border border-neutral-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+            className="w-full pl-9 pr-4 py-2 border border-neutral-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900"
           />
         </div>
-        <select
-          value={orderStatusFilter}
-          onChange={(e) => setOrderStatusFilter(e.target.value)}
-          className="w-full sm:w-48 py-2 px-3 border border-neutral-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900"
-        >
-          <option value="all">All Statuses</option>
-          <option value="Pending Review">Pending Review</option>
-          <option value="Pending Payment">Pending Payment</option>
-          <option value="Payment Confirmed">Payment Confirmed</option>
-          <option value="In Production">In Production</option>
-          <option value="Quality Check">Quality Check</option>
-          <option value="Ready for Shipping">Ready for Shipping</option>
-          <option value="Shipped">Shipped</option>
-          <option value="Delivered">Delivered</option>
-          <option value="Completed">Completed</option>
-          <option value="Cancelled">Cancelled</option>
-        </select>
+
+        <AdminStatusTabs
+          tabs={ORDER_STATUS_TABS.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            count: tabCounts[tab.id],
+          }))}
+          activeTab={hasCustomStatusFilter ? "" : orderStatusFilter}
+          onSelect={(tabId) => setOrderStatusFilter(tabId)}
+          ariaLabel="Filter orders by status"
+        />
+
+        {hasCustomStatusFilter && (
+          <div className="flex items-center gap-2 text-xs text-neutral-600">
+            <span>Filtered by status:</span>
+            <AdminStatusBadge status={orderStatusFilter} compact />
+            <button
+              type="button"
+              onClick={() => setOrderStatusFilter("all")}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 underline"
+            >
+              <X className="w-3 h-3" /> Clear
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Orders Table */}
       <div className="bg-white rounded-sm border border-neutral-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[880px] lg:min-w-0 table-auto text-left text-xs border-collapse">
             <thead className="bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500 font-semibold border-b border-neutral-200">
               <tr>
-                <th className="px-4 py-3 whitespace-nowrap">Order ID</th>
-                <th className="px-4 py-3 whitespace-nowrap">Date</th>
-                <th className="px-4 py-3 whitespace-nowrap">Customer / Company</th>
-                <th className="px-4 py-3 whitespace-nowrap">Grand Total</th>
-                <th className="px-4 py-3 whitespace-nowrap">Payment Mode</th>
-                <th className="px-4 py-3 whitespace-nowrap">Status</th>
-                <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                <th className="px-3 py-3 whitespace-nowrap w-[124px] xl:w-[144px]">Order</th>
+                <th className="px-3 py-3 whitespace-nowrap w-full">Customer</th>
+                <th className="px-3 py-3 text-right whitespace-nowrap w-[108px] xl:w-[120px]">
+                  Total
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap w-[148px] xl:w-[168px]">Status</th>
+                <th className="sticky right-0 z-10 bg-neutral-50 px-3 py-3 text-left whitespace-nowrap w-px border-l border-neutral-100">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredOrders.length === 0 ? (
+              {loading && ordersList.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-neutral-400">
-                    No confirmed orders found matching your filters.
+                  <td colSpan={5} className="px-4 py-12 text-center text-neutral-400">
+                    <div className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Loading orders...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-12 text-center text-neutral-400">
+                    No orders in this category
                   </td>
                 </tr>
               ) : (
                 filteredOrders.map((o) => {
                   const isPendingReview = o.status === "Pending Review";
-                  const isCod = o.paymentArrangement?.method === "Cash on Delivery";
-                  const hasPendingPayment = (o.payments || []).some(
-                    (p: any) => p.status === "Pending"
-                  );
+                  const isFinalized = o.status === "Completed" || o.status === "Cancelled";
+                  const needsPaymentVerification = doesOrderNeedPaymentVerification(o);
                   const totalConfirmed = (o.payments || [])
                     .filter((p: any) => p.status === "Confirmed")
                     .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
-                  const isFullyPaid =
-                    totalConfirmed + 0.01 >= Number(o.grandTotal || 0) ||
-                    (!isPendingReview &&
-                      !isCod &&
-                      o.status !== "Pending Payment" &&
-                      (o.payments || []).length === 0);
-                  const rawPaymentMethod =
-                    o.paymentArrangement?.method ||
-                    (o.payments && o.payments.length > 0 ? o.payments[0].method : null);
-                  const paymentMode =
-                    rawPaymentMethod === "Bank Transfer (BPI)"
-                      ? "BPI"
-                      : rawPaymentMethod === "Cash on Delivery"
-                      ? "COD"
-                      : rawPaymentMethod === "GCash"
-                      ? "GCash"
-                      : rawPaymentMethod || "—";
+                  const paymentMode = formatPaymentMode(o);
+                  const primaryCustomer = o.customerName?.trim() || o.email || "—";
                   const isExpanded = expandedOrderId === o.id;
                   const timelineEntries = Array.isArray(o.history) ? o.history : [];
+                  const timelineCount = timelineEntries.length;
                   const poDocs = (o.documents || []).filter((d: any) => d.type === "po");
 
-                  const handleReviewOrder = async (
-    orderId: string,
-    decision: "approve" | "reject",
-    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
-  ) => {
-    if (decision === "reject") {
-      setConfirmRejectOrder({ orderId, options });
-      return;
-    }
-    await executeReviewOrder(orderId, decision, options);
-  };
+                  const fullTimelineLabel = isExpanded
+                    ? "Hide"
+                    : timelineCount > 0
+                    ? `Timeline (${timelineCount})`
+                    : "Timeline";
+                  const shortTimelineLabel = isExpanded
+                    ? "Hide"
+                    : timelineCount > 0
+                    ? `Log (${timelineCount})`
+                    : "Log";
 
-  return (
+                  return (
                     <React.Fragment key={o.id}>
-                      <tr className="hover:bg-neutral-50/70 transition-colors">
-                        <td className="px-4 py-3.5 font-mono font-semibold text-neutral-900 whitespace-nowrap align-middle">
-                          {o.id}
-                        </td>
-                        <td className="px-4 py-3.5 text-neutral-500 whitespace-nowrap align-middle">
-                          {formatDate(o.createdAt)}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle min-w-[150px]">
-                          <div className="font-semibold text-neutral-900 leading-snug">
-                            {o.customerName}
+                      <tr className="group hover:bg-neutral-50 transition-colors">
+                        {/* ORDER */}
+                        <td className="px-3 py-3 align-middle whitespace-nowrap">
+                          <div className="font-mono font-semibold text-neutral-900 leading-snug">
+                            {o.id}
                           </div>
-                          <div className="text-[11px] text-neutral-400 truncate max-w-[200px]">
-                            {o.company || o.email}
+                          <div
+                            className="text-[11px] text-neutral-400 leading-snug mt-0.5"
+                            title={formatDate(o.createdAt)}
+                          >
+                            {formatRelativeDate(o.createdAt)}
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 font-semibold text-neutral-900 whitespace-nowrap tabular-nums align-middle">
-                          {formatPHP(o.grandTotal)}
+
+                        {/* CUSTOMER */}
+                        <td className="px-3 py-3 align-middle">
+                          <div className="max-w-[140px] xl:max-w-[220px] 2xl:max-w-[300px]">
+                            <div
+                              className="font-semibold text-neutral-900 leading-snug truncate"
+                              title={primaryCustomer}
+                            >
+                              {primaryCustomer}
+                            </div>
+                            {o.company ? (
+                              <div
+                                className="text-[11px] text-neutral-500 leading-snug truncate mt-0.5"
+                                title={o.company}
+                              >
+                                {o.company}
+                              </div>
+                            ) : null}
+                          </div>
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap align-middle">
-                          <span className="font-semibold text-xs text-neutral-900 whitespace-nowrap">
+
+                        {/* TOTAL */}
+                        <td className="px-3 py-3 align-middle text-right whitespace-nowrap">
+                          <div className="font-semibold text-neutral-900 tabular-nums leading-snug">
+                            {formatPHP(o.grandTotal)}
+                          </div>
+                          <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
                             {paymentMode}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap align-middle">
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="font-medium text-xs text-neutral-800 whitespace-nowrap">
-                              {o.status}
-                            </span>
-                            {o.customerReview?.rating && (
-                              <span className="inline-flex items-center gap-0.5 text-amber-800 text-[10px] font-bold">
-                                <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
-                                {o.customerReview.rating}
-                              </span>
-                            )}
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 text-right whitespace-nowrap align-middle">
-                          <div className="inline-flex items-center justify-end gap-2">
+
+                        {/* STATUS */}
+                        <td className="px-3 py-3 align-middle whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <AdminStatusBadge status={o.status} />
+                            {o.customerReview?.rating ? (
+                              <span
+                                className="text-[11px] font-medium text-neutral-500 tabular-nums whitespace-nowrap"
+                                title={`Customer rating: ${o.customerReview.rating}/5`}
+                              >
+                                ★ {o.customerReview.rating}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        {/* ACTIONS (left-anchored inline buttons, sticky right) */}
+                        <td className="sticky right-0 z-10 bg-white group-hover:bg-neutral-50 transition-colors px-3 py-3 text-left whitespace-nowrap align-middle border-l border-neutral-100">
+                          <div className="inline-flex items-center justify-start gap-2 flex-nowrap">
+                            {/* 1. Timeline (n) — always first at the same x position */}
                             <button
                               type="button"
                               onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
-                              className="h-7 w-[98px] justify-center px-2 text-[11px] font-medium text-neutral-600 bg-white border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 rounded-sm inline-flex items-center gap-1 transition-colors"
+                              className={`h-9 px-2.5 xl:px-3 min-w-[112px] lg:min-w-[82px] xl:min-w-[116px] inline-flex items-center justify-center gap-1.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-neutral-900/20 ${
+                                isExpanded
+                                  ? "border-neutral-900 text-neutral-900 bg-neutral-100"
+                                  : "border-neutral-300 text-neutral-700 bg-white hover:bg-neutral-50 hover:border-neutral-400 hover:text-neutral-900"
+                              }`}
                             >
-                              <Clock className="w-3 h-3 shrink-0" />
-                              {isExpanded
-                                ? "Hide"
-                                : `Timeline${timelineEntries.length ? ` (${timelineEntries.length})` : ""}`}
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span className="inline lg:hidden xl:inline">{fullTimelineLabel}</span>
+                              <span className="hidden lg:inline xl:hidden">
+                                {shortTimelineLabel}
+                              </span>
                             </button>
-                            <div className="w-[144px] flex items-center justify-center gap-1.5">
-                              {isPendingReview ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={reviewSubmitting}
-                                    onClick={() => handleOpenReviewModal(o)}
-                                    className="h-7 flex-1 inline-flex items-center justify-center px-2 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-sm shadow-sm transition-colors disabled:opacity-50"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={reviewSubmitting}
-                                    onClick={() => handleReviewOrder(o.id, "reject")}
-                                    className="h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-600 hover:text-white rounded-sm transition-colors disabled:opacity-50"
-                                  >
-                                    {rejectingOrderId === o.id ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : null}
-                                    {rejectingOrderId === o.id ? "..." : "Reject"}
-                                  </button>
-                                </>
-                              ) : !isFullyPaid || hasPendingPayment ? (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenPaymentVerify(o)}
-                                  className="h-7 w-full inline-flex items-center justify-center px-2.5 text-[11px] font-semibold text-white bg-accent hover:bg-accent/90 rounded-sm shadow-sm transition-colors"
-                                >
-                                  {isCod && !hasPendingPayment
-                                    ? "Mark Cash Collected"
-                                    : "Verify Payment"}
-                                </button>
-                              ) : null}
-                            </div>
+
+                            {/* 2. Update Status — always second at the same x position */}
                             <button
                               type="button"
                               onClick={() => handleOpenOrderDialog(o)}
-                              className="h-7 w-[106px] justify-center inline-flex items-center px-2.5 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm shadow-sm transition-colors"
+                              className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm shadow-sm transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-neutral-900/30"
                             >
-                              Update Status
+                              <RefreshCw className="w-3.5 h-3.5 shrink-0 hidden lg:inline-block xl:hidden" />
+                              <span className="inline lg:hidden xl:inline">Update Status</span>
+                              <span className="hidden lg:inline xl:hidden">Status</span>
                             </button>
+
+                            {/* 3+. Status-specific actions after Timeline & Update Status */}
+                            {isPendingReview ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={reviewSubmitting}
+                                  onClick={() => handleOpenReviewModal(o)}
+                                  className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-sm shadow-sm transition-colors whitespace-nowrap disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-700/30"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={reviewSubmitting || rejectingOrderId === o.id}
+                                  onClick={() => void handleReviewOrder(o.id, "reject")}
+                                  className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 hover:border-red-400 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-red-500/25"
+                                >
+                                  {rejectingOrderId === o.id && (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                  )}
+                                  <span>{rejectingOrderId === o.id ? "..." : "Reject"}</span>
+                                </button>
+                              </>
+                            ) : !isFinalized && needsPaymentVerification ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPaymentVerify(o)}
+                                className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center text-xs font-semibold text-white bg-accent hover:bg-accent/90 rounded-sm shadow-sm transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-accent/30"
+                              >
+                                Verify Payment
+                              </button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
+
+                      {/* Expanded Timeline & Details Drawer */}
                       {isExpanded && (
                         <tr className="bg-neutral-50/70">
-                          <td colSpan={7} className="px-6 py-4">
+                          <td colSpan={5} className="px-5 py-4">
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                               <div className="lg:col-span-6 space-y-2.5">
                                 <h4 className="font-bold text-neutral-900 text-xs uppercase tracking-wider">
                                   Order Timeline ({timelineEntries.length})
                                 </h4>
-                                <div className="space-y-3 pl-4 border-l-2 border-neutral-900 ml-1">
-                                  {timelineEntries.map((h: any, idx: number) => (
-                                    <div key={idx} className="relative">
-                                      <span className="w-2.5 h-2.5 rounded-full bg-neutral-900 absolute -left-[21px] top-1 border-2 border-white" />
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="font-bold text-neutral-900">{h.status}</span>
-                                        <span className="text-[10px] text-neutral-400">
-                                          {formatDate(h.createdAt)}
-                                        </span>
+                                {timelineEntries.length === 0 ? (
+                                  <p className="text-xs text-neutral-400">
+                                    No timeline updates recorded yet.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-3 pl-4 border-l-2 border-neutral-900 ml-1">
+                                    {timelineEntries.map((h: any, idx: number) => (
+                                      <div key={idx} className="relative">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-neutral-900 absolute -left-[21px] top-1 border-2 border-white" />
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-neutral-900">
+                                            {h.status}
+                                          </span>
+                                          <span className="text-[10px] text-neutral-400">
+                                            {formatDate(h.createdAt)}
+                                          </span>
+                                        </div>
+                                        <p className="text-neutral-600 text-xs">{h.note}</p>
                                       </div>
-                                      <p className="text-neutral-600 text-xs">{h.note}</p>
-                                    </div>
-                                  ))}
-                                </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
+
                               <div className="lg:col-span-6 space-y-2.5">
                                 <div className="flex items-center justify-between">
                                   <h4 className="font-bold text-neutral-900 text-xs uppercase tracking-wider">
                                     Items &amp; Delivery
                                   </h4>
                                   <button
+                                    type="button"
                                     onClick={() => onOpenOrderChat(o.id)}
                                     className="text-xs font-semibold text-neutral-900 hover:underline flex items-center gap-1"
                                   >
@@ -494,19 +692,7 @@ export function AdminOrdersTab({
                                         item.estimatedSubtotal ||
                                         0
                                     );
-                                    const handleReviewOrder = async (
-    orderId: string,
-    decision: "approve" | "reject",
-    options?: { verifyUpfrontPayment?: boolean; useModalForm?: boolean }
-  ) => {
-    if (decision === "reject") {
-      setConfirmRejectOrder({ orderId, options });
-      return;
-    }
-    await executeReviewOrder(orderId, decision, options);
-  };
-
-  return (
+                                    return (
                                       <div
                                         key={idx}
                                         className="flex justify-between text-xs border-b last:border-b-0 pb-1 last:pb-0"
@@ -520,12 +706,13 @@ export function AdminOrdersTab({
                                             </span>
                                           )}
                                         </span>
-                                        <span className="font-semibold">
+                                        <span className="font-semibold tabular-nums">
                                           {itemAmount > 0 ? formatPHP(itemAmount) : "TBD"}
                                         </span>
                                       </div>
                                     );
                                   })}
+
                                   {o.customerReview && (
                                     <div className="pt-2 border-t border-neutral-100 space-y-1.5">
                                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -569,10 +756,12 @@ export function AdminOrdersTab({
                                       ) : null}
                                     </div>
                                   )}
+
                                   <div className="pt-2 text-[11px] text-neutral-500">
                                     Ship to: {o.shippingStreet}, {o.shippingCity}, {o.shippingRegion}{" "}
                                     {o.shippingPostalCode}
                                   </div>
+
                                   {poDocs.length > 0 && (
                                     <div className="pt-2 border-t border-neutral-100 space-y-1">
                                       <div className="text-[11px] font-semibold text-neutral-800">
@@ -600,6 +789,7 @@ export function AdminOrdersTab({
                                       ))}
                                     </div>
                                   )}
+
                                   {(o.payments || []).length > 0 && (
                                     <div className="pt-2 border-t border-neutral-100 space-y-1">
                                       <div className="text-[11px] font-semibold text-neutral-800">
@@ -674,7 +864,11 @@ export function AdminOrdersTab({
         onCancel={() => setConfirmRejectOrder(null)}
         onConfirm={async () => {
           if (!confirmRejectOrder) return;
-          await executeReviewOrder(confirmRejectOrder.orderId, "reject", confirmRejectOrder.options);
+          await executeReviewOrder(
+            confirmRejectOrder.orderId,
+            "reject",
+            confirmRejectOrder.options
+          );
           setConfirmRejectOrder(null);
         }}
       />

@@ -134,6 +134,15 @@
   background: #737373;
 }
 
+/* Hide scrollbars visually while preserving scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4;

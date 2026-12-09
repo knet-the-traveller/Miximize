@@ -37,6 +37,27 @@ export function formatDate(dateInput: string | Date | null | undefined): string 
 }
 
 /**
+ * Formats a date using relative labels ("Today", "Yesterday") when applicable,
+ * falling back to a short formatted date (e.g. "Dec 7, 2026").
+ */
+export function formatRelativeDate(dateInput: string | Date | null | undefined): string {
+  if (!dateInput) return "N/A";
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return "N/A";
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round(
+    (startOfToday.getTime() - startOfTarget.getTime()) / 86_400_000
+  );
+
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return DATE_FORMATTER.format(date);
+}
+
+/**
  * Formats an event type and its 'Others' custom specification.
  */
 export function formatEventType(
