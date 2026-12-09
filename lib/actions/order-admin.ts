@@ -5,17 +5,20 @@ import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
+  orderMessages,
   orders,
   payments,
   products,
   profiles,
   quotations,
+  type ChatAttachment,
   type OrderStatusEntry,
 } from "@/lib/db/schema";
 import { updateOrderStatusSchema } from "@/lib/validators/orders";
 import { requireAdmin } from "@/lib/auth/server";
-import { cleanupOrderMediaAndMetrics } from "@/lib/chat-media";
-import { publishEntityUpdate } from "@/lib/chat-events";
+import { cleanupOrderMediaAndMetrics, sanitizeAttachments } from "@/lib/chat-media";
+import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
+import { formatDate } from "@/lib/utils";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRODUCTION_AND_LATER_STATUSES = new Set([
@@ -60,14 +63,126 @@ async function deductOrderStockOnce(orderId: string, itemsSnapshot: unknown): Pr
   }
 }
 
+const DEFAULT_STATUS_NOTE_REGEX = /^status updated by admin console\.?$/i;
+
+function sanitizeCustomAdminNote(note: string | undefined | null): string {
+  const trimmed = (note || "").trim();
+  if (!trimmed || DEFAULT_STATUS_NOTE_REGEX.test(trimmed)) return "";
+  return trimmed;
+}
+
+function buildStageUpdateChatBody(params: {
+  orderId: string;
+  nextStatus: string;
+  stageChanged: boolean;
+  customNote?: string;
+  estimatedDelivery?: string;
+  carrier?: string;
+  trackingNumber?: string;
+}): string {
+  const lines: string[] = [];
+
+  if (params.stageChanged) {
+    if (params.nextStatus === "Cancelled") {
+      lines.push(`Order update: Your order ${params.orderId} has been cancelled.`);
+    } else {
+      lines.push(`Order update: Your order ${params.orderId} is now ${params.nextStatus}.`);
+    }
+  } else {
+    lines.push(`Miximize Marketing shared new photos for your order ${params.orderId}.`);
+  }
+
+  const cleanNote = sanitizeCustomAdminNote(params.customNote);
+  if (cleanNote) {
+    lines.push(cleanNote);
+  }
+
+  const cleanDelivery = (params.estimatedDelivery || "").trim();
+  const cleanCarrier = (params.carrier || "").trim();
+  const cleanTracking = (params.trackingNumber || "").trim();
+
+  if (cleanDelivery) {
+    lines.push(`Estimated Delivery: ${formatDate(cleanDelivery)}`);
+  }
+  if (cleanCarrier) {
+    lines.push(`Courier: ${cleanCarrier}`);
+  }
+  if (cleanTracking) {
+    lines.push(`Tracking Number: ${cleanTracking}`);
+  }
+
+  return lines.join("\n").slice(0, 2000);
+}
+
 /**
- * Admin updates order status along the 8-stage pipeline.
+ * Retries sending an order status notification chat message if the initial notification failed.
+ */
+export async function retryOrderNotificationAction(input: {
+  orderId: string;
+  body: string;
+  attachments?: ChatAttachment[];
+}) {
+  try {
+    const actor = await requireAdmin();
+    const orderId = (input.orderId || "").trim();
+    const body = (input.body || "").trim().slice(0, 2000);
+    const attachments = sanitizeAttachments(input.attachments, 5);
+
+    if (!orderId || (!body && attachments.length === 0)) {
+      return { success: false, error: "Invalid notification payload." };
+    }
+
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+      columns: { id: true },
+    });
+    if (!order) {
+      return { success: false, error: "Order not found." };
+    }
+
+    const [created] = await db
+      .insert(orderMessages)
+      .values({
+        orderId,
+        senderProfileId: actor.id,
+        senderRole: "admin",
+        body,
+        attachments,
+      })
+      .returning();
+
+    if (!created) {
+      return { success: false, error: "Failed to create customer notification message." };
+    }
+
+    await publishChatMessage({
+      kind: "order",
+      entityId: orderId,
+      message: created,
+    });
+
+    return { success: true, chatMessage: created };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to retry customer notification.",
+    };
+  }
+}
+
+/**
+ * Admin updates order status along the 8-stage pipeline, optionally attaching photos
+ * and automatically notifying the buyer in the Order Chat thread.
  */
 export async function updateOrderStatusAction(data: {
   orderId: string;
   status: any;
-  note: string;
+  note?: string;
+  customNote?: string;
+  carrier?: string;
+  trackingNumber?: string;
   estimatedDelivery?: string;
+  attachments?: ChatAttachment[];
 }) {
   const parsed = updateOrderStatusSchema.safeParse(data);
   if (!parsed.success) {
@@ -98,23 +213,71 @@ export async function updateOrderStatusAction(data: {
       }
     }
 
-    const nextHistory: OrderStatusEntry[] = [
-      ...(order.history || []),
-      {
-        status: parsed.data.status,
-        note: parsed.data.note,
-        createdAt: new Date().toISOString(),
-        actorId: actor.id,
-      },
-    ];
-
     const now = new Date();
+    const cleanAttachments = sanitizeAttachments(parsed.data.attachments, 5);
+    const stageChanged = parsed.data.status !== order.status;
+    const hasPhotos = cleanAttachments.length > 0;
+    const shouldNotify = stageChanged || hasPhotos;
+
+    const cleanCustomNote = sanitizeCustomAdminNote(
+      parsed.data.customNote !== undefined ? parsed.data.customNote : parsed.data.note
+    );
+    const cleanCarrier = (parsed.data.carrier || "").trim();
+    const cleanTracking = (parsed.data.trackingNumber || "").trim();
+    const cleanEstimatedDelivery = (parsed.data.estimatedDelivery || "").trim();
+
+    const baseTimelineNote =
+      cleanCustomNote ||
+      (stageChanged
+        ? `Order stage updated to ${parsed.data.status}.`
+        : hasPhotos
+        ? `Shared ${cleanAttachments.length} photo${cleanAttachments.length === 1 ? "" : "s"}.`
+        : parsed.data.note?.trim() || `Order details updated.`);
+
+    const timelineLines: string[] = [baseTimelineNote];
+    if (cleanEstimatedDelivery) {
+      timelineLines.push(`Estimated Delivery: ${formatDate(cleanEstimatedDelivery)}`);
+    }
+    if (cleanCarrier) {
+      timelineLines.push(`Courier: ${cleanCarrier}`);
+    }
+    if (cleanTracking) {
+      timelineLines.push(`Tracking Number: ${cleanTracking}`);
+    }
+    const timelineNote = timelineLines.join("\n");
+
+    const newTimelineEntry: OrderStatusEntry = {
+      status: parsed.data.status,
+      note: timelineNote,
+      createdAt: now.toISOString(),
+      actorId: actor.id,
+      ...(cleanAttachments.length > 0 ? { attachments: cleanAttachments } : {}),
+    };
+
+    const nextHistory: OrderStatusEntry[] = [...(order.history || []), newTimelineEntry];
+
     const deliveryUpdate =
       parsed.data.estimatedDelivery !== undefined
-        ? { estimatedDelivery: parsed.data.estimatedDelivery.trim() || null }
+        ? { estimatedDelivery: cleanEstimatedDelivery || null }
         : {};
 
+    const chatBody = shouldNotify
+      ? buildStageUpdateChatBody({
+          orderId: order.id,
+          nextStatus: parsed.data.status,
+          stageChanged,
+          customNote: cleanCustomNote,
+          estimatedDelivery: cleanEstimatedDelivery,
+          carrier: cleanCarrier,
+          trackingNumber: cleanTracking,
+        })
+      : "";
+
     let declinedQuotation: typeof quotations.$inferSelect | null = null;
+    let createdMessage: typeof orderMessages.$inferSelect | null = null;
+    let notificationFailed = false;
+    const isTerminal =
+      parsed.data.status === "Completed" || parsed.data.status === "Cancelled";
 
     if (parsed.data.status === "Cancelled") {
       const quoteLookupIds = Array.from(
@@ -132,7 +295,7 @@ export async function updateOrderStatusAction(data: {
 
       const shouldDeclineQuote = Boolean(linkedQuote && linkedQuote.status !== "Declined");
       const declinedBy = actor.fullName || actor.email || actor.id;
-      const declineReason = parsed.data.note?.trim() || "Order cancelled.";
+      const declineReason = cleanCustomNote || "Order cancelled.";
 
       if (shouldDeclineQuote && linkedQuote) {
         const [, declinedQuoteRows] = await db.batch([
@@ -169,6 +332,36 @@ export async function updateOrderStatusAction(data: {
           })
           .where(eq(orders.id, parsed.data.orderId));
       }
+    } else if (!isTerminal && shouldNotify) {
+      // Atomic batch: update order stage + timeline entry AND post buyer Order Chat message
+      const [, insertedMessages] = await db.batch([
+        db
+          .update(orders)
+          .set({
+            status: parsed.data.status,
+            history: nextHistory,
+            ...deliveryUpdate,
+            ...(parsed.data.status === "In Production" && !order.productionAuthorizedBy
+              ? { productionAuthorizedBy: actor.id, productionAuthorizedAt: now }
+              : {}),
+            updatedAt: now,
+          })
+          .where(eq(orders.id, parsed.data.orderId)),
+        db
+          .insert(orderMessages)
+          .values({
+            orderId: order.id,
+            senderProfileId: actor.id,
+            senderRole: "admin",
+            body: chatBody,
+            attachments: cleanAttachments,
+          })
+          .returning(),
+      ]);
+      createdMessage = insertedMessages?.[0] ?? null;
+      if (!createdMessage) {
+        notificationFailed = true;
+      }
     } else {
       await db
         .update(orders)
@@ -184,26 +377,63 @@ export async function updateOrderStatusAction(data: {
         .where(eq(orders.id, parsed.data.orderId));
     }
 
-    if (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") {
-      await cleanupOrderMediaAndMetrics(order.id, parsed.data.status, order.status, order);
-    }
+    if (isTerminal) {
+      await cleanupOrderMediaAndMetrics(order.id, parsed.data.status as "Completed" | "Cancelled", order.status, order);
 
-    if (
-      (parsed.data.status === "Completed" || parsed.data.status === "Cancelled") &&
-      order.customerId
-    ) {
-      await db
-        .update(profiles)
-        .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(profiles.id, order.customerId), eq(profiles.temporaryAccess, true)));
+      if (order.customerId) {
+        await db
+          .update(profiles)
+          .set({ accessRevokedAt: new Date(), updatedAt: new Date() })
+          .where(and(eq(profiles.id, order.customerId), eq(profiles.temporaryAccess, true)));
+      }
+
+      // Post final terminal notification AFTER prior-media cleanup so new photos & notice are preserved
+      if (shouldNotify) {
+        try {
+          const [inserted] = await db
+            .insert(orderMessages)
+            .values({
+              orderId: order.id,
+              senderProfileId: actor.id,
+              senderRole: "admin",
+              body: chatBody,
+              attachments: cleanAttachments,
+            })
+            .returning();
+          createdMessage = inserted ?? null;
+          if (!createdMessage) notificationFailed = true;
+        } catch {
+          notificationFailed = true;
+        }
+      }
     }
 
     await publishEntityUpdate("order", order.id, "status_updated");
     if (declinedQuotation) {
       await publishEntityUpdate("quotation", declinedQuotation.id, "quotation_declined");
     }
+    if (createdMessage) {
+      await publishChatMessage({
+        kind: "order",
+        entityId: order.id,
+        message: createdMessage,
+      });
+    }
 
-    return { success: true, declinedQuotation };
+    return {
+      success: true,
+      historyEntry: newTimelineEntry,
+      declinedQuotation,
+      chatMessage: createdMessage,
+      notificationFailed,
+      notificationRetryPayload: notificationFailed
+        ? {
+            orderId: order.id,
+            body: chatBody,
+            attachments: cleanAttachments,
+          }
+        : undefined,
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to update order status." };
   }
@@ -339,9 +569,46 @@ export async function confirmOrderPaymentAction(
 
     await deductOrderStockOnce(order.id, order.itemsSnapshot);
 
-    await publishEntityUpdate("order", order.id, "payment_confirmed");
+    const paymentChatBody = isCod
+      ? `Order update: Your Cash on Delivery payment for order ${order.id} has been confirmed.`
+      : `Order update: Your payment for order ${order.id} has been confirmed.`;
 
-    return { success: true };
+    let createdMessage: typeof orderMessages.$inferSelect | null = null;
+    let notificationFailed = false;
+    try {
+      const [inserted] = await db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: paymentChatBody,
+          attachments: [],
+        })
+        .returning();
+      createdMessage = inserted ?? null;
+      if (!createdMessage) notificationFailed = true;
+    } catch {
+      notificationFailed = true;
+    }
+
+    await publishEntityUpdate("order", order.id, "payment_confirmed");
+    if (createdMessage) {
+      await publishChatMessage({
+        kind: "order",
+        entityId: order.id,
+        message: createdMessage,
+      });
+    }
+
+    return {
+      success: true,
+      chatMessage: createdMessage,
+      notificationFailed,
+      notificationRetryPayload: notificationFailed
+        ? { orderId: order.id, body: paymentChatBody, attachments: [] }
+        : undefined,
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to confirm payment." };
   }
@@ -502,11 +769,51 @@ export async function reviewOrderAction(input: {
       }
 
       await cleanupOrderMediaAndMetrics(order.id, "Cancelled", order.status, order);
+
+      const customRejectReason = sanitizeCustomAdminNote(input.note);
+      const cancelChatBody = customRejectReason
+        ? `Order update: Your order ${order.id} has been cancelled.\n${customRejectReason}`
+        : `Order update: Your order ${order.id} has been cancelled.`;
+
+      let createdMessage: typeof orderMessages.$inferSelect | null = null;
+      let notificationFailed = false;
+      try {
+        const [inserted] = await db
+          .insert(orderMessages)
+          .values({
+            orderId: order.id,
+            senderProfileId: admin.id,
+            senderRole: "admin",
+            body: cancelChatBody,
+            attachments: [],
+          })
+          .returning();
+        createdMessage = inserted ?? null;
+        if (!createdMessage) notificationFailed = true;
+      } catch {
+        notificationFailed = true;
+      }
+
       await publishEntityUpdate("order", order.id, "order_rejected");
       if (declinedQuotation) {
         await publishEntityUpdate("quotation", declinedQuotation.id, "quotation_declined");
       }
-      return { success: true, declinedQuotation };
+      if (createdMessage) {
+        await publishChatMessage({
+          kind: "order",
+          entityId: order.id,
+          message: createdMessage,
+        });
+      }
+      return {
+        success: true,
+        declinedQuotation,
+        chatMessage: createdMessage,
+        notificationFailed,
+        notificationRetryPayload: notificationFailed
+          ? { orderId: order.id, body: cancelChatBody, attachments: [] }
+          : undefined,
+      };
     }
 
     const hasUnpricedItems =
@@ -555,18 +862,47 @@ export async function reviewOrderAction(input: {
         ? { estimatedDelivery: input.estimatedDelivery.trim() || null }
         : {};
 
-    await db
-      .update(orders)
-      .set({
-        status: nextStatus,
-        subtotal: nextSubtotal.toFixed(2),
-        shippingFee: nextShipping.toFixed(2),
-        grandTotal: nextGrandTotal.toFixed(2),
-        ...deliveryUpdate,
-        history: nextHistory,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, order.id));
+    const approveCustomNote = sanitizeCustomAdminNote(input.note);
+    const approveLines: string[] = [
+      isCod
+        ? `Order update: Your order ${order.id} has been approved (Cash on Delivery) and is now Payment Confirmed.`
+        : shouldVerifyUpfront
+        ? `Order update: Your order ${order.id} has been approved and your payment has been confirmed.`
+        : `Order update: Your order ${order.id} has been approved. Payment instructions are now available.`,
+    ];
+    if (approveCustomNote) {
+      approveLines.push(approveCustomNote);
+    }
+    if (input.estimatedDelivery?.trim()) {
+      approveLines.push(`Estimated Delivery: ${formatDate(input.estimatedDelivery.trim())}`);
+    }
+    const approveChatBody = approveLines.join("\n").slice(0, 2000);
+
+    const [, insertedApproveMessages] = await db.batch([
+      db
+        .update(orders)
+        .set({
+          status: nextStatus,
+          subtotal: nextSubtotal.toFixed(2),
+          shippingFee: nextShipping.toFixed(2),
+          grandTotal: nextGrandTotal.toFixed(2),
+          ...deliveryUpdate,
+          history: nextHistory,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: approveChatBody,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+    const createdApproveMessage = insertedApproveMessages?.[0] ?? null;
 
     const primaryInvoice = order.invoices?.[0];
 
@@ -619,8 +955,22 @@ export async function reviewOrderAction(input: {
     if (order.quotationId) {
       await publishEntityUpdate("quotation", order.quotationId, "quotation_accepted");
     }
+    if (createdApproveMessage) {
+      await publishChatMessage({
+        kind: "order",
+        entityId: order.id,
+        message: createdApproveMessage,
+      });
+    }
 
-    return { success: true };
+    return {
+      success: true,
+      chatMessage: createdApproveMessage,
+      notificationFailed: !createdApproveMessage,
+      notificationRetryPayload: !createdApproveMessage
+        ? { orderId: order.id, body: approveChatBody, attachments: [] }
+        : undefined,
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to review order." };
   }

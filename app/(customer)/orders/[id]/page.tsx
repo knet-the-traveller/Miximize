@@ -554,7 +554,29 @@ export default function OrderDetailPage() {
                     <span className="font-bold text-xs text-neutral-900">{h.status}</span>
                     <span className="text-[10px] text-neutral-400">{formatDate(h.createdAt)}</span>
                   </div>
-                  <p className="text-xs text-neutral-600 leading-relaxed">{h.note}</p>
+                  <p className="text-xs text-neutral-600 leading-relaxed whitespace-pre-line">
+                    {h.note}
+                  </p>
+                  {Array.isArray(h.attachments) && h.attachments.length > 0 && (
+                    <div className="pt-1.5 flex flex-wrap gap-1.5">
+                      {h.attachments.map((att: any, attIdx: number) => (
+                        <a
+                          key={`${att.url}-${attIdx}`}
+                          href={att.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={att.fileName || `Order photo ${attIdx + 1}`}
+                          className="block w-14 h-14 rounded-md overflow-hidden border border-neutral-200 bg-white hover:ring-2 hover:ring-neutral-900 transition"
+                        >
+                          <img
+                            src={att.url}
+                            alt={att.fileName || `Order photo ${attIdx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

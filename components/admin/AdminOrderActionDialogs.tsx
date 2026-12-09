@@ -1,18 +1,31 @@
 "use client";
 
-import React, { useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ExternalLink, ImagePlus, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP } from "@/lib/utils";
-import { confirmOrderPaymentAction, declineOrderPaymentAction } from "@/lib/actions/order-admin";
+import {
+  confirmOrderPaymentAction,
+  declineOrderPaymentAction,
+  retryOrderNotificationAction,
+} from "@/lib/actions/order-admin";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { broadcastClientRealtime } from "@/lib/client-realtime";
+import type { ChatAttachment } from "@/lib/db/schema";
 
 interface PaymentVerifyDialogProps {
   order: any | null;
   onClose: () => void;
   onReload: () => Promise<void>;
+  onChatMessageCreated?: (orderId: string, chatMessage: any) => void;
 }
 
-export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVerifyDialogProps) {
+export function AdminPaymentVerifyDialog({
+  order,
+  onClose,
+  onReload,
+  onChatMessageCreated,
+}: PaymentVerifyDialogProps) {
   const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [decliningPayment, setDecliningPayment] = useState(false);
   const [declineReason, setDeclineReason] = useState("");
@@ -27,6 +40,7 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
   };
 
   const handleConfirmPayment = async () => {
+    if (confirmingPayment) return;
     setConfirmingPayment(true);
     const pendingPayment = order.payments?.find((p: any) => p.status === "Pending");
     const paymentId = pendingPayment?.id || order.payments?.[0]?.id || "";
@@ -34,7 +48,41 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
     const res = await confirmOrderPaymentAction(paymentId, order.id, expectedRef);
     setConfirmingPayment(false);
     if (res.success) {
-      toast.success(`Order ${order.id} payment verified!`);
+      const chatMessage = (res as any).chatMessage;
+      if (chatMessage) {
+        onChatMessageCreated?.(order.id, chatMessage);
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "order",
+          entityId: order.id,
+          message: chatMessage,
+        });
+      }
+      if ((res as any).notificationFailed && (res as any).notificationRetryPayload) {
+        const retryPayload = (res as any).notificationRetryPayload;
+        toast.warning("Payment verified, but the customer notification failed", {
+          action: {
+            label: "Retry",
+            onClick: async () => {
+              const retryRes = await retryOrderNotificationAction(retryPayload);
+              if (retryRes.success && retryRes.chatMessage) {
+                onChatMessageCreated?.(retryPayload.orderId, retryRes.chatMessage);
+                broadcastClientRealtime({
+                  type: "chat_message",
+                  kind: "order",
+                  entityId: retryPayload.orderId,
+                  message: retryRes.chatMessage,
+                });
+                toast.success("Customer notification sent.");
+              } else {
+                toast.error(retryRes.error || "Retry failed.");
+              }
+            },
+          },
+        });
+      } else {
+        toast.success(`Order ${order.id} payment verified!`);
+      }
       handleClose();
       onReload();
     } else {
@@ -45,7 +93,7 @@ export function AdminPaymentVerifyDialog({ order, onClose, onReload }: PaymentVe
 
   const handleDeclinePayment = async () => {
     const pendingPayment = order.payments?.find((p: any) => p.status === "Pending");
-    if (!pendingPayment) return;
+    if (!pendingPayment || decliningPayment) return;
     setDecliningPayment(true);
     const res = await declineOrderPaymentAction(pendingPayment.id, order.id, declineReason);
     setDecliningPayment(false);
@@ -217,6 +265,15 @@ export interface OrderStatusFormState {
   trackingNumber: string;
   carrier: string;
   estimatedDelivery: string;
+  attachments: ChatAttachment[];
+}
+
+interface PendingStagePhoto {
+  localId: string;
+  previewUrl: string;
+  fileName: string;
+  uploading: boolean;
+  attachment?: ChatAttachment;
 }
 
 interface OrderTimelineDialogProps {
@@ -227,6 +284,10 @@ interface OrderTimelineDialogProps {
   onClose: () => void;
   onSave: () => Promise<void>;
 }
+
+const ALLOWED_PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const MAX_PHOTO_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_PHOTOS_PER_UPDATE = 5;
 
 const PRODUCTION_AND_LATER_STATUSES = new Set([
   "In Production",
@@ -245,7 +306,54 @@ export function AdminOrderTimelineDialog({
   onClose,
   onSave,
 }: OrderTimelineDialogProps) {
+  const [photos, setPhotos] = useState<PendingStagePhoto[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+
+  // Reset local photo state whenever modal opens for a different order or closes
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    for (const u of urls) {
+      URL.revokeObjectURL(u);
+    }
+    urls.clear();
+    setPhotos([]);
+    setUploadError(null);
+    setIsDragging(false);
+  }, [order?.id]);
+
+  // Cleanup object URLs on unmount
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    return () => {
+      for (const u of urls) {
+        URL.revokeObjectURL(u);
+      }
+      urls.clear();
+    };
+  }, []);
+
+  // Sync uploaded attachments into parent form state
+  useEffect(() => {
+    const uploaded = photos
+      .map((p) => p.attachment)
+      .filter((a): a is ChatAttachment => Boolean(a));
+    setForm((prev) => {
+      if (
+        prev.attachments.length === uploaded.length &&
+        prev.attachments.every((a, i) => a.url === uploaded[i]?.url)
+      ) {
+        return prev;
+      }
+      return { ...prev, attachments: uploaded };
+    });
+  }, [photos, setForm]);
+
   if (!order) return null;
+
+  const isUploadingAny = photos.some((p) => p.uploading);
 
   const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
   const canAdvanceToProduction =
@@ -254,9 +362,126 @@ export function AdminOrderTimelineDialog({
     PRODUCTION_AND_LATER_STATUSES.has(order.status) ||
     (order.history || []).some((h: any) => h.status === "Payment Confirmed");
 
+  const handleSelectedFiles = async (incomingFiles: File[]) => {
+    if (incomingFiles.length === 0 || submitting) return;
+    setUploadError(null);
+
+    const remaining = MAX_PHOTOS_PER_UPDATE - photos.length;
+    if (remaining <= 0) {
+      const msg = `You can attach up to ${MAX_PHOTOS_PER_UPDATE} photos per update.`;
+      setUploadError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const errors: string[] = [];
+    if (incomingFiles.length > remaining) {
+      errors.push(
+        `Only ${remaining} more photo${remaining === 1 ? "" : "s"} allowed (max ${MAX_PHOTOS_PER_UPDATE} per update).`
+      );
+    }
+
+    const validFiles: File[] = [];
+    for (const file of incomingFiles.slice(0, remaining)) {
+      const mime = (file.type || "").toLowerCase();
+      if (!ALLOWED_PHOTO_TYPES.has(mime)) {
+        errors.push(`"${file.name}" rejected: only JPG, PNG, and WEBP images are allowed.`);
+        continue;
+      }
+      if (file.size > MAX_PHOTO_SIZE) {
+        errors.push(`"${file.name}" rejected: exceeds the 5 MB file size limit.`);
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (errors.length > 0) {
+      setUploadError(errors[0]);
+      for (const err of errors) {
+        toast.error(err);
+      }
+    }
+
+    if (validFiles.length === 0) return;
+
+    await Promise.all(
+      validFiles.map(async (file) => {
+        const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const previewUrl = URL.createObjectURL(file);
+        previewUrlsRef.current.add(previewUrl);
+
+        setPhotos((prev) => [
+          ...prev,
+          { localId, previewUrl, fileName: file.name, uploading: true },
+        ]);
+
+        const res = await uploadFileToCloudinary(file, "chat", {
+          kind: "order",
+          entityId: order.id,
+        });
+
+        if (!res.success || !res.url) {
+          setPhotos((prev) => prev.filter((p) => p.localId !== localId));
+          URL.revokeObjectURL(previewUrl);
+          previewUrlsRef.current.delete(previewUrl);
+          const errMsg = res.error || `Failed to upload "${file.name}".`;
+          setUploadError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
+
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.localId === localId
+              ? {
+                  ...p,
+                  uploading: false,
+                  attachment: {
+                    url: res.url!,
+                    publicId: res.publicId || null,
+                    uploadId: res.uploadId || null,
+                    fileName: res.fileName || file.name,
+                  },
+                }
+              : p
+          )
+        );
+      })
+    );
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    void handleSelectedFiles(files);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (submitting) return;
+    const files = Array.from(e.dataTransfer.files || []);
+    void handleSelectedFiles(files);
+  };
+
+  const handleRemovePhoto = (localId: string) => {
+    setPhotos((prev) => {
+      const target = prev.find((p) => p.localId === localId);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((p) => p.localId !== localId);
+    });
+    setUploadError(null);
+  };
+
+  const disableActions = submitting || isUploadingAny;
+
   return (
-    <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h3 className="font-bold text-lg text-neutral-900">Update Order {order.id}</h3>
@@ -264,7 +489,7 @@ export function AdminOrderTimelineDialog({
           </div>
           <button
             type="button"
-            disabled={submitting}
+            disabled={disableActions}
             onClick={onClose}
             className="text-neutral-400 hover:text-neutral-600 font-bold text-lg disabled:opacity-40"
           >
@@ -326,10 +551,130 @@ export function AdminOrderTimelineDialog({
             <textarea
               disabled={submitting}
               rows={2}
+              placeholder="Optional note to include in the timeline and customer chat update..."
               value={form.notes}
               onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
               className="w-full p-2 border border-neutral-300 rounded text-xs focus:ring-2 focus:ring-neutral-900 disabled:opacity-60"
             />
+          </div>
+
+          {/* Optional Photo Attachment */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-neutral-600 font-medium">
+                Attach Photos{" "}
+                <span className="text-neutral-400 font-normal">(mockups, progress shots)</span>
+              </label>
+              <span className="text-[11px] text-neutral-400 tabular-nums">
+                {photos.length}/{MAX_PHOTOS_PER_UPDATE}
+              </span>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!submitting) setIsDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+              }}
+              onDrop={handleDrop}
+              onClick={() => {
+                if (!submitting && photos.length < MAX_PHOTOS_PER_UPDATE) {
+                  fileInputRef.current?.click();
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (
+                  (e.key === "Enter" || e.key === " ") &&
+                  !submitting &&
+                  photos.length < MAX_PHOTOS_PER_UPDATE
+                ) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className={`border border-dashed rounded-lg p-3 text-center transition-colors ${
+                submitting || photos.length >= MAX_PHOTOS_PER_UPDATE
+                  ? "border-neutral-200 bg-neutral-50 text-neutral-400 cursor-not-allowed"
+                  : isDragging
+                  ? "border-accent bg-orange-50/60 text-accent cursor-pointer"
+                  : "border-neutral-300 bg-neutral-50/50 hover:border-neutral-900 hover:bg-neutral-50 text-neutral-600 cursor-pointer"
+              }`}
+            >
+              <div className="flex flex-col items-center gap-1">
+                {isUploadingAny ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-neutral-700" />
+                ) : isDragging ? (
+                  <Upload className="w-4 h-4 text-accent" />
+                ) : (
+                  <ImagePlus className="w-4 h-4 text-neutral-500" />
+                )}
+                <span className="text-[11px] font-medium">
+                  {isUploadingAny
+                    ? "Uploading photos..."
+                    : photos.length >= MAX_PHOTOS_PER_UPDATE
+                    ? `Maximum ${MAX_PHOTOS_PER_UPDATE} photos attached`
+                    : "Click to upload or drag and drop photos"}
+                </span>
+                <span className="text-[10px] text-neutral-400">
+                  JPG, PNG, or WEBP · Max 5 MB each · Up to {MAX_PHOTOS_PER_UPDATE} photos
+                </span>
+              </div>
+            </div>
+
+            {uploadError && (
+              <p className="text-[11px] text-destructive mt-1.5">{uploadError}</p>
+            )}
+
+            {photos.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {photos.map((photo) => (
+                  <div
+                    key={photo.localId}
+                    className="relative w-16 h-16 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0"
+                    title={photo.fileName}
+                  >
+                    <img
+                      src={photo.previewUrl}
+                      alt={photo.fileName}
+                      className="w-full h-full object-cover"
+                    />
+                    {photo.uploading && (
+                      <div className="absolute inset-0 bg-neutral-900/60 flex items-center justify-center">
+                        <Loader2 className="w-4 h-4 text-white animate-spin" />
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemovePhoto(photo.localId);
+                      }}
+                      aria-label={`Remove ${photo.fileName}`}
+                      className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-neutral-900/80 hover:bg-destructive text-white flex items-center justify-center transition-colors disabled:opacity-40"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>
@@ -350,6 +695,7 @@ export function AdminOrderTimelineDialog({
             <input
               disabled={submitting}
               type="text"
+              placeholder="e.g. Lalamove Corporate Express"
               value={form.carrier}
               onChange={(e) => setForm((prev) => ({ ...prev, carrier: e.target.value }))}
               className="w-full p-2 border border-neutral-300 rounded text-xs disabled:opacity-60"
@@ -374,7 +720,7 @@ export function AdminOrderTimelineDialog({
         <div className="flex items-center justify-end gap-3 pt-3 border-t">
           <button
             type="button"
-            disabled={submitting}
+            disabled={disableActions}
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg disabled:opacity-50"
           >
@@ -382,12 +728,16 @@ export function AdminOrderTimelineDialog({
           </button>
           <button
             type="button"
-            disabled={submitting}
+            disabled={disableActions}
             onClick={onSave}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm disabled:opacity-60"
           >
-            {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {submitting ? "Processing..." : "Update Order Stage"}
+            {(submitting || isUploadingAny) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {isUploadingAny
+              ? "Uploading Photos..."
+              : submitting
+              ? "Processing..."
+              : "Update Order Stage"}
           </button>
         </div>
       </div>

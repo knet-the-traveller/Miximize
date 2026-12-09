@@ -12,11 +12,22 @@ export const PAYMENT_TERMS = [
   "50% Downpayment / 50% Upon Delivery",
 ] as const;
 
+export const chatAttachmentInputSchema = z.object({
+  url: z.string().min(1),
+  publicId: z.string().nullable().optional(),
+  uploadId: z.string().nullable().optional(),
+  fileName: z.string().nullable().optional(),
+});
+
 export const updateOrderStatusSchema = z.object({
   orderId: z.string().min(1),
   status: z.enum(ORDER_STATUSES),
-  note: z.string().min(2, "Status note is required").max(500),
+  note: z.string().max(1000).optional().default(""),
+  customNote: z.string().max(1000).optional(),
+  carrier: z.string().max(120).optional(),
+  trackingNumber: z.string().max(120).optional(),
   estimatedDelivery: z.string().optional(),
+  attachments: z.array(chatAttachmentInputSchema).max(5).optional().default([]),
 });
 
 export const submitPaymentSchema = z.object({

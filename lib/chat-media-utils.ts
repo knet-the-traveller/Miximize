@@ -7,12 +7,12 @@ export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Validates and normalizes chat image attachments (max 4 per message).
+ * Validates and normalizes chat / stage-update image attachments.
  */
-export function sanitizeAttachments(input: unknown): ChatAttachment[] {
+export function sanitizeAttachments(input: unknown, maxCount = 5): ChatAttachment[] {
   if (!Array.isArray(input)) return [];
   const clean: ChatAttachment[] = [];
-  for (const raw of input.slice(0, 4)) {
+  for (const raw of input.slice(0, maxCount)) {
     if (!raw || typeof raw !== "object") continue;
     const item = raw as Record<string, unknown>;
     const url = typeof item.url === "string" ? item.url.trim() : "";
