@@ -113,6 +113,7 @@ export interface OrderStatusEntry {
   note: string;
   createdAt: string;
   actorId?: string;
+  attachments?: ChatAttachment[];
 }
 
 export interface PaymentArrangement {

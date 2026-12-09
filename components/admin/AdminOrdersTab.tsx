@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Clock,
   Download,
@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { formatPHP, formatDate, formatRelativeDate } from "@/lib/utils";
 import {
   removeOrderReviewCommentAction,
+  retryOrderNotificationAction,
   reviewOrderAction,
   updateOrderStatusAction,
 } from "@/lib/actions/order-admin";
@@ -105,14 +106,76 @@ export function AdminOrdersTab({
 
   const [activeOrderDialog, setActiveOrderDialog] = useState<any | null>(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const statusSubmittingRef = useRef(false);
   const [removingReviewOrderId, setRemovingReviewOrderId] = useState<string | null>(null);
   const [orderStatusForm, setOrderStatusForm] = useState<OrderStatusFormState>({
     status: "In Production",
-    notes: "Materials sourced and factory print production initiated.",
+    notes: "",
     trackingNumber: "",
-    carrier: "Lalamove Corporate Express",
+    carrier: "",
     estimatedDelivery: "",
+    attachments: [],
   });
+
+  const appendChatMessageToOrderThreads = (
+    orderId: string,
+    nextStatus: string | undefined,
+    chatMessage: any
+  ) => {
+    if (!chatMessage?.id) return;
+    setOrderThreads((prev) => {
+      let found = false;
+      const updated = prev.map((t) => {
+        if (t.id !== orderId) return t;
+        found = true;
+        const existing = Array.isArray(t.messages) ? t.messages : [];
+        if (existing.some((m: any) => m.id === chatMessage.id)) {
+          return nextStatus ? { ...t, status: nextStatus } : t;
+        }
+        return {
+          ...t,
+          ...(nextStatus ? { status: nextStatus } : {}),
+          messages: [...existing, chatMessage],
+          lastActivityAt: chatMessage.createdAt,
+        };
+      });
+      if (!found) return prev;
+      return updated.sort(
+        (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
+    });
+    broadcastClientRealtime({
+      type: "chat_message",
+      kind: "order",
+      entityId: orderId,
+      message: chatMessage,
+    });
+  };
+
+  const showNotificationRetryToast = (retryPayload: {
+    orderId: string;
+    body: string;
+    attachments?: any[];
+  }) => {
+    toast.warning("Stage updated, but the customer notification failed", {
+      action: {
+        label: "Retry",
+        onClick: async () => {
+          const retryRes = await retryOrderNotificationAction(retryPayload);
+          if (retryRes.success && retryRes.chatMessage) {
+            appendChatMessageToOrderThreads(
+              retryPayload.orderId,
+              undefined,
+              retryRes.chatMessage
+            );
+            toast.success("Customer notification sent.");
+          } else {
+            toast.error(retryRes.error || "Failed to send customer notification.");
+          }
+        },
+      },
+    });
+  };
 
   const handleOpenReviewModal = (order: any) => {
     setReviewModalOrder(order);
@@ -146,13 +209,30 @@ export function AdminOrdersTab({
 
       if (res.success) {
         const declinedQuotation = (res as any).declinedQuotation;
-        toast.success(
-          decision === "approve"
-            ? options?.verifyUpfrontPayment
-              ? `Order ${orderId} approved and payment verified!`
-              : `Order ${orderId} approved!`
-            : `Order ${orderId} rejected and cancelled.`
-        );
+        const chatMessage = (res as any).chatMessage;
+        const notificationFailed = Boolean((res as any).notificationFailed);
+        const retryPayload = (res as any).notificationRetryPayload;
+
+        if (notificationFailed && retryPayload) {
+          showNotificationRetryToast(retryPayload);
+        } else {
+          toast.success(
+            decision === "approve"
+              ? options?.verifyUpfrontPayment
+                ? `Order ${orderId} approved and payment verified!`
+                : `Order ${orderId} approved!`
+              : `Order ${orderId} rejected and cancelled.`
+          );
+        }
+
+        if (chatMessage) {
+          appendChatMessageToOrderThreads(
+            orderId,
+            decision === "reject" ? "Cancelled" : undefined,
+            chatMessage
+          );
+        }
+
         if (decision === "reject") {
           const nowIso = new Date().toISOString();
           setOrdersList((prev) =>
@@ -224,10 +304,11 @@ export function AdminOrdersTab({
     setActiveOrderDialog(order);
     setOrderStatusForm({
       status: order.status || "In Production",
-      notes: "Status updated by admin console.",
+      notes: "",
       trackingNumber: order.trackingNumber || "",
-      carrier: order.carrier || "Lalamove Corporate Express",
+      carrier: order.carrier || "",
       estimatedDelivery: order.estimatedDelivery || "",
+      attachments: [],
     });
   };
 
@@ -265,36 +346,57 @@ export function AdminOrdersTab({
   };
 
   const handleSaveOrderStatus = async () => {
-    if (!activeOrderDialog || statusSubmitting) return;
+    if (!activeOrderDialog || statusSubmitting || statusSubmittingRef.current) return;
+    statusSubmittingRef.current = true;
     setStatusSubmitting(true);
     try {
-      const noteText = `${orderStatusForm.notes}${
-        orderStatusForm.carrier ? ` [Carrier: ${orderStatusForm.carrier}]` : ""
-      }${orderStatusForm.trackingNumber ? ` [Tracking: ${orderStatusForm.trackingNumber}]` : ""}`;
+      const targetOrderId = activeOrderDialog.id;
+      const customNote = orderStatusForm.notes.trim();
+      const carrier = orderStatusForm.carrier.trim();
+      const trackingNumber = orderStatusForm.trackingNumber.trim();
+      const estimatedDelivery = orderStatusForm.estimatedDelivery.trim();
+      const attachments = orderStatusForm.attachments || [];
 
       const res = await updateOrderStatusAction({
-        orderId: activeOrderDialog.id,
+        orderId: targetOrderId,
         status: orderStatusForm.status as any,
-        note: noteText,
-        estimatedDelivery: orderStatusForm.estimatedDelivery,
+        note: customNote,
+        customNote,
+        carrier,
+        trackingNumber,
+        estimatedDelivery,
+        attachments,
       });
+
       if (res.success) {
         const declinedQuotation = (res as any).declinedQuotation;
-        toast.success(`Order ${activeOrderDialog.id} status updated to ${orderStatusForm.status}!`);
-        const newEntry = {
+        const chatMessage = (res as any).chatMessage;
+        const notificationFailed = Boolean((res as any).notificationFailed);
+        const retryPayload = (res as any).notificationRetryPayload;
+        const serverHistoryEntry = (res as any).historyEntry;
+
+        if (notificationFailed && retryPayload) {
+          showNotificationRetryToast(retryPayload);
+        } else {
+          toast.success(`Order ${targetOrderId} status updated to ${orderStatusForm.status}!`);
+        }
+
+        const newEntry = serverHistoryEntry || {
           status: orderStatusForm.status,
-          note: noteText,
+          note: customNote || `Order stage updated to ${orderStatusForm.status}.`,
           createdAt: new Date().toISOString(),
+          ...(attachments.length > 0 ? { attachments } : {}),
         };
+
         setOrdersList((prev) =>
           prev.map((o) =>
-            o.id === activeOrderDialog.id
+            o.id === targetOrderId
               ? {
                   ...o,
                   status: orderStatusForm.status,
-                  trackingNumber: orderStatusForm.trackingNumber,
-                  carrier: orderStatusForm.carrier,
-                  estimatedDelivery: orderStatusForm.estimatedDelivery || null,
+                  trackingNumber,
+                  carrier,
+                  estimatedDelivery: estimatedDelivery || null,
                   history: [...(Array.isArray(o.history) ? o.history : []), newEntry],
                 }
               : o
@@ -315,18 +417,20 @@ export function AdminOrdersTab({
             action: "quotation_declined",
           });
         }
-        setOrderThreads((prev) =>
-          orderStatusForm.status === "Completed" || orderStatusForm.status === "Cancelled"
-            ? prev.filter((t) => t.id !== activeOrderDialog.id)
-            : prev.map((t) =>
-                t.id === activeOrderDialog.id ? { ...t, status: orderStatusForm.status } : t
-              )
-        );
+        if (chatMessage) {
+          appendChatMessageToOrderThreads(targetOrderId, orderStatusForm.status, chatMessage);
+        } else {
+          setOrderThreads((prev) =>
+            prev.map((t) =>
+              t.id === targetOrderId ? { ...t, status: orderStatusForm.status } : t
+            )
+          );
+        }
         setActiveOrderDialog(null);
         broadcastClientRealtime({
           type: "entity_updated",
           domain: "order",
-          entityId: activeOrderDialog.id,
+          entityId: targetOrderId,
           action: "status_updated",
         });
         void onReload();
@@ -334,6 +438,7 @@ export function AdminOrdersTab({
         toast.error(res.error || "Failed to update order status");
       }
     } finally {
+      statusSubmittingRef.current = false;
       setStatusSubmitting(false);
     }
   };
@@ -664,7 +769,30 @@ export function AdminOrdersTab({
                                             {formatDate(h.createdAt)}
                                           </span>
                                         </div>
-                                        <p className="text-neutral-600 text-xs">{h.note}</p>
+                                        <p className="text-neutral-600 text-xs whitespace-pre-line">
+                                          {h.note}
+                                        </p>
+                                        {Array.isArray(h.attachments) &&
+                                          h.attachments.length > 0 && (
+                                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                              {h.attachments.map((att: any, attIdx: number) => (
+                                                <a
+                                                  key={`${att.url}-${attIdx}`}
+                                                  href={att.url}
+                                                  target="_blank"
+                                                  rel="noreferrer"
+                                                  title={att.fileName || `Stage photo ${attIdx + 1}`}
+                                                  className="block w-14 h-14 rounded-md overflow-hidden border border-neutral-200 bg-white hover:ring-2 hover:ring-neutral-900 transition"
+                                                >
+                                                  <img
+                                                    src={att.url}
+                                                    alt={att.fileName || `Stage photo ${attIdx + 1}`}
+                                                    className="w-full h-full object-cover"
+                                                  />
+                                                </a>
+                                              ))}
+                                            </div>
+                                          )}
                                       </div>
                                     ))}
                                   </div>

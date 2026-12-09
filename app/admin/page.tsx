@@ -577,7 +577,28 @@ export default function AdminPage() {
       <AdminPaymentVerifyDialog
         order={paymentVerifyOrder}
         onClose={() => setPaymentVerifyOrder(null)}
-        onReload={reloadOrders}
+        onReload={reloadAll}
+        onChatMessageCreated={(orderId, chatMessage) => {
+          if (!chatMessage?.id) return;
+          setOrderThreads((prev) => {
+            let found = false;
+            const next = prev.map((t) => {
+              if (t.id !== orderId) return t;
+              found = true;
+              const existing = Array.isArray(t.messages) ? t.messages : [];
+              if (existing.some((m: any) => m.id === chatMessage.id)) return t;
+              return {
+                ...t,
+                messages: [...existing, chatMessage],
+                lastActivityAt: chatMessage.createdAt,
+              };
+            });
+            if (!found) return prev;
+            return next.sort(
+              (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+            );
+          });
+        }}
       />
     </div>
   );

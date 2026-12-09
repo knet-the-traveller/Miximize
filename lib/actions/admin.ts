@@ -96,7 +96,7 @@ export async function getAdminOverviewAction() {
         .from(inquiries),
       db
         .select({
-          activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId})::int`,
+          activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId}) filter (where ${orderMessages.senderRole} = 'customer')::int`,
         })
         .from(orderMessages),
       db
