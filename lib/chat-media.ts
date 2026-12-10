@@ -192,7 +192,29 @@ export async function cleanupOrderMediaAndMetrics(
     ...qMessages.flatMap((m) => (Array.isArray(m.attachments) ? m.attachments : [])),
   ];
 
-  await deleteMediaAssets([...refAttachments, ...messageAttachments], extraUploadIds, uploadsById);
+  // Explicitly exclude customer review photos so completion/archive cleanup never deletes them
+  const reviewPhotos = Array.isArray(order.customerReview?.photos)
+    ? order.customerReview.photos
+    : [];
+  const protectedReviewUrls = new Set(reviewPhotos.map((p) => p.url).filter(Boolean));
+  const protectedReviewPublicIds = new Set(
+    reviewPhotos.map((p) => p.publicId).filter((id): id is string => Boolean(id))
+  );
+  const protectedReviewUploadIds = new Set(
+    reviewPhotos.map((p) => p.uploadId).filter((id): id is string => Boolean(id))
+  );
+
+  const deletableAttachments = [...refAttachments, ...messageAttachments].filter((att) => {
+    if (att.url && protectedReviewUrls.has(att.url)) return false;
+    if (att.publicId && protectedReviewPublicIds.has(att.publicId)) return false;
+    if (att.uploadId && protectedReviewUploadIds.has(att.uploadId)) return false;
+    return true;
+  });
+  const deletableExtraUploadIds = extraUploadIds.filter(
+    (id) => !protectedReviewUploadIds.has(id)
+  );
+
+  await deleteMediaAssets(deletableAttachments, deletableExtraUploadIds, uploadsById);
 
   await Promise.all([
     db.delete(orderMessages).where(eq(orderMessages.orderId, orderId)),

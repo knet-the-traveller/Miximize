@@ -6,11 +6,14 @@ import { hasClientRequestAccess } from "@/lib/auth/client-token";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 import { checkUploadRateLimit, verifyMagicBytes } from "@/lib/upload-validation";
 
-const ALLOWED_IMAGE_TYPES = new Set([
+const ALLOWED_REVIEW_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/jpg",
   "image/webp",
+]);
+const ALLOWED_IMAGE_TYPES = new Set([
+  ...ALLOWED_REVIEW_IMAGE_TYPES,
   "image/gif",
 ]);
 const ALLOWED_TYPES = new Set([...ALLOWED_IMAGE_TYPES, "application/pdf"]);
@@ -21,6 +24,7 @@ const ALLOWED_CATEGORIES = new Set([
   "proof_of_payment",
   "purchase_order",
   "chat",
+  "review",
 ]);
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
@@ -83,29 +87,51 @@ export async function POST(req: NextRequest) {
     const { user } = await getSessionProfile();
     const isStaff = user?.role === "admin" || user?.role === "owner";
 
-    if (category === "chat") {
+    if (category === "chat" || category === "review") {
       if (!isStaff) {
-        const kind = String(formData.get("kind") || "");
+        const kind = String(formData.get("kind") || (category === "review" ? "order" : ""));
         const entityId = String(formData.get("entityId") || "");
         const accessToken = formData.get("accessToken")
           ? String(formData.get("accessToken"))
           : null;
         if ((kind !== "order" && kind !== "quotation") || !entityId) {
           return NextResponse.json(
-            { success: false, error: "Unauthorized chat upload." },
+            {
+              success: false,
+              error:
+                category === "review"
+                  ? "Unauthorized review photo upload."
+                  : "Unauthorized chat upload.",
+            },
             { status: 403 }
           );
         }
         const allowed = await hasClientRequestAccess(kind, entityId, accessToken);
         if (!allowed) {
           return NextResponse.json(
-            { success: false, error: "Unauthorized chat upload." },
+            {
+              success: false,
+              error:
+                category === "review"
+                  ? "Unauthorized review photo upload."
+                  : "Unauthorized chat upload.",
+            },
             { status: 403 }
           );
         }
       }
 
-      if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      if (category === "review") {
+        if (!ALLOWED_REVIEW_IMAGE_TYPES.has(file.type.toLowerCase())) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: "Review photos must be JPG, PNG, or WEBP images.",
+            },
+            { status: 400 }
+          );
+        }
+      } else if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
         return NextResponse.json(
           {
             success: false,
@@ -131,18 +157,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const magic = await verifyMagicBytes(file, category !== "chat");
-    if (!magic.valid) {
+    const magic = await verifyMagicBytes(file, category !== "chat" && category !== "review");
+    if (
+      !magic.valid ||
+      (category === "review" &&
+        (!magic.detectedType || !ALLOWED_REVIEW_IMAGE_TYPES.has(magic.detectedType)))
+    ) {
       return NextResponse.json(
         {
           success: false,
-          error: "File content does not match an allowed image or PDF format.",
+          error:
+            category === "review"
+              ? "File content must be a valid JPG, PNG, or WEBP image."
+              : "File content does not match an allowed image or PDF format.",
         },
         { status: 400 }
       );
     }
 
-    const uploaded = await uploadToCloudinary(file, `miximize/${category}`);
+    const uploaded = await uploadToCloudinary(file, `miximize/${category}`, {
+      stripMetadata: category === "review",
+    });
 
     let uploadId: string | null = null;
     try {

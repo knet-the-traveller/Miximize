@@ -44,5 +44,6 @@ export const confirmDeliveryReviewSchema = z.object({
   orderId: z.string().min(1),
   rating: z.number().int().min(1, "Please select a rating from 1 to 5 stars.").max(5),
   comment: z.string().max(1000, "Review must be 1,000 characters or less.").optional().default(""),
+  photos: z.array(chatAttachmentInputSchema).max(5, "Maximum 5 photos per review.").optional().default([]),
   accessToken: z.string().nullable().optional(),
 });

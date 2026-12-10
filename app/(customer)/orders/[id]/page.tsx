@@ -42,7 +42,9 @@ import { OrderBillingCard } from "@/components/orders/OrderBillingCard";
 import { OrderPaymentModal } from "@/components/orders/OrderPaymentModal";
 import { OrderPoSignatureModal } from "@/components/orders/OrderPoSignatureModal";
 import { OrderDeliveryReviewDialog } from "@/components/orders/OrderDeliveryReviewDialog";
+import { ReviewPhotoGallery } from "@/components/reviews/ReviewPhotoGallery";
 import { PrintableInvoice } from "@/components/orders/PrintableInvoice";
+import type { ChatAttachment } from "@/lib/db/schema";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -69,6 +71,7 @@ export default function OrderDetailPage() {
   const [submittedReview, setSubmittedReview] = useState<{
     rating: number;
     comment: string;
+    photos?: ChatAttachment[];
     submittedAt: string;
   } | null>(null);
   const [poUploading, setPoUploading] = useState(false);
@@ -370,6 +373,13 @@ export default function OrderDetailPage() {
                 <p className="text-xs text-neutral-700 italic">
                   &quot;{submittedReview.comment}&quot;
                 </p>
+              )}
+              {Array.isArray(submittedReview.photos) && submittedReview.photos.length > 0 && (
+                <ReviewPhotoGallery
+                  photos={submittedReview.photos}
+                  size="md"
+                  className="justify-center pt-1"
+                />
               )}
             </div>
 

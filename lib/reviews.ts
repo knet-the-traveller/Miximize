@@ -1,11 +1,12 @@
 import { and, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { orders } from "@/lib/db/schema";
+import { orders, type ChatAttachment } from "@/lib/db/schema";
 
 export interface PublicOrderReview {
   orderId: string;
   rating: number;
   comment: string;
+  photos?: ChatAttachment[];
   customerLabel: string;
   company: string | null;
   productSummary: string;
@@ -146,10 +147,14 @@ export async function getPublicVerifiedReviews(limit = 6): Promise<PublicReviews
     const realReviews: PublicOrderReview[] = approvedRows.map((row) => {
       const review = row.customerReview!;
       const cleanComment = review.commentRemovedAt ? "" : (review.comment || "").trim();
+      const photos = Array.isArray(review.photos)
+        ? review.photos.filter((p) => typeof p?.url === "string" && p.url.trim().length > 0)
+        : [];
       return {
         orderId: row.id,
         rating: Number(review.rating),
         comment: cleanComment,
+        ...(photos.length > 0 ? { photos } : {}),
         customerLabel: formatReviewerName(row.customerName),
         company: row.company?.trim() || null,
         productSummary: summarizeItems(row.itemsSnapshot),

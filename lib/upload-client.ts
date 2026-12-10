@@ -6,7 +6,8 @@ export type ClientUploadCategory =
   | "mockup"
   | "proof_of_payment"
   | "purchase_order"
-  | "chat";
+  | "chat"
+  | "review";
 
 export interface ClientUploadResult {
   success: boolean;

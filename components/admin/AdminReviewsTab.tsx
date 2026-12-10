@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Eye, EyeOff, Loader2, Search, Star, Trash2 } from "lucide-react";
+import { Camera, Eye, EyeOff, Loader2, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
 import {
   removeOrderReviewCommentAction,
+  removeOrderReviewPhotoAction,
   setOrderReviewVisibilityAction,
 } from "@/lib/actions/order-admin";
+import { ReviewPhotoGallery } from "@/components/reviews/ReviewPhotoGallery";
+import type { ChatAttachment } from "@/lib/db/schema";
 
 interface AdminReviewsTabProps {
   ordersList: any[];
@@ -25,6 +28,7 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
   >("all");
   const [ratingFilter, setRatingFilter] = useState<"all" | "5" | "4" | "low">("all");
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [removingPhotoUrl, setRemovingPhotoUrl] = useState<string | null>(null);
 
   const reviewedOrders = useMemo(() => {
     return ordersList
@@ -145,6 +149,41 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
     }
   };
 
+  const handleRemovePhoto = async (order: any, photo: ChatAttachment) => {
+    if (
+      !confirm(
+        `Remove this customer review photo from order ${order.id}? It will be permanently deleted from storage.`
+      )
+    ) {
+      return;
+    }
+
+    setRemovingPhotoUrl(photo.url);
+    try {
+      const res = await removeOrderReviewPhotoAction(order.id, photo.url);
+      if (res.success) {
+        toast.success(`Review photo removed from ${order.id}.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? {
+                  ...o,
+                  customerReview: (res as any).customerReview,
+                  history: (res as any).history || o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to remove review photo.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to remove review photo.");
+    } finally {
+      setRemovingPhotoUrl(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -242,10 +281,46 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
           filteredReviews.map((order) => {
             const rev = order.customerReview;
             const commentText = (rev.comment || "").trim();
+            const reviewPhotos: ChatAttachment[] = Array.isArray(rev.photos) ? rev.photos : [];
             const isPublished = isReviewPublished(rev);
             const isBusy = busyOrderId === order.id;
 
-            return (
+            const handleRemovePhoto = async (order: any, photo: ChatAttachment) => {
+    if (
+      !confirm(
+        `Remove this customer review photo from order ${order.id}? It will be permanently deleted from storage.`
+      )
+    ) {
+      return;
+    }
+
+    setRemovingPhotoUrl(photo.url);
+    try {
+      const res = await removeOrderReviewPhotoAction(order.id, photo.url);
+      if (res.success) {
+        toast.success(`Review photo removed from ${order.id}.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? {
+                  ...o,
+                  customerReview: (res as any).customerReview,
+                  history: (res as any).history || o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to remove review photo.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to remove review photo.");
+    } finally {
+      setRemovingPhotoUrl(null);
+    }
+  };
+
+  return (
               <div
                 key={order.id}
                 className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-start justify-between gap-4"
@@ -283,6 +358,12 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
                         ? "Comment Removed"
                         : "Hidden (Internal Only)"}
                     </span>
+                    {reviewPhotos.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-sm font-semibold bg-neutral-100 text-neutral-700 border border-neutral-200">
+                        <Camera className="w-3 h-3 text-neutral-500" />
+                        {reviewPhotos.length} {reviewPhotos.length === 1 ? "photo" : "photos"}
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-xs text-neutral-600">
@@ -302,6 +383,16 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
                         ? `Comment removed by ${rev.commentRemovedBy || "admin"}.`
                         : "Customer submitted a star rating without a written comment."}
                     </p>
+                  )}
+
+                  {reviewPhotos.length > 0 && (
+                    <ReviewPhotoGallery
+                      photos={reviewPhotos}
+                      size="md"
+                      removable
+                      removingUrl={removingPhotoUrl}
+                      onRemovePhoto={(photo) => handleRemovePhoto(order, photo)}
+                    />
                   )}
                 </div>
 

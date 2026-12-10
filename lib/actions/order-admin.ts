@@ -12,6 +12,7 @@ import {
   products,
   profiles,
   quotations,
+  uploads,
   type ChatAttachment,
   type OrderStatusEntry,
 } from "@/lib/db/schema";
@@ -19,6 +20,7 @@ import { updateOrderStatusSchema } from "@/lib/validators/orders";
 import { requireAdmin } from "@/lib/auth/server";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { isTrustedCloudinaryUrl } from "@/lib/upload-validation";
+import { deleteFromCloudinary, extractCloudinaryPublicId } from "@/lib/cloudinary";
 import { cleanupOrderMediaAndMetrics, sanitizeAttachments } from "@/lib/chat-media";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import { sendOrderUpdateEmail } from "@/lib/email/mailer";
@@ -1201,6 +1203,81 @@ export async function removeOrderReviewCommentAction(orderId: string) {
     return { success: true, customerReview: updatedReview, history: sanitizedHistory };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to remove review comment." };
+  }
+}
+
+/**
+ * Admin removes an inappropriate customer review photo from the order review,
+ * completion timeline entry, and Cloudinary storage while preserving the rating.
+ */
+export async function removeOrderReviewPhotoAction(orderId: string, photoUrl: string) {
+  try {
+    await requireAdmin();
+    const targetUrl = (photoUrl || "").trim();
+    if (!targetUrl) {
+      return { success: false, error: "Photo URL is required." };
+    }
+
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, orderId),
+    });
+    if (!order) {
+      return { success: false, error: "Order not found." };
+    }
+    if (!order.customerReview) {
+      return { success: false, error: "This order does not have a customer review." };
+    }
+
+    const existingPhotos = Array.isArray(order.customerReview.photos)
+      ? order.customerReview.photos
+      : [];
+    const removedPhoto = existingPhotos.find((p) => p.url === targetUrl);
+    if (!removedPhoto) {
+      return { success: false, error: "Review photo not found." };
+    }
+
+    const remainingPhotos = existingPhotos.filter((p) => p.url !== targetUrl);
+    const updatedReview = {
+      ...order.customerReview,
+      photos: remainingPhotos,
+    };
+
+    const sanitizedHistory = (order.history || []).map((entry) => {
+      if (!Array.isArray(entry.attachments) || entry.attachments.length === 0) return entry;
+      const filteredAtts = entry.attachments.filter((att) => att.url !== targetUrl);
+      if (filteredAtts.length === entry.attachments.length) return entry;
+      return {
+        ...entry,
+        attachments: filteredAtts,
+      };
+    });
+
+    await db
+      .update(orders)
+      .set({
+        customerReview: updatedReview,
+        history: sanitizedHistory,
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, order.id));
+
+    const publicId = removedPhoto.publicId || extractCloudinaryPublicId(removedPhoto.url);
+    if (publicId) {
+      await deleteFromCloudinary(publicId, "image").catch(() => undefined);
+    }
+    if (removedPhoto.uploadId && UUID_REGEX.test(removedPhoto.uploadId)) {
+      await db
+        .delete(uploads)
+        .where(eq(uploads.id, removedPhoto.uploadId))
+        .catch(() => undefined);
+    }
+
+    revalidatePath("/");
+    await publishEntityUpdate("order", order.id, "review_photo_removed");
+
+    return { success: true, customerReview: updatedReview, history: sanitizedHistory };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to remove review photo." };
   }
 }
 
