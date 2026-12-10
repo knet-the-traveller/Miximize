@@ -19,6 +19,7 @@ import {
   grantMultipleClientRequests,
 } from "@/lib/auth/client-token";
 import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib/products";
+import { ensureCatalogSeeded } from "@/lib/catalog-seed";
 import { isTrustedCloudinaryUrl, isTrustedUploadUrl } from "@/lib/upload-validation";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishEntityUpdate } from "@/lib/chat-events";
@@ -60,13 +61,20 @@ export async function confirmDirectOrderAction(formData: any) {
     const catalogIds = Array.from(
       new Set(data.items.filter((i) => !i.isCustom && i.productId !== "custom").map((i) => i.productId))
     );
-    const dbProductRows = catalogIds.length
-      ? await db
+    let dbCatalogLoaded = false;
+    let dbProductRows: (typeof products.$inferSelect)[] = [];
+    if (catalogIds.length > 0 && process.env.DATABASE_URL) {
+      try {
+        await ensureCatalogSeeded();
+        dbProductRows = await db
           .select()
           .from(products)
-          .where(inArray(products.id, catalogIds))
-          .catch(() => [])
-      : [];
+          .where(inArray(products.id, catalogIds));
+        dbCatalogLoaded = true;
+      } catch {
+        dbProductRows = [];
+      }
+    }
     const dbProductsById = new Map(dbProductRows.map((p) => [p.id, p]));
     const fallbackById = new Map(FALLBACK_PRODUCTS.map((p) => [p.id, p]));
 
@@ -110,10 +118,25 @@ export async function confirmDirectOrderAction(formData: any) {
       }
 
       const dbProd = dbProductsById.get(item.productId);
+      if (dbProd && !dbProd.active) {
+        return {
+          success: false,
+          error: `This product is no longer available: ${item.productName}. Please remove it from your basket to continue.`,
+        };
+      }
+      if (dbCatalogLoaded && !dbProd) {
+        return {
+          success: false,
+          error: `This product is no longer available: ${item.productName}. Please remove it from your basket to continue.`,
+        };
+      }
       const fbProd = fallbackById.get(item.productId);
       const catalogProduct = dbProd || fbProd;
       if (!catalogProduct) {
-        return { success: false, error: `Unknown product: ${item.productName}` };
+        return {
+          success: false,
+          error: `This product is no longer available: ${item.productName}. Please remove it from your basket to continue.`,
+        };
       }
       const minQty = Number(catalogProduct.minQty || 1);
       if (item.quantity < minQty) {
