@@ -82,6 +82,8 @@ export async function getAdminOverviewAction() {
           status: orders.status,
           count: sql<number>`count(*)::int`,
           revenue: sql<number>`coalesce(sum(${orders.grandTotal}::numeric), 0)::double precision`,
+          archivedCancelledCount: sql<number>`count(*) filter (where ${orders.status} = 'Archive' and coalesce(${orders.history}::text, '') like '%Order archived from Cancelled%')::int`,
+          archivedCancelledRevenue: sql<number>`coalesce(sum(${orders.grandTotal}::numeric) filter (where ${orders.status} = 'Archive' and coalesce(${orders.history}::text, '') like '%Order archived from Cancelled%'), 0)::double precision`,
           pendingReviews: sql<number>`count(*) filter (where ${orders.customerReview} is not null and coalesce((${orders.customerReview}->>'approvedForPublic')::boolean, false) = false and coalesce(${orders.customerReview}->>'commentRemovedAt', '') = '')::int`,
         })
         .from(orders)
@@ -152,7 +154,15 @@ export async function getAdminOverviewAction() {
     for (const row of orderStatusRows) {
       totalOrders += row.count;
       pendingReviewsCount += row.pendingReviews;
-      if (row.status !== "Cancelled") {
+      if (row.status === "Archive") {
+        const nonCancelledArchivedCount = Math.max(0, row.count - (row.archivedCancelledCount || 0));
+        const nonCancelledArchivedRevenue = Math.max(
+          0,
+          Number(row.revenue || 0) - Number(row.archivedCancelledRevenue || 0)
+        );
+        liveRevenue += nonCancelledArchivedRevenue;
+        nonCancelledOrders += nonCancelledArchivedCount;
+      } else if (row.status !== "Cancelled") {
         liveRevenue += Number(row.revenue || 0);
         nonCancelledOrders += row.count;
       }
@@ -161,9 +171,14 @@ export async function getAdminOverviewAction() {
       }
     }
 
+    const archiveRow = byStatus.get("Archive");
+    const archivedCancelledCount = archiveRow?.archivedCancelledCount || 0;
+    const archivedCompletedCount = Math.max(0, (archiveRow?.count || 0) - archivedCancelledCount);
+
     const liveCompletedOrders =
-      (byStatus.get("Completion")?.count || 0) + (byStatus.get("Archive")?.count || 0);
-    const liveCancelledOrders = byStatus.get("Cancelled")?.count || 0;
+      (byStatus.get("Completion")?.count || 0) + archivedCompletedCount;
+    const liveCancelledOrders =
+      (byStatus.get("Cancelled")?.count || 0) + archivedCancelledCount;
     const completedOrders = Math.max(liveCompletedOrders, persistedMetrics.completedOrdersCount || 0);
     const cancelledOrdersCount = Math.max(liveCancelledOrders, persistedMetrics.cancelledOrdersCount || 0);
     const pendingOrderActions =

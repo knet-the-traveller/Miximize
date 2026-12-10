@@ -20,6 +20,7 @@ import { formatPHP, formatDate, formatRelativeDate } from "@/lib/utils";
 import {
   archiveOrderAction,
   issueOrderPoAction,
+  permanentlyDeleteArchivedOrderAction,
   removeOrderReviewCommentAction,
   restoreOrderAction,
   retryOrderNotificationAction,
@@ -128,6 +129,10 @@ export function AdminOrdersTab({
   const statusSubmittingRef = useRef(false);
   const [removingReviewOrderId, setRemovingReviewOrderId] = useState<string | null>(null);
   const [archivingOrderId, setArchivingOrderId] = useState<string | null>(null);
+  const [confirmDeleteArchivedOrderId, setConfirmDeleteArchivedOrderId] = useState<string | null>(
+    null
+  );
+  const [deletingArchivedOrder, setDeletingArchivedOrder] = useState(false);
   const [poActionLoadingId, setPoActionLoadingId] = useState<string | null>(null);
   const [deliveryDateLoadingId, setDeliveryDateLoadingId] = useState<string | null>(null);
   const [deliveryDateDrafts, setDeliveryDateDrafts] = useState<Record<string, string>>({});
@@ -386,6 +391,23 @@ export function AdminOrdersTab({
       }
     } finally {
       setArchivingOrderId(null);
+    }
+  };
+
+  const handlePermanentDeleteArchivedOrder = async (orderId: string) => {
+    setDeletingArchivedOrder(true);
+    try {
+      const res = await permanentlyDeleteArchivedOrderAction(orderId);
+      if (res.success) {
+        toast.success(`Archived order ${orderId} permanently deleted.`);
+        setOrdersList((prev) => prev.filter((o) => o.id !== orderId));
+        if (expandedOrderId === orderId) setExpandedOrderId(null);
+      } else {
+        toast.error(res.error || "Failed to permanently delete order.");
+      }
+    } finally {
+      setDeletingArchivedOrder(false);
+      setConfirmDeleteArchivedOrderId(null);
     }
   };
 
@@ -653,7 +675,7 @@ export function AdminOrdersTab({
 
   const tabCounts = useMemo(() => {
     const counts: Record<OrderTabId, number> = {
-      all: ordersList.length,
+      all: 0,
       active: 0,
       "Agreement and Purchase Order": 0,
       "Pre-Production": 0,
@@ -667,6 +689,9 @@ export function AdminOrdersTab({
 
     for (const o of ordersList) {
       const status: string = typeof o.status === "string" ? o.status : "";
+      if (status !== "Archive") {
+        counts.all += 1;
+      }
       if (isActiveOrderStatus(status)) {
         counts.active += 1;
       }
@@ -692,7 +717,7 @@ export function AdminOrdersTab({
     return ordersList.filter((o) => {
       const matchesStatus =
         orderStatusFilter === "all"
-          ? true
+          ? o.status !== "Archive"
           : orderStatusFilter === "active"
           ? isActiveOrderStatus(o.status)
           : o.status === orderStatusFilter;
@@ -982,16 +1007,28 @@ export function AdminOrdersTab({
                             )}
 
                             {isArchived && (
-                              <button
-                                type="button"
-                                disabled={archivingOrderId === o.id}
-                                onClick={() => void handleRestoreOrder(o.id)}
-                                title="Restore order from Archive"
-                                className="h-9 px-2.5 inline-flex items-center justify-center gap-1 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-100 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50"
-                              >
-                                <ArchiveRestore className="w-3.5 h-3.5 shrink-0" />
-                                <span>Restore</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={archivingOrderId === o.id}
+                                  onClick={() => void handleRestoreOrder(o.id)}
+                                  title="Restore order from Archive"
+                                  className="h-9 px-2.5 inline-flex items-center justify-center gap-1 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-100 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50"
+                                >
+                                  <ArchiveRestore className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Restore</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingArchivedOrder}
+                                  onClick={() => setConfirmDeleteArchivedOrderId(o.id)}
+                                  title="Permanently delete archived order record"
+                                  className="h-9 px-2.5 inline-flex items-center justify-center gap-1 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Delete</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -1429,6 +1466,19 @@ export function AdminOrdersTab({
             confirmRejectOrder.options
           );
           setConfirmRejectOrder(null);
+        }}
+      />
+
+      <AdminConfirmModal
+        open={Boolean(confirmDeleteArchivedOrderId)}
+        title={`Permanently delete archived order ${confirmDeleteArchivedOrderId ?? ""}?`}
+        description="This will permanently remove the order record, invoice, payments, and PO documents from the database. Aggregate dashboard KPIs are preserved, but this action cannot be undone."
+        confirmLabel="Delete Permanently"
+        loading={deletingArchivedOrder}
+        onCancel={() => !deletingArchivedOrder && setConfirmDeleteArchivedOrderId(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteArchivedOrderId) return;
+          await handlePermanentDeleteArchivedOrder(confirmDeleteArchivedOrderId);
         }}
       />
     </div>

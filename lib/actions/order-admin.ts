@@ -197,6 +197,18 @@ export async function updateOrderStatusAction(data: {
     });
     if (!order) return { success: false, error: "Order not found." };
 
+    if (
+      parsed.data.status === "Archive" &&
+      order.status !== "Completion" &&
+      order.status !== "Cancelled" &&
+      order.status !== "Archive"
+    ) {
+      return {
+        success: false,
+        error: "Only orders in Completion or Cancelled status can be archived.",
+      };
+    }
+
     const now = new Date();
     const cleanAttachments = sanitizeAttachments(parsed.data.attachments, 5);
     const stageChanged = parsed.data.status !== order.status;
@@ -1299,6 +1311,32 @@ export async function restoreOrderAction(orderId: string) {
     return { success: true, restoredStatus, historyEntry: entry };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to restore order." };
+  }
+}
+
+/**
+ * Admin permanently deletes an archived order record from the database.
+ * Only orders in "Archive" status can be permanently deleted; aggregate KPIs in
+ * business_metrics are preserved.
+ */
+export async function permanentlyDeleteArchivedOrderAction(orderId: string) {
+  try {
+    await requireAdmin();
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (order.status !== "Archive") {
+      return {
+        success: false,
+        error: "Only archived orders can be permanently deleted.",
+      };
+    }
+
+    await db.delete(orders).where(eq(orders.id, order.id));
+    await publishEntityUpdate("order", order.id, "order_deleted");
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to permanently delete order." };
   }
 }
 

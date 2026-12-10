@@ -522,7 +522,21 @@ export function AdminOrderTimelineDialog({
               <option value="Completion">
                 9. Completion (Done — Closes Customer Access)
               </option>
-              <option value="Archive">10. Archive</option>
+              <option
+                value="Archive"
+                disabled={
+                  order.status !== "Completion" &&
+                  order.status !== "Cancelled" &&
+                  order.status !== "Archive"
+                }
+              >
+                10. Archive
+                {order.status !== "Completion" &&
+                order.status !== "Cancelled" &&
+                order.status !== "Archive"
+                  ? " (Completion / Cancelled Only)"
+                  : ""}
+              </option>
               <option value="Cancelled">
                 {getAdminStatusLabel("Cancelled")} (Closes Customer Access)
               </option>
