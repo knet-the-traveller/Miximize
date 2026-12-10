@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -52,6 +52,8 @@ interface AdminOrdersTabProps {
   onStatusFilterChange: (status: string) => void;
   onOpenPaymentVerify: (order: any) => void;
   onOpenOrderChat: (orderId: string) => void;
+  focusOrderId?: string | null;
+  onFocusOrderHandled?: () => void;
   onReload: () => Promise<void>;
   loading?: boolean;
 }
@@ -106,11 +108,20 @@ export function AdminOrdersTab({
   onStatusFilterChange: setOrderStatusFilter,
   onOpenPaymentVerify,
   onOpenOrderChat,
+  focusOrderId,
+  onFocusOrderHandled,
   onReload,
   loading = false,
 }: AdminOrdersTabProps) {
   const [orderSearch, setOrderSearch] = useState("");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusOrderId) return;
+    setOrderSearch(focusOrderId);
+    setExpandedOrderId(focusOrderId);
+    onFocusOrderHandled?.();
+  }, [focusOrderId, onFocusOrderHandled]);
 
   const [reviewModalOrder, setReviewModalOrder] = useState<any | null>(null);
   const [reviewForm, setReviewForm] = useState<ReviewFormState>({
@@ -329,6 +340,13 @@ export function AdminOrdersTab({
   };
 
   const handleOpenOrderDialog = (order: any) => {
+    if (order?.status === "Archive") {
+      toast.info("Restore this order first to edit it");
+      return;
+    }
+    if (order?.status === "Completion") {
+      return;
+    }
     setActiveOrderDialog(order);
     setOrderStatusForm({
       status: order.status || "Mass Production",
@@ -359,6 +377,24 @@ export function AdminOrdersTab({
               : o
           )
         );
+        setQuotationsList((prev) =>
+          prev.map((q) =>
+            q.orderId === orderId || q.id === orderId
+              ? {
+                  ...q,
+                  orderId,
+                  orderStatus: "Archive",
+                  orderCompletedAt: q.orderCompletedAt || res.historyEntry?.createdAt || new Date().toISOString(),
+                }
+              : q
+          )
+        );
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: orderId,
+          action: "order_archived",
+        });
       } else {
         toast.error(res.error || "Failed to archive order.");
       }
@@ -386,6 +422,25 @@ export function AdminOrdersTab({
               : o
           )
         );
+        setQuotationsList((prev) =>
+          prev.map((q) =>
+            q.orderId === orderId || q.id === orderId
+              ? {
+                  ...q,
+                  orderId,
+                  orderStatus: res.restoredStatus,
+                  orderCompletedAt:
+                    res.restoredStatus === "Completion" ? q.orderCompletedAt : null,
+                }
+              : q
+          )
+        );
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: orderId,
+          action: "order_restored",
+        });
       } else {
         toast.error(res.error || "Failed to restore order.");
       }
@@ -632,6 +687,21 @@ export function AdminOrdersTab({
               : o
           )
         );
+        setQuotationsList((prev) =>
+          prev.map((q) =>
+            q.orderId === targetOrderId || q.id === targetOrderId || q.id === activeOrderDialog?.quotationId
+              ? {
+                  ...q,
+                  orderId: targetOrderId,
+                  orderStatus: orderStatusForm.status,
+                  orderCompletedAt:
+                    orderStatusForm.status === "Completion" || orderStatusForm.status === "Archive"
+                      ? q.orderCompletedAt || newEntry.createdAt
+                      : null,
+                }
+              : q
+          )
+        );
         if (declinedQuotation) {
           setQuotationsList((prev) =>
             prev.map((q) =>
@@ -832,12 +902,17 @@ export function AdminOrdersTab({
               ) : (
                 filteredOrders.map((o) => {
                   const isAgreementStage = o.status === "Agreement and Purchase Order";
+                  const isCompletion = o.status === "Completion";
                   const isArchived = o.status === "Archive";
-                  const isFinalized =
-                    o.status === "Completion" || o.status === "Archive" || o.status === "Cancelled";
-                  const canArchive = o.status === "Completion" || o.status === "Cancelled";
+                  const showUpdateStatus = !isCompletion && !isArchived;
+                  const canArchive = isCompletion || o.status === "Cancelled";
                   const needsPaymentVerification = doesOrderNeedPaymentVerification(o);
                   const needsPaymentWarning = isOrderPastPaymentWithoutSettlement(o);
+                  const showVerifyPayment =
+                    !isAgreementStage &&
+                    !isArchived &&
+                    o.status !== "Cancelled" &&
+                    (isCompletion ? needsPaymentWarning : needsPaymentVerification);
                   const totalConfirmed = (o.payments || [])
                     .filter((p: any) => p.status === "Confirmed")
                     .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
@@ -949,18 +1024,20 @@ export function AdminOrdersTab({
                               </span>
                             </button>
 
-                            {/* 2. Update Status — always second at the same x position */}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenOrderDialog(o)}
-                              className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm shadow-sm transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-neutral-900/30"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5 shrink-0 hidden lg:inline-block xl:hidden" />
-                              <span className="inline lg:hidden xl:inline">Update Status</span>
-                              <span className="hidden lg:inline xl:hidden">Status</span>
-                            </button>
+                            {/* 2. Update Status — hidden for Completion and Archive */}
+                            {showUpdateStatus && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOrderDialog(o)}
+                                className="h-9 px-2.5 xl:px-3 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-sm shadow-sm transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-neutral-900/30"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0 hidden lg:inline-block xl:hidden" />
+                                <span className="inline lg:hidden xl:inline">Update Status</span>
+                                <span className="hidden lg:inline xl:hidden">Status</span>
+                              </button>
+                            )}
 
-                            {/* 3+. Status-specific actions after Timeline & Update Status */}
+                            {/* 3+. Status-specific actions */}
                             {isAgreementStage ? (
                               <>
                                 <button
@@ -983,7 +1060,7 @@ export function AdminOrdersTab({
                                   <span>{rejectingOrderId === o.id ? "..." : "Reject"}</span>
                                 </button>
                               </>
-                            ) : !isFinalized && needsPaymentVerification ? (
+                            ) : showVerifyPayment ? (
                               <button
                                 type="button"
                                 onClick={() => onOpenPaymentVerify(o)}

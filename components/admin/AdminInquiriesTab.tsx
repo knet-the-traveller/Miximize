@@ -37,6 +37,7 @@ interface AdminInquiriesTabProps {
   loading: boolean;
   onReload: () => Promise<void>;
   onOpenPaymentVerify: (order: any) => void;
+  onOpenOrderInTracker?: (orderId: string, orderStatus?: string | null) => void;
 }
 
 export function AdminInquiriesTab({
@@ -55,6 +56,7 @@ export function AdminInquiriesTab({
   loading,
   onReload,
   onOpenPaymentVerify,
+  onOpenOrderInTracker,
 }: AdminInquiriesTabProps) {
   const [activeInquiryDialog, setActiveInquiryDialog] = useState<any | null>(null);
   const [inquiryReply, setInquiryReply] = useState("");
@@ -536,7 +538,7 @@ export function AdminInquiriesTab({
                         <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-700">
                           Payment Proof &amp; Submissions
                         </span>
-                        {hasPendingPayment && (
+                        {hasPendingPayment && linkedOrder.status !== "Archive" && (
                           <button
                             type="button"
                             onClick={() => onOpenPaymentVerify(linkedOrder)}
@@ -774,6 +776,7 @@ export function AdminInquiriesTab({
           onClose={() => setOpenQuoteModalId(null)}
           onAdminQuotePriced={handleAdminQuotePricedFromChat}
           onAdminQuoteDeclined={handleAdminQuoteDeclinedFromChat}
+          onOpenOrderInTracker={onOpenOrderInTracker}
         />
       )}
     </div>

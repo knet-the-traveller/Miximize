@@ -49,6 +49,7 @@ import {
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [metrics, setMetrics] = useState<AdminMetrics>(EMPTY_METRICS);
   const [quotationsList, setQuotationsList] = useState<any[]>([]);
@@ -213,7 +214,8 @@ export default function AdminPage() {
       const loaded = loadedResourcesRef.current;
       const isAll = domains.has("all");
       const needOrders = (isAll || domains.has("order")) && loaded.has("orders");
-      const needQuotes = (isAll || domains.has("quotation")) && loaded.has("quotations");
+      const needQuotes =
+        (isAll || domains.has("quotation") || domains.has("order")) && loaded.has("quotations");
       const needInquiries = (isAll || domains.has("inquiry")) && loaded.has("inquiries");
       const needConversations =
         (isAll || domains.has("order") || domains.has("quotation") || domains.has("inquiry")) &&
@@ -475,6 +477,17 @@ export default function AdminPage() {
     { id: "inquiries", label: "Inquiries", icon: MessageSquare, badge: metrics.openInquiries },
   ];
 
+  const handleOpenOrderInTracker = useCallback(
+    (orderId: string, orderStatus?: string | null) => {
+      const matched = ordersList.find((o) => o.id === orderId);
+      const effectiveStatus = orderStatus ?? matched?.status ?? null;
+      setOrderStatusFilter(effectiveStatus === "Archive" ? "Archive" : "all");
+      setFocusOrderId(orderId);
+      setActiveTab("orders");
+    },
+    [ordersList]
+  );
+
   const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || "Admin Console";
 
   return (
@@ -523,6 +536,7 @@ export default function AdminPage() {
           <AdminQuotationsTab
             quotationsList={quotationsList}
             setQuotationsList={setQuotationsList}
+            ordersList={ordersList}
             setOrdersList={setOrdersList}
             setOrderThreads={setOrderThreads}
             setQuotationThreads={setQuotationThreads}
@@ -537,6 +551,7 @@ export default function AdminPage() {
                 }));
               }
             }}
+            onOpenOrderInTracker={handleOpenOrderInTracker}
             onReload={reloadAll}
           />
         )}
@@ -554,6 +569,8 @@ export default function AdminPage() {
               setSelectedThread({ kind: "order", id: orderId });
               setActiveTab("inquiries");
             }}
+            focusOrderId={focusOrderId}
+            onFocusOrderHandled={() => setFocusOrderId(null)}
             onReload={reloadAll}
             loading={!ordersLoaded}
           />
@@ -603,6 +620,7 @@ export default function AdminPage() {
             loading={loading || inquiriesLoading}
             onReload={reloadAll}
             onOpenPaymentVerify={setPaymentVerifyOrder}
+            onOpenOrderInTracker={handleOpenOrderInTracker}
           />
         )}
       </main>

@@ -14,7 +14,7 @@ import {
   uploads,
   type QuotationHistoryEntry,
 } from "@/lib/db/schema";
-import { EMPTY_METRICS } from "@/components/admin/types";
+import { EMPTY_METRICS, getQuotationDisplayStatus } from "@/components/admin/types";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { requireAdmin } from "@/lib/auth/server";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
@@ -224,6 +224,22 @@ export async function getAdminOverviewAction() {
       return { status, count: row?.count || 0, revenue: Number(row?.revenue || 0) };
     });
 
+    const recentQuoteIds = recentQuotes.map((q) => q.id);
+    const recentQuoteOrders =
+      recentQuoteIds.length > 0
+        ? await db
+            .select({ id: orders.id, quotationId: orders.quotationId, status: orders.status })
+            .from(orders)
+            .where(
+              or(inArray(orders.quotationId, recentQuoteIds), inArray(orders.id, recentQuoteIds))
+            )
+        : [];
+    const recentOrderByQuoteId = new Map<string, (typeof recentQuoteOrders)[number]>();
+    for (const o of recentQuoteOrders) {
+      if (o.quotationId) recentOrderByQuoteId.set(o.quotationId, o);
+      if (!recentOrderByQuoteId.has(o.id)) recentOrderByQuoteId.set(o.id, o);
+    }
+
     const recentActivity = [
       ...recentOrders.map((o) => ({
         id: `ord-${o.id}`,
@@ -239,7 +255,7 @@ export async function getAdminOverviewAction() {
         kind: "quotation" as const,
         title: q.id,
         subtitle: q.company ? `${q.customerName} · ${q.company}` : q.customerName,
-        status: q.status,
+        status: getQuotationDisplayStatus(q, recentOrderByQuoteId.get(q.id)),
         timestamp: q.updatedAt.toISOString(),
         tab: "quotations" as const,
       })),

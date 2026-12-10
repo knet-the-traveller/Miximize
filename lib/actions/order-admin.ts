@@ -197,11 +197,24 @@ export async function updateOrderStatusAction(data: {
     });
     if (!order) return { success: false, error: "Order not found." };
 
+    if (order.status === "Archive") {
+      return {
+        success: false,
+        error: "Restore this order first to edit it",
+      };
+    }
+
+    if (order.status === "Completion") {
+      return {
+        success: false,
+        error:
+          "Completed orders cannot have their status updated directly. Use Verify Payment or Archive instead.",
+      };
+    }
+
     if (
       parsed.data.status === "Archive" &&
-      order.status !== "Completion" &&
-      order.status !== "Cancelled" &&
-      order.status !== "Archive"
+      order.status !== "Cancelled"
     ) {
       return {
         success: false,

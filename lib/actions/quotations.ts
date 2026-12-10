@@ -29,6 +29,7 @@ import {
   sweepExpiredAndDeclinedQuotations,
 } from "@/lib/chat-media";
 import { formatPHP } from "@/lib/utils";
+import { getOrderCompletionDate } from "@/components/admin/types";
 import { generateNextOrderId, getEstimatedShippingFee } from "./order-helpers";
 
 const QUOTATION_ID_REGEX = /^[A-Z0-9][A-Z0-9_-]{2,49}$/i;
@@ -156,10 +157,39 @@ export async function getQuotationsAction(options?: { clientOnly?: boolean }) {
     await sweepExpiredAndDeclinedQuotations().catch(() => 0);
 
     if (isStaff) {
-      const results = await db.query.quotations.findMany({
-        orderBy: [desc(quotations.createdAt)],
-      });
-      return { success: true, quotations: results };
+      const [results, orderRows] = await Promise.all([
+        db.query.quotations.findMany({
+          orderBy: [desc(quotations.createdAt)],
+        }),
+        db
+          .select({
+            id: orders.id,
+            quotationId: orders.quotationId,
+            status: orders.status,
+            history: orders.history,
+            updatedAt: orders.updatedAt,
+          })
+          .from(orders),
+      ]);
+
+      const orderByQuoteId = new Map<string, (typeof orderRows)[number]>();
+      for (const o of orderRows) {
+        if (o.quotationId) orderByQuoteId.set(o.quotationId, o);
+        if (!orderByQuoteId.has(o.id)) orderByQuoteId.set(o.id, o);
+      }
+
+      return {
+        success: true,
+        quotations: results.map((q) => {
+          const linked = orderByQuoteId.get(q.id) || null;
+          return {
+            ...q,
+            orderId: linked?.id || null,
+            orderStatus: linked?.status || null,
+            orderCompletedAt: getOrderCompletionDate(linked),
+          };
+        }),
+      };
     }
 
     const { quotationIds } = await getGrantedClientRequests();
@@ -200,7 +230,7 @@ export async function getQuotationByIdAction(id: string, _accessToken?: string |
       }),
       db.query.orders.findFirst({
         where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
-        columns: { id: true, status: true },
+        columns: { id: true, status: true, history: true, updatedAt: true },
       }),
     ]);
 
@@ -224,6 +254,7 @@ export async function getQuotationByIdAction(id: string, _accessToken?: string |
         accessToken: generateAccessToken("quotation", q.id),
         orderId: linkedOrder?.id || null,
         orderStatus: linkedOrder?.status || null,
+        orderCompletedAt: getOrderCompletionDate(linkedOrder),
         orderAccessToken: linkedOrder ? generateAccessToken("order", linkedOrder.id) : null,
       },
     };
@@ -797,7 +828,7 @@ export async function declineQuoteForRevisionAction(input: {
       }),
       db.query.orders.findFirst({
         where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
-        columns: { id: true, status: true },
+        columns: { id: true, status: true, history: true, updatedAt: true },
       }),
     ]);
 
@@ -920,6 +951,7 @@ export async function declineQuoteForRevisionAction(input: {
         ...updated,
         orderId: linkedOrder?.id || null,
         orderStatus: linkedOrder?.status || null,
+        orderCompletedAt: getOrderCompletionDate(linkedOrder),
         orderAccessToken: linkedOrder ? generateAccessToken("order", linkedOrder.id) : null,
       },
       linkedOrderId: activeLinkedOrderId,
@@ -962,7 +994,7 @@ export async function retryBuyerQuoteNotificationAction(input: {
       }),
       db.query.orders.findFirst({
         where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
-        columns: { id: true, status: true },
+        columns: { id: true, status: true, history: true, updatedAt: true },
       }),
     ]);
 

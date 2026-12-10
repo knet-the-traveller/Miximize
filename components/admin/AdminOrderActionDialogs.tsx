@@ -45,7 +45,7 @@ export function AdminPaymentVerifyDialog({
     if (confirmingPayment) return;
     setConfirmingPayment(true);
     const pendingPayment = order.payments?.find((p: any) => p.status === "Pending");
-    const paymentId = pendingPayment?.id || order.payments?.[0]?.id || "";
+    const paymentId = pendingPayment?.id || "";
     const expectedRef = pendingPayment ? pendingPayment.referenceNumber || "" : undefined;
     const res = await confirmOrderPaymentAction(paymentId, order.id, expectedRef);
     setConfirmingPayment(false);
@@ -60,6 +60,12 @@ export function AdminPaymentVerifyDialog({
           message: chatMessage,
         });
       }
+      broadcastClientRealtime({
+        type: "entity_updated",
+        domain: "order",
+        entityId: order.id,
+        action: "payment_verified",
+      });
       if ((res as any).notificationFailed && (res as any).notificationRetryPayload) {
         const retryPayload = (res as any).notificationRetryPayload;
         toast.warning("Payment verified, but the customer notification failed", {

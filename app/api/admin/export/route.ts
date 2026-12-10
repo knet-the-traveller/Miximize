@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { quotations, orders } from "@/lib/db/schema";
 import { getSessionProfile } from "@/lib/auth/server";
 import { formatEventType } from "@/lib/utils";
-import { getAdminStatusLabel } from "@/components/admin/types";
+import { getAdminStatusLabel, getQuotationDisplayStatus } from "@/components/admin/types";
 
 function escapeCsvCell(value: any): string {
   if (value === null || value === undefined) return '""';
@@ -29,9 +29,20 @@ export async function GET(req: Request) {
     const type = searchParams.get("type") || "quotations";
 
     if (type === "quotations") {
-      const quotesList = process.env.DATABASE_URL
-        ? await db.query.quotations.findMany({ orderBy: [desc(quotations.createdAt)] })
-        : [];
+      const [quotesList, linkedOrdersList] = process.env.DATABASE_URL
+        ? await Promise.all([
+            db.query.quotations.findMany({ orderBy: [desc(quotations.createdAt)] }),
+            db
+              .select({ id: orders.id, quotationId: orders.quotationId, status: orders.status })
+              .from(orders),
+          ])
+        : [[], []];
+
+      const orderByQuoteId = new Map<string, (typeof linkedOrdersList)[number]>();
+      for (const o of linkedOrdersList) {
+        if (o.quotationId) orderByQuoteId.set(o.quotationId, o);
+        if (!orderByQuoteId.has(o.id)) orderByQuoteId.set(o.id, o);
+      }
 
       const headers = [
         "Quotation ID",
@@ -55,6 +66,7 @@ export async function GET(req: Request) {
           .map((i: any) => formatEventType(i.eventType, i.eventTypeOther))
           .join("; ");
         const count = q.items?.length || 0;
+        const displayStatus = getQuotationDisplayStatus(q, orderByQuoteId.get(q.id));
 
         return [
           escapeCsvCell(q.id),
@@ -63,7 +75,7 @@ export async function GET(req: Request) {
           escapeCsvCell(q.company),
           escapeCsvCell(q.email),
           escapeCsvCell(q.phone),
-          escapeCsvCell(q.status),
+          escapeCsvCell(displayStatus),
           escapeCsvCell(events),
           escapeCsvCell(count),
           escapeCsvCell(q.estimatedTotal),
