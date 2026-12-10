@@ -14,7 +14,10 @@ import {
 } from "@/lib/db/schema";
 import { submitQuotationRequestSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
-import { generateAccessToken, grantClientRequestAccess } from "@/lib/auth/client-token";
+import {
+  generateAccessToken,
+  grantMultipleClientRequests,
+} from "@/lib/auth/client-token";
 import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib/products";
 import { isTrustedCloudinaryUrl, isTrustedUploadUrl } from "@/lib/upload-validation";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
@@ -164,11 +167,15 @@ export async function confirmDirectOrderAction(formData: any) {
       subtotal: Number(item.estimatedSubtotal),
     }));
 
+    const normalizedEmail = data.email.trim().toLowerCase();
+    // Customers do not have accounts/logins; never stamp a staff session ID on guest orders.
+    const customerProfileId: string | null = null;
+
     const insertInquiryValues = (refNo: string) => ({
       referenceNo: refNo,
-      customerId: user?.id || null,
+      customerId: customerProfileId,
       customerName: data.customerName,
-      email: data.email.toLowerCase(),
+      email: normalizedEmail,
       phone: data.phone,
       subject: `Order ${orderId} (${quoteId})`,
       message: `Confirmed order for ${authoritativeItems.length} customized item${authoritativeItems.length === 1 ? "" : "s"}.`,
@@ -208,10 +215,10 @@ export async function confirmDirectOrderAction(formData: any) {
       await db.insert(quotations).values({
         id: quoteId,
         inquiryId: inquiry.id,
-        customerId: user?.id || null,
+        customerId: customerProfileId,
         customerName: data.customerName,
         company: data.company || "",
-        email: data.email.toLowerCase(),
+        email: normalizedEmail,
         phone: data.phone,
         shippingStreet: data.shippingStreet,
         shippingCity: data.shippingCity,
@@ -246,10 +253,10 @@ export async function confirmDirectOrderAction(formData: any) {
       await db.insert(orders).values({
         id: orderId,
         quotationId: quoteId,
-        customerId: user?.id || null,
+        customerId: customerProfileId,
         customerName: data.customerName,
         company: data.company || "",
-        email: data.email.toLowerCase(),
+        email: normalizedEmail,
         phone: data.phone,
         shippingStreet: data.shippingStreet,
         shippingCity: data.shippingCity,
@@ -379,7 +386,10 @@ export async function confirmDirectOrderAction(formData: any) {
       throw error;
     }
 
-    await grantClientRequestAccess("order", orderId);
+    await grantMultipleClientRequests([
+      { kind: "order", id: orderId },
+      { kind: "quotation", id: quoteId },
+    ]);
     await publishEntityUpdate("order", orderId, "order_created");
     await publishEntityUpdate("quotation", quoteId, "quotation_created");
 

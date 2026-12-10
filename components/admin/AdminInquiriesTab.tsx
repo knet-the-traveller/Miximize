@@ -4,11 +4,19 @@ import React, { useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate } from "@/lib/utils";
-import { replyToInquiryAction } from "@/lib/actions/admin";
+import {
+  replyToInquiryAction,
+  retryQuotationNotificationAction,
+} from "@/lib/actions/admin";
 import { sendQuotationMessageAction } from "@/lib/actions/quotations";
 import { sendOrderMessageAction } from "@/lib/actions/orders";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
 import { OrderNudgeButton } from "@/components/chat/OrderNudgeButton";
+import {
+  QuotationDetailModal,
+  type AdminQuoteDeclinedResult,
+  type AdminQuotePricedResult,
+} from "@/components/quotations/QuotationDetailModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
 import { getAdminStatusLabel, type SelectedThread } from "./types";
@@ -21,6 +29,9 @@ interface AdminInquiriesTabProps {
   selectedThread: SelectedThread | null;
   setSelectedThread: React.Dispatch<React.SetStateAction<SelectedThread | null>>;
   ordersList: any[];
+  setOrdersList?: React.Dispatch<React.SetStateAction<any[]>>;
+  quotationsList?: any[];
+  setQuotationsList?: React.Dispatch<React.SetStateAction<any[]>>;
   inquiriesList: any[];
   setInquiriesList: React.Dispatch<React.SetStateAction<any[]>>;
   loading: boolean;
@@ -36,6 +47,9 @@ export function AdminInquiriesTab({
   selectedThread,
   setSelectedThread,
   ordersList,
+  setOrdersList,
+  quotationsList = [],
+  setQuotationsList,
   inquiriesList,
   setInquiriesList,
   loading,
@@ -44,6 +58,237 @@ export function AdminInquiriesTab({
 }: AdminInquiriesTabProps) {
   const [activeInquiryDialog, setActiveInquiryDialog] = useState<any | null>(null);
   const [inquiryReply, setInquiryReply] = useState("");
+  const [openQuoteModalId, setOpenQuoteModalId] = useState<string | null>(null);
+
+  const syncQuoteNotificationInInquiries = (params: {
+    quotation: any;
+    linkedOrderId?: string | null;
+    orderChatMessage?: any | null;
+    quotationChatMessage?: any | null;
+    nextStatus?: string;
+    grandTotal?: string | number;
+  }) => {
+    const {
+      quotation,
+      linkedOrderId,
+      orderChatMessage,
+      quotationChatMessage,
+      nextStatus,
+      grandTotal,
+    } = params;
+
+    if (linkedOrderId && orderChatMessage?.id) {
+      setOrderThreads((prev) => {
+        const updated = prev.map((t) => {
+          if (t.id !== linkedOrderId) return t;
+          const existing = Array.isArray(t.messages) ? t.messages : [];
+          if (existing.some((m: any) => m.id === orderChatMessage.id)) return t;
+          return {
+            ...t,
+            ...(nextStatus ? { status: nextStatus } : {}),
+            ...(grandTotal !== undefined ? { grandTotal: String(grandTotal) } : {}),
+            messages: [...existing, orderChatMessage],
+            lastActivityAt: orderChatMessage.createdAt,
+          };
+        });
+        return updated.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
+      });
+      broadcastClientRealtime({
+        type: "chat_message",
+        kind: "order",
+        entityId: linkedOrderId,
+        message: orderChatMessage,
+      });
+      if (quotationChatMessage?.id) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "quotation",
+          entityId: quotation.id,
+          message: quotationChatMessage,
+        });
+      }
+      return;
+    }
+
+    if (quotationChatMessage?.id) {
+      setQuotationThreads((prev) => {
+        let found = false;
+        const updated = prev.map((t) => {
+          if (t.id !== quotation.id) return t;
+          found = true;
+          const existing = Array.isArray(t.messages) ? t.messages : [];
+          if (existing.some((m: any) => m.id === quotationChatMessage.id)) return t;
+          return {
+            ...t,
+            ...(nextStatus ? { status: nextStatus } : {}),
+            ...(grandTotal !== undefined ? { grandTotal: String(grandTotal) } : {}),
+            messages: [...existing, quotationChatMessage],
+            lastActivityAt: quotationChatMessage.createdAt,
+          };
+        });
+        const nextList = found
+          ? updated
+          : [
+              ...updated,
+              {
+                kind: "quotation" as const,
+                id: quotation.id,
+                customerName: quotation.customerName,
+                company: quotation.company,
+                email: quotation.email,
+                status: nextStatus || quotation.status,
+                grandTotal:
+                  grandTotal !== undefined
+                    ? String(grandTotal)
+                    : quotation.adminGrandTotal || quotation.estimatedTotal,
+                messages: [quotationChatMessage],
+                referenceImages: [],
+                lastActivityAt: quotationChatMessage.createdAt,
+              },
+            ];
+        return nextList.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
+      });
+      broadcastClientRealtime({
+        type: "chat_message",
+        kind: "quotation",
+        entityId: quotation.id,
+        message: quotationChatMessage,
+      });
+    }
+  };
+
+  const handleAdminQuotePricedFromChat = (result: AdminQuotePricedResult) => {
+    const q = result.quotation;
+    setQuotationsList?.((prev) => prev.map((item) => (item.id === q.id ? { ...item, ...q } : item)));
+    setOrdersList?.((prev) =>
+      prev.map((o) =>
+        o.quotationId === q.id || o.id === q.id
+          ? {
+              ...o,
+              subtotal: String(result.subtotal),
+              shippingFee: String(result.shippingFee),
+              grandTotal: String(result.grandTotal),
+              ...(result.estimatedDelivery ? { estimatedDelivery: result.estimatedDelivery } : {}),
+            }
+          : o
+      )
+    );
+    syncQuoteNotificationInInquiries({
+      quotation: q,
+      linkedOrderId: result.linkedOrderId,
+      orderChatMessage: result.orderChatMessage,
+      quotationChatMessage: result.quotationChatMessage,
+      nextStatus: q.status,
+      grandTotal: result.grandTotal,
+    });
+    if (result.notificationFailed && result.notificationRetryPayload) {
+      const retryPayload = result.notificationRetryPayload;
+      toast.warning("Quote sent, but the customer notification failed", {
+        action: {
+          label: "Retry",
+          onClick: async () => {
+            const retryRes = await retryQuotationNotificationAction(retryPayload);
+            if (retryRes.success) {
+              syncQuoteNotificationInInquiries({
+                quotation: q,
+                linkedOrderId: retryRes.linkedOrderId,
+                orderChatMessage: retryRes.orderChatMessage,
+                quotationChatMessage: retryRes.quotationChatMessage,
+                nextStatus: q.status,
+                grandTotal: result.grandTotal,
+              });
+              toast.success("Customer notification sent.");
+            } else {
+              toast.error(retryRes.error || "Failed to send customer notification.");
+            }
+          },
+        },
+      });
+    } else {
+      toast.success(`Quotation ${q.id} pricing submitted!`);
+    }
+    broadcastClientRealtime({
+      type: "entity_updated",
+      domain: "quotation",
+      entityId: q.id,
+      action: "quotation_priced",
+    });
+    void onReload();
+  };
+
+  const handleAdminQuoteDeclinedFromChat = (result: AdminQuoteDeclinedResult) => {
+    const q = result.quotation;
+    setQuotationsList?.((prev) => prev.map((item) => (item.id === q.id ? { ...item, ...q } : item)));
+    if (result.cancelledOrders.length > 0) {
+      const cancelledById = new Map(result.cancelledOrders.map((o) => [o.id, o]));
+      setOrdersList?.((prev) =>
+        prev.map((o) => {
+          const matched = cancelledById.get(o.id);
+          return matched
+            ? {
+                ...o,
+                status: matched.status,
+                history: matched.history ?? o.history,
+                updatedAt: matched.updatedAt ?? o.updatedAt,
+              }
+            : o;
+        })
+      );
+    }
+    if (result.orderChatMessages.length > 0) {
+      for (const entry of result.orderChatMessages) {
+        syncQuoteNotificationInInquiries({
+          quotation: q,
+          linkedOrderId: entry.orderId,
+          orderChatMessage: entry.message,
+          quotationChatMessage: result.quotationChatMessage,
+          nextStatus: "Cancelled",
+        });
+      }
+    } else if (result.quotationChatMessage) {
+      syncQuoteNotificationInInquiries({
+        quotation: q,
+        quotationChatMessage: result.quotationChatMessage,
+        nextStatus: "Declined",
+      });
+    }
+    if (result.notificationFailed && result.notificationRetryPayload) {
+      const retryPayload = result.notificationRetryPayload;
+      toast.warning("Quotation declined, but the customer notification failed", {
+        action: {
+          label: "Retry",
+          onClick: async () => {
+            const retryRes = await retryQuotationNotificationAction(retryPayload);
+            if (retryRes.success) {
+              syncQuoteNotificationInInquiries({
+                quotation: q,
+                linkedOrderId: retryRes.linkedOrderId,
+                orderChatMessage: retryRes.orderChatMessage,
+                quotationChatMessage: retryRes.quotationChatMessage,
+                nextStatus: "Declined",
+              });
+              toast.success("Customer notification sent.");
+            } else {
+              toast.error(retryRes.error || "Failed to send customer notification.");
+            }
+          },
+        },
+      });
+    } else {
+      toast.success("Quotation declined.");
+    }
+    broadcastClientRealtime({
+      type: "entity_updated",
+      domain: "quotation",
+      entityId: q.id,
+      action: "quotation_declined",
+    });
+    void onReload();
+  };
 
   const handleSendThreadMessage = async (
     kind: "order" | "quotation",
@@ -384,6 +629,7 @@ export function AdminInquiriesTab({
                   maxListHeightClass="max-h-[360px]"
                   placeholder={`Reply or send an image to ${activeThread.customerName} on ${activeThread.id}...`}
                   emptyText="No messages in this thread yet. Send a message or image below to reach the customer."
+                  onOpenQuotation={(quotationId) => setOpenQuoteModalId(quotationId)}
                   onSendMessage={(msgBody, attachments) =>
                     handleSendThreadMessage(
                       activeThread.kind,
@@ -518,6 +764,17 @@ export function AdminInquiriesTab({
             </div>
           </div>
         </div>
+      )}
+      {openQuoteModalId && (
+        <QuotationDetailModal
+          role="admin"
+          quotationId={openQuoteModalId}
+          initialQuote={quotationsList.find((q) => q.id === openQuoteModalId) || null}
+          initialMode="view"
+          onClose={() => setOpenQuoteModalId(null)}
+          onAdminQuotePriced={handleAdminQuotePricedFromChat}
+          onAdminQuoteDeclined={handleAdminQuoteDeclinedFromChat}
+        />
       )}
     </div>
   );

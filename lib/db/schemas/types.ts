@@ -153,6 +153,30 @@ export interface QuotationItemRecord {
   adminSubtotal?: string | null;
 }
 
+export interface QuotationHistoryItemSnapshot {
+  itemId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: string;
+  subtotal: string;
+}
+
+export interface QuotationHistoryEntry {
+  action: "quoted" | "revised" | "accepted" | "revision_requested" | "declined";
+  status: QuotationStatus;
+  actorRole: "admin" | "customer";
+  actorName?: string | null;
+  note?: string | null;
+  subtotal?: string | null;
+  shippingFee?: string | null;
+  discount?: string | null;
+  grandTotal?: string | null;
+  validUntil?: string | null;
+  estimatedDelivery?: string | null;
+  itemPricings?: QuotationHistoryItemSnapshot[];
+  createdAt: string;
+}
+
 export interface OrderCustomerReview {
   rating: number;
   comment: string;

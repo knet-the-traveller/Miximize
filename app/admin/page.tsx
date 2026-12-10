@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { toast } from "sonner";
 import {
   LayoutDashboard,
   FileSpreadsheet,
@@ -79,6 +80,7 @@ export default function AdminPage() {
   const loadedResourcesRef = useRef<Set<string>>(new Set());
   const loadingResourcesRef = useRef<Set<string>>(new Set());
   const refreshSeqRef = useRef<number>(0);
+  const recentToastRef = useRef<Map<string, number>>(new Map());
   const lastLocalRefreshAtRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -348,6 +350,27 @@ export default function AdminPage() {
       };
 
       if (payload.type === "entity_updated") {
+        const entityId = payload.entityId ? String(payload.entityId).trim() : "";
+        if (
+          payload.domain === "quotation" &&
+          entityId &&
+          (payload.action === "quotation_accepted" || payload.action === "revision_requested")
+        ) {
+          const toastKey = `${payload.action}:${entityId}`;
+          const now = Date.now();
+          const lastShown = recentToastRef.current.get(toastKey) || 0;
+          if (now - lastShown > 4000) {
+            recentToastRef.current.set(toastKey, now);
+            if (payload.action === "quotation_accepted") {
+              toast.success(`Customer accepted ${entityId}`);
+            } else {
+              toast.info(`Customer requested a revision on ${entityId}`);
+            }
+          }
+          scheduleDomainRefresh("all");
+          return;
+        }
+
         const domain =
           payload.domain === "order" ||
           payload.domain === "quotation" ||
@@ -369,6 +392,7 @@ export default function AdminPage() {
 
       if (!payload?.message?.id || !payload?.entityId) return;
       const targetId = String(payload.entityId).trim().toUpperCase();
+      const isCustomerMessage = payload.message.senderRole === "customer";
       if (payload.kind === "order") {
         if (!knownOrderIdsRef.current.has(targetId)) {
           scheduleDomainRefresh("order");
@@ -394,6 +418,9 @@ export default function AdminPage() {
           });
         }
       }
+      if (isCustomerMessage) {
+        scheduleDomainRefresh("inquiry");
+      }
     },
     [scheduleDomainRefresh]
   );
@@ -407,6 +434,7 @@ export default function AdminPage() {
     channelName: "private-admin",
     logLabel: "Admin",
     onEvent: handleRealtimePayload,
+    onBroadcast: handleRealtimePayload,
     onReconnect: handleRealtimeSyncAll,
     onVisibilitySync: handleRealtimeSyncAll,
     onStateChange: setRealtimeState,
@@ -496,6 +524,8 @@ export default function AdminPage() {
             quotationsList={quotationsList}
             setQuotationsList={setQuotationsList}
             setOrdersList={setOrdersList}
+            setOrderThreads={setOrderThreads}
+            setQuotationThreads={setQuotationThreads}
             onLinkedOrdersCancelled={(cancelledOrders) => {
               if (!ordersLoaded && cancelledOrders.length > 0) {
                 setMetrics((prev) => ({
@@ -565,6 +595,9 @@ export default function AdminPage() {
             selectedThread={selectedThread}
             setSelectedThread={setSelectedThread}
             ordersList={ordersList}
+            setOrdersList={setOrdersList}
+            quotationsList={quotationsList}
+            setQuotationsList={setQuotationsList}
             inquiriesList={inquiriesList}
             setInquiriesList={setInquiriesList}
             loading={loading || inquiriesLoading}

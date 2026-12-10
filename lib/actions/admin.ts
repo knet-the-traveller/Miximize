@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   faqs,
@@ -12,11 +12,14 @@ import {
   quotationMessages,
   quotations,
   uploads,
+  type QuotationHistoryEntry,
 } from "@/lib/db/schema";
 import { EMPTY_METRICS } from "@/components/admin/types";
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { requireAdmin } from "@/lib/auth/server";
-import { publishEntityUpdate } from "@/lib/chat-events";
+import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
+import { generateAccessToken } from "@/lib/auth/client-token";
+import { formatDate, formatPHP } from "@/lib/utils";
 import {
   collectItemUploadIds,
   extractReferenceImagesFromItems,
@@ -62,6 +65,7 @@ export async function getAdminOverviewAction() {
       orderStatusRows,
       inquiryAggRows,
       chatAggRows,
+      quoteChatAggRows,
       adminCountRows,
       persistedMetrics,
       recentOrders,
@@ -98,6 +102,11 @@ export async function getAdminOverviewAction() {
           activeChatOrderCount: sql<number>`count(distinct ${orderMessages.orderId}) filter (where ${orderMessages.senderRole} = 'customer')::int`,
         })
         .from(orderMessages),
+      db
+        .select({
+          activeChatQuoteCount: sql<number>`count(distinct ${quotationMessages.quotationId}) filter (where ${quotationMessages.senderRole} = 'customer' and ${quotationMessages.quotationId} not in (select ${orders.quotationId} from ${orders}))::int`,
+        })
+        .from(quotationMessages),
       db
         .select({
           adminsCount: sql<number>`count(*)::int`,
@@ -202,9 +211,12 @@ export async function getAdminOverviewAction() {
     const closedQuotes = acceptedQuotesCount + declinedQuotesCount + expiredQuotesCount;
     const conversionRate = closedQuotes > 0 ? Math.round((acceptedQuotesCount / closedQuotes) * 100) : 0;
 
+    const activeCustomerChatCount =
+      (chatAggRows[0]?.activeChatOrderCount || 0) +
+      (quoteChatAggRows[0]?.activeChatQuoteCount || 0);
     const openInquiries = Math.max(
       inquiryAggRows[0]?.openInquiryCount || 0,
-      chatAggRows[0]?.activeChatOrderCount || 0
+      activeCustomerChatCount
     );
 
     const orderPipeline = ACTIVE_PIPELINE_STAGES.map((status) => {
@@ -278,6 +290,163 @@ export async function getAdminOverviewAction() {
   }
 }
 
+const LEGACY_DEFAULT_QUOTE_NOTE_REGEX =
+  /^special corporate volume package discount applied\.?$/i;
+
+function sanitizeCustomQuoteNote(note: string | undefined | null): string {
+  const trimmed = (note || "").trim();
+  if (!trimmed || LEGACY_DEFAULT_QUOTE_NOTE_REGEX.test(trimmed)) return "";
+  return trimmed;
+}
+
+function buildQuotationUpdateChatBody(params: {
+  quotationId: string;
+  isRevision: boolean;
+  customNote?: string;
+  items: Array<{ productName?: string; quantity?: number }>;
+  grandTotal: number;
+  discount: number;
+  validUntil?: Date | string | null;
+}): string {
+  const lines: string[] = [
+    params.isRevision
+      ? `Quote update: We sent a revised price quote for ${params.quotationId}.`
+      : `Quote update: Your formal price quote for ${params.quotationId} is ready.`,
+  ];
+
+  const cleanNote = sanitizeCustomQuoteNote(params.customNote);
+  if (cleanNote) {
+    lines.push(cleanNote);
+  }
+
+  if (Array.isArray(params.items) && params.items.length > 0) {
+    const firstItem = params.items[0];
+    const itemName = firstItem?.productName?.trim() || "Custom Package";
+    const itemQty = Number(firstItem?.quantity || 1);
+    const extraCount = params.items.length - 1;
+    lines.push(
+      `Items: ${itemName} (Qty: ${itemQty})${
+        extraCount > 0 ? ` (+${extraCount} more items)` : ""
+      }`
+    );
+  }
+
+  lines.push(`Total: ${formatPHP(params.grandTotal)}`);
+
+  if (Number(params.discount) > 0) {
+    lines.push(`Discount: ${formatPHP(params.discount)}`);
+  }
+
+  if (params.validUntil) {
+    lines.push(`Valid until: ${formatDate(params.validUntil)}`);
+  }
+
+  lines.push("Please review and accept or request a revision.");
+  lines.push(
+    `View quotation: /quotations/${params.quotationId}?access=${generateAccessToken(
+      "quotation",
+      params.quotationId
+    )}`
+  );
+
+  return lines.join("\n").slice(0, 2000);
+}
+
+/**
+ * Retries sending a quotation update/decline chat notification if the initial notification failed.
+ */
+export async function retryQuotationNotificationAction(input: {
+  quotationId: string;
+  orderId?: string | null;
+  body: string;
+}) {
+  try {
+    const actor = await requireAdmin();
+    const quotationId = (input.quotationId || "").trim();
+    const body = (input.body || "").trim().slice(0, 2000);
+
+    if (!quotationId || !body) {
+      return { success: false, error: "Invalid notification payload." };
+    }
+
+    const quote = await db.query.quotations.findFirst({
+      where: eq(quotations.id, quotationId),
+      columns: { id: true },
+    });
+    if (!quote) {
+      return { success: false, error: "Quotation not found." };
+    }
+
+    const linkedOrder = input.orderId
+      ? await db.query.orders.findFirst({
+          where: eq(orders.id, input.orderId.trim()),
+          columns: { id: true },
+        })
+      : await db.query.orders.findFirst({
+          where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
+          columns: { id: true },
+        });
+
+    const [createdQuoteMsg] = await db
+      .insert(quotationMessages)
+      .values({
+        quotationId,
+        senderProfileId: actor.id,
+        senderRole: "admin",
+        body,
+        attachments: [],
+      })
+      .returning();
+
+    if (!createdQuoteMsg) {
+      return { success: false, error: "Failed to create quotation notification message." };
+    }
+
+    await publishChatMessage({
+      kind: "quotation",
+      entityId: quotationId,
+      message: createdQuoteMsg,
+    });
+
+    let createdOrderMsg: typeof orderMessages.$inferSelect | null = null;
+    if (linkedOrder) {
+      const [orderMsg] = await db
+        .insert(orderMessages)
+        .values({
+          orderId: linkedOrder.id,
+          senderProfileId: actor.id,
+          senderRole: "admin",
+          body,
+          attachments: [],
+        })
+        .returning();
+
+      if (!orderMsg) {
+        return { success: false, error: "Failed to create order notification message." };
+      }
+
+      createdOrderMsg = orderMsg;
+      await publishChatMessage({
+        kind: "order",
+        entityId: linkedOrder.id,
+        message: orderMsg,
+      });
+    }
+
+    return {
+      success: true,
+      quotationChatMessage: createdQuoteMsg,
+      orderChatMessage: createdOrderMsg,
+      linkedOrderId: linkedOrder?.id || null,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to retry customer notification.",
+    };
+  }
+}
+
 /**
  * Admin responds to a quotation request with formal pricing.
  */
@@ -288,7 +457,7 @@ export async function respondToQuotationAction(formData: any) {
   }
 
   try {
-    await requireAdmin();
+    const actor = await requireAdmin();
     const data = parsed.data;
     const validUntil = new Date(Date.now() + data.validUntilDays * 24 * 60 * 60 * 1000);
 
@@ -315,25 +484,109 @@ export async function respondToQuotationAction(formData: any) {
     });
 
     const deliveryValue = data.estimatedDelivery?.trim() || null;
+    const cleanAdminNotes = sanitizeCustomQuoteNote(data.adminNotes);
+    const nextStatus = existing.status === "Accepted" ? "Accepted" : "Quoted";
+
+    const itemsChanged = (existing.items || []).some((item) => {
+      const match = pricingMap.get(item.id);
+      if (!match) return false;
+      return (
+        Number(item.adminUnitPrice ?? NaN) !== Number(match.adminUnitPrice) ||
+        Number(item.adminSubtotal ?? NaN) !== Number(match.adminSubtotal)
+      );
+    });
+    const totalsChanged =
+      Number(existing.adminSubtotal ?? NaN) !== Number(data.adminSubtotal) ||
+      Number(existing.adminShippingFee ?? NaN) !== Number(data.adminShippingFee) ||
+      Number(existing.adminDiscount ?? NaN) !== Number(data.adminDiscount) ||
+      Number(existing.adminGrandTotal ?? NaN) !== Number(data.adminGrandTotal);
+    const notesChanged = sanitizeCustomQuoteNote(existing.adminNotes) !== cleanAdminNotes;
+    const deliveryChanged = (existing.estimatedDelivery || "").trim() !== (deliveryValue || "");
+    const statusChanged = existing.status !== nextStatus;
+    const hasChanges =
+      statusChanged || itemsChanged || totalsChanged || notesChanged || deliveryChanged;
+
+    const now = new Date();
+    const isRevision =
+      existing.status === "Revision Requested" || existing.status === "Quoted";
+    const existingHistory: QuotationHistoryEntry[] = Array.isArray(existing.history)
+      ? [...existing.history]
+      : [];
+
+    // Preserve previous pricing snapshot if an older quote was priced before history tracking existed
+    const hasPriorPricingEntry = existingHistory.some(
+      (entry) => entry.action === "quoted" || entry.action === "revised"
+    );
+    if (isRevision && existing.adminGrandTotal && !hasPriorPricingEntry) {
+      existingHistory.push({
+        action: "quoted",
+        status: "Quoted",
+        actorRole: "admin",
+        actorName: "Miximize Marketing",
+        note: sanitizeCustomQuoteNote(existing.adminNotes) || null,
+        subtotal: existing.adminSubtotal || existing.estimatedTotal,
+        shippingFee: existing.adminShippingFee ?? "0",
+        discount: existing.adminDiscount ?? "0",
+        grandTotal: existing.adminGrandTotal,
+        validUntil: existing.validUntil ? new Date(existing.validUntil).toISOString() : null,
+        estimatedDelivery: existing.estimatedDelivery || null,
+        itemPricings: (existing.items || []).map((item) => ({
+          itemId: item.id,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: String(item.adminUnitPrice || item.estimatedUnitPrice || "0"),
+          subtotal: String(item.adminSubtotal || item.estimatedSubtotal || "0"),
+        })),
+        createdAt: existing.updatedAt ? new Date(existing.updatedAt).toISOString() : now.toISOString(),
+      });
+    }
+
+    const nextHistory: QuotationHistoryEntry[] = hasChanges
+      ? [
+          ...existingHistory,
+          {
+            action: isRevision ? "revised" : "quoted",
+            status: nextStatus,
+            actorRole: "admin",
+            actorName: actor.fullName || actor.email || "Miximize Marketing",
+            note: cleanAdminNotes || null,
+            subtotal: String(data.adminSubtotal),
+            shippingFee: String(data.adminShippingFee),
+            discount: String(data.adminDiscount),
+            grandTotal: String(data.adminGrandTotal),
+            validUntil: validUntil.toISOString(),
+            estimatedDelivery: deliveryValue,
+            itemPricings: updatedItems.map((item) => ({
+              itemId: item.id,
+              productName: item.productName,
+              quantity: item.quantity,
+              unitPrice: String(item.adminUnitPrice || item.estimatedUnitPrice || "0"),
+              subtotal: String(item.adminSubtotal || item.estimatedSubtotal || "0"),
+            })),
+            createdAt: now.toISOString(),
+          },
+        ]
+      : existingHistory;
 
     await db
       .update(quotations)
       .set({
-        status: existing.status === "Accepted" ? "Accepted" : "Quoted",
+        status: nextStatus,
         items: updatedItems,
         adminSubtotal: String(data.adminSubtotal),
         adminShippingFee: String(data.adminShippingFee),
         adminDiscount: String(data.adminDiscount),
         adminGrandTotal: String(data.adminGrandTotal),
-        adminNotes: data.adminNotes,
+        adminNotes: cleanAdminNotes,
+        history: nextHistory,
         estimatedDelivery: deliveryValue,
         validUntil,
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(eq(quotations.id, data.quotationId));
 
     const linkedOrder = await db.query.orders.findFirst({
-      where: eq(orders.quotationId, data.quotationId),
+      where: or(eq(orders.quotationId, data.quotationId), eq(orders.id, data.quotationId)),
       with: { invoices: true },
     });
 
@@ -380,7 +633,96 @@ export async function respondToQuotationAction(formData: any) {
       await publishEntityUpdate("order", linkedOrder.id, "order_priced");
     }
 
-    return { success: true };
+    const shouldNotifyBuyer = nextStatus === "Quoted" && hasChanges;
+
+    let quotationChatMessage: typeof quotationMessages.$inferSelect | null = null;
+    let orderChatMessage: typeof orderMessages.$inferSelect | null = null;
+    let notificationFailed = false;
+    let notificationRetryPayload:
+      | { quotationId: string; orderId: string | null; body: string }
+      | null = null;
+
+    if (shouldNotifyBuyer) {
+      const chatBody = buildQuotationUpdateChatBody({
+        quotationId: data.quotationId,
+        isRevision,
+        customNote: cleanAdminNotes,
+        items: updatedItems,
+        grandTotal: data.adminGrandTotal,
+        discount: data.adminDiscount,
+        validUntil,
+      });
+
+      try {
+        const [createdQuoteMsg] = await db
+          .insert(quotationMessages)
+          .values({
+            quotationId: data.quotationId,
+            senderProfileId: actor.id,
+            senderRole: "admin",
+            body: chatBody,
+            attachments: [],
+          })
+          .returning();
+
+        if (!createdQuoteMsg) {
+          throw new Error("Failed to insert quotation chat message.");
+        }
+        quotationChatMessage = createdQuoteMsg;
+        await publishChatMessage({
+          kind: "quotation",
+          entityId: data.quotationId,
+          message: createdQuoteMsg,
+        });
+
+        if (linkedOrder) {
+          const [createdOrderMsg] = await db
+            .insert(orderMessages)
+            .values({
+              orderId: linkedOrder.id,
+              senderProfileId: actor.id,
+              senderRole: "admin",
+              body: chatBody,
+              attachments: [],
+            })
+            .returning();
+
+          if (!createdOrderMsg) {
+            throw new Error("Failed to insert linked order chat message.");
+          }
+          orderChatMessage = createdOrderMsg;
+          await publishChatMessage({
+            kind: "order",
+            entityId: linkedOrder.id,
+            message: createdOrderMsg,
+          });
+        }
+      } catch (notifyErr) {
+        console.error(
+          `[respondToQuotationAction] Quote ${data.quotationId} saved, but buyer chat notification failed:`,
+          notifyErr
+        );
+        notificationFailed = true;
+        notificationRetryPayload = {
+          quotationId: data.quotationId,
+          orderId: linkedOrder?.id || null,
+          body: chatBody,
+        };
+      }
+    }
+
+    return {
+      success: true,
+      validUntil: validUntil.toISOString(),
+      updatedAt: now.toISOString(),
+      adminNotes: cleanAdminNotes,
+      history: nextHistory,
+      linkedOrderId: linkedOrder?.id || null,
+      quotationChatMessage,
+      orderChatMessage,
+      notificationFailed,
+      notificationRetryPayload,
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to respond to quotation." };
   }

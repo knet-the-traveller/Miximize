@@ -158,6 +158,14 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     dotHex: "#EF4444",
     label: "Declined",
   },
+  Expired: {
+    badge: "bg-neutral-100 text-neutral-600",
+    dot: "bg-neutral-400",
+    bgHex: "#F5F5F5",
+    textHex: "#525252",
+    dotHex: "#A3A3A3",
+    label: "Expired",
+  },
 
   // Order statuses (10-stage Journey Map)
   "Agreement and Purchase Order": {
