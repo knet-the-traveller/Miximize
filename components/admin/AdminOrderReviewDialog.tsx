@@ -187,7 +187,7 @@ export function AdminOrderReviewDialog({
 
           <div>
             <label className="block text-neutral-600 font-medium mb-1">
-              Estimated Delivery Date (Optional)
+              Confirmed Delivery Date (Final Admin Schedule)
             </label>
             <input
               type="date"
@@ -197,6 +197,11 @@ export function AdminOrderReviewDialog({
               }
               className="w-full p-2 border border-neutral-300 rounded text-xs"
             />
+            {order.estimatedDelivery && (
+              <p className="text-[11px] text-neutral-500 mt-1">
+                Pre-filled with customer&apos;s proposed date — adjust if needed before approving.
+              </p>
+            )}
           </div>
 
           <div>

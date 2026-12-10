@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import Link from "next/link";
-import { X, Minus, Plus, Trash2 } from "lucide-react";
+import { X, Minus, Plus, Trash2, Pencil } from "lucide-react";
 import { useBasket } from "@/context/basket-context";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
@@ -102,15 +102,19 @@ export function CartDrawer() {
               {items.map((item) => (
                 <div key={item.id} className="py-5 flex gap-4">
                   {/* Thumbnail */}
-                  <div className="w-20 h-20 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center p-2 overflow-hidden">
+                  <div className="w-20 h-20 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center overflow-hidden">
                     <ProductSvg
                       productId={item.productId}
                       imageUrls={
-                        item.isCustom || item.productId === "custom"
-                          ? item.referenceUrls || (item.logoUrl ? [item.logoUrl] : [])
+                        item.referenceImages?.length
+                          ? item.referenceImages.map((img) => img.url)
+                          : item.referenceUrls?.length
+                          ? item.referenceUrls
+                          : item.logoUrl
+                          ? [item.logoUrl]
                           : undefined
                       }
-                      className="w-14 h-14"
+                      className="w-full h-full"
                     />
                   </div>
 
@@ -138,12 +142,25 @@ export function CartDrawer() {
                         </p>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <span className="text-xs font-bold text-neutral-900 tabular-nums">
+                      <div className="flex items-start gap-2 shrink-0">
+                        <span className="text-xs font-bold text-neutral-900 tabular-nums mt-0.5">
                           {item.isCustom || item.productId === "custom"
                             ? "TBD"
                             : formatPHP(item.estimatedSubtotal)}
                         </span>
+                        <Link
+                          href={
+                            item.isCustom || item.productId === "custom"
+                              ? `/products/custom?edit=${encodeURIComponent(item.id)}`
+                              : `/products/${encodeURIComponent(item.productId)}?edit=${encodeURIComponent(item.id)}`
+                          }
+                          onClick={closeBasket}
+                          aria-label={`Edit ${item.productName}`}
+                          title="Edit product"
+                          className="p-1 text-neutral-400 hover:text-neutral-900 transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </Link>
                       </div>
                     </div>
 

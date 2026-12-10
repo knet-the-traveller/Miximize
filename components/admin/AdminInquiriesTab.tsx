@@ -8,6 +8,7 @@ import { replyToInquiryAction } from "@/lib/actions/admin";
 import { sendQuotationMessageAction } from "@/lib/actions/quotations";
 import { sendOrderMessageAction } from "@/lib/actions/orders";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
+import { OrderNudgeButton } from "@/components/chat/OrderNudgeButton";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
 import { getAdminStatusLabel, type SelectedThread } from "./types";
@@ -252,8 +253,33 @@ export function AdminInquiriesTab({
                     {activeThread.company ? ` • ${activeThread.company}` : ""}
                   </p>
                 </div>
-                <div className="text-xs font-bold text-neutral-900">
-                  {formatPHP(activeThread.grandTotal)}
+                <div className="flex items-center gap-2">
+                  <div className="text-xs font-bold text-neutral-900">
+                    {formatPHP(activeThread.grandTotal)}
+                  </div>
+                  {activeThread.kind === "order" && (
+                    <OrderNudgeButton
+                      orderId={activeThread.id}
+                      viewerRole="admin"
+                      messages={activeThread.messages || []}
+                      otherPartyLabel={activeThread.customerName}
+                      onNudged={(created) => {
+                        setOrderThreads((prev) =>
+                          prev.map((t) =>
+                            t.id === activeThread.id
+                              ? {
+                                  ...t,
+                                  messages: (t.messages || []).some((m: any) => m.id === created.id)
+                                    ? t.messages
+                                    : [...(t.messages || []), created],
+                                  lastActivityAt: created.createdAt,
+                                }
+                              : t
+                          )
+                        );
+                      }}
+                    />
+                  )}
                 </div>
               </div>
 

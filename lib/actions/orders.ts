@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   orderDocuments,
@@ -17,6 +17,7 @@ import { getSessionProfile } from "@/lib/auth/server";
 import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
+import { getAdminNotificationEmail, sendOrderUpdateEmail } from "@/lib/email/mailer";
 import {
   generateAccessToken,
   getGrantedClientRequests,
@@ -29,7 +30,7 @@ import {
 import { isTrustedCloudinaryUrl } from "@/lib/upload-validation";
 import { profiles } from "@/lib/db/schema";
 
-const CLOSED_ORDER_STATUSES = new Set(["Completed", "Cancelled"]);
+const CLOSED_ORDER_STATUSES = new Set(["Completion", "Archive", "Cancelled"]);
 
 function isOrderClosedForCustomer(status: string | null | undefined): boolean {
   return Boolean(status && CLOSED_ORDER_STATUSES.has(status));
@@ -178,8 +179,11 @@ export async function submitSimulatedPaymentAction(formData: any) {
     });
 
     if (!order) return { success: false, error: "Order not found." };
-    if (order.status === "Pending Review") {
-      return { success: false, error: "This order is still pending admin review before payment." };
+    if (order.status === "Agreement and Purchase Order") {
+      return {
+        success: false,
+        error: "This order is still in Agreement and Purchase Order review before payment.",
+      };
     }
     if (isOrderClosedForCustomer(order.status)) {
       return { success: false, error: "This order is already closed." };
@@ -265,7 +269,21 @@ export async function submitSimulatedPaymentAction(formData: any) {
       })
       .where(eq(orders.id, order.id));
 
+    const [payMsg] = await db
+      .insert(orderMessages)
+      .values({
+        orderId: order.id,
+        senderProfileId: null,
+        senderRole: "admin",
+        body: `Order update: Payment proof (${terms} via ${data.method}, Ref: ${data.referenceNumber}) was submitted and is awaiting admin verification.`,
+        attachments: [],
+      })
+      .returning();
+
     await publishEntityUpdate("order", order.id, "payment_submitted");
+    if (payMsg) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: payMsg });
+    }
 
     return { success: true };
   } catch (err: any) {
@@ -426,14 +444,45 @@ export async function uploadOrderPoAction(input: {
     });
 
     if (uploadRow) {
-      await db.insert(orderDocuments).values({
-        orderId: order.id,
-        type: "po",
-        title: input.fileName || "Purchase Order",
-        uploadId: uploadRow.id,
-        status: "pending",
-        uploadedBy: user?.id || order.customerId || null,
+      const existingPos = await db.query.orderDocuments.findMany({
+        where: and(eq(orderDocuments.orderId, order.id), eq(orderDocuments.type, "po")),
       });
+      const customerPos = existingPos.filter((d) => !d.title?.startsWith("Issued PO"));
+
+      if (customerPos.some((d) => d.status === "approved")) {
+        return {
+          success: false,
+          error: "Your Purchase Order has already been approved and can no longer be updated.",
+        };
+      }
+
+      if (customerPos.length > 0) {
+        const primaryPo = customerPos[0];
+        await db
+          .update(orderDocuments)
+          .set({
+            title: input.fileName || "Purchase Order",
+            uploadId: uploadRow.id,
+            status: "pending",
+            uploadedBy: user?.id || order.customerId || null,
+            updatedAt: new Date(),
+          })
+          .where(eq(orderDocuments.id, primaryPo.id));
+
+        if (customerPos.length > 1) {
+          const extraIds = customerPos.slice(1).map((d) => d.id);
+          await db.delete(orderDocuments).where(inArray(orderDocuments.id, extraIds));
+        }
+      } else {
+        await db.insert(orderDocuments).values({
+          orderId: order.id,
+          type: "po",
+          title: input.fileName || "Purchase Order",
+          uploadId: uploadRow.id,
+          status: "pending",
+          uploadedBy: user?.id || order.customerId || null,
+        });
+      }
     }
 
     await publishEntityUpdate("order", order.id, "po_uploaded");
@@ -441,6 +490,158 @@ export async function uploadOrderPoAction(input: {
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to attach Purchase Order." };
+  }
+}
+
+/**
+ * Customer submits a signed Purchase Order via drawn signature, uploaded e-signature image,
+ * or an uploaded signed PO document (PDF/image). Only 1 customer PO is kept per order;
+ * subsequent submissions update the existing one unless already approved.
+ */
+export async function submitOrderPoSignatureAction(input: {
+  orderId: string;
+  method: "drawn" | "uploaded_esig" | "signed_file";
+  signerName?: string;
+  signerTitle?: string;
+  url: string;
+  publicId?: string | null;
+  fileName?: string | null;
+  accessToken?: string | null;
+}) {
+  try {
+    const { user, isStaff, hasAccess } = await resolveEntityAccess(
+      "order",
+      input.orderId,
+      input.accessToken
+    );
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, input.orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (!isStaff && isOrderClosedForCustomer(order.status)) {
+      return { success: false, error: "Order is already closed." };
+    }
+    if (!isTrustedCloudinaryUrl(input.url)) {
+      return { success: false, error: "Invalid signature or PO upload URL." };
+    }
+
+    const cleanSigner = (input.signerName || "").trim();
+    const cleanTitle = (input.signerTitle || "").trim();
+    if ((input.method === "drawn" || input.method === "uploaded_esig") && cleanSigner.length < 2) {
+      return { success: false, error: "Please enter the authorized signer's full name." };
+    }
+
+    const methodLabel =
+      input.method === "drawn"
+        ? "Drawn Signature"
+        : input.method === "uploaded_esig"
+        ? "E-Signature"
+        : "Signed PO File";
+
+    const docTitle =
+      input.method === "signed_file"
+        ? `Signed PO (File) — ${input.fileName || order.id}`
+        : `Signed PO (${methodLabel}) — ${cleanSigner}${cleanTitle ? ` (${cleanTitle})` : ""}`;
+
+    const uploadRow = await ensureUploadRecord({
+      ownerId: user?.id || order.customerId || null,
+      objectKey: input.url,
+      publicId: input.publicId || null,
+      fileName: input.fileName || `signed-po-${order.id}.png`,
+      contentType: input.url.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/png",
+      category: "purchase_order",
+    });
+
+    if (!uploadRow) {
+      return { success: false, error: "Failed to save uploaded signature record." };
+    }
+
+    const now = new Date();
+    const existingPos = await db.query.orderDocuments.findMany({
+      where: and(eq(orderDocuments.orderId, order.id), eq(orderDocuments.type, "po")),
+    });
+    const customerPos = existingPos.filter((d) => !d.title?.startsWith("Issued PO"));
+
+    if (customerPos.some((d) => d.status === "approved")) {
+      return {
+        success: false,
+        error: "Your Purchase Order has already been approved and can no longer be updated.",
+      };
+    }
+
+    let savedDoc: typeof orderDocuments.$inferSelect;
+    const isUpdate = customerPos.length > 0;
+
+    if (isUpdate) {
+      const primaryPo = customerPos[0];
+      const [updated] = await db
+        .update(orderDocuments)
+        .set({
+          title: docTitle,
+          uploadId: uploadRow.id,
+          status: "pending",
+          uploadedBy: user?.id || order.customerId || null,
+          updatedAt: now,
+        })
+        .where(eq(orderDocuments.id, primaryPo.id))
+        .returning();
+      savedDoc = updated;
+
+      if (customerPos.length > 1) {
+        const extraIds = customerPos.slice(1).map((d) => d.id);
+        await db.delete(orderDocuments).where(inArray(orderDocuments.id, extraIds));
+      }
+    } else {
+      const [inserted] = await db
+        .insert(orderDocuments)
+        .values({
+          orderId: order.id,
+          type: "po",
+          title: docTitle,
+          uploadId: uploadRow.id,
+          status: "pending",
+          uploadedBy: user?.id || order.customerId || null,
+        })
+        .returning();
+      savedDoc = inserted;
+    }
+
+    const nextHistory: OrderStatusEntry[] = [
+      ...(order.history || []),
+      {
+        status: order.status,
+        note: `${isUpdate ? "Customer updated" : "Customer submitted"} ${methodLabel}${cleanSigner ? ` by ${cleanSigner}` : ""}. Awaiting admin PO verification.`,
+        createdAt: now.toISOString(),
+        actorId: user?.id,
+      },
+    ];
+
+    await db
+      .update(orders)
+      .set({ history: nextHistory, updatedAt: now })
+      .where(eq(orders.id, order.id));
+
+    const [poMsg] = await db
+      .insert(orderMessages)
+      .values({
+        orderId: order.id,
+        senderProfileId: null,
+        senderRole: "admin",
+        body: `Order update: Purchase Order (${methodLabel}${cleanSigner ? ` by ${cleanSigner}` : ""}) has been ${isUpdate ? "updated" : "submitted"} and is awaiting admin verification.`,
+        attachments: [],
+      })
+      .returning();
+
+    await publishEntityUpdate("order", order.id, "po_signed");
+    if (poMsg) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: poMsg });
+    }
+
+    return { success: true, document: savedDoc };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to submit PO signature." };
   }
 }
 
@@ -468,10 +669,10 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
 
     const order = await db.query.orders.findFirst({ where: eq(orders.id, data.orderId) });
     if (!order) return { success: false, error: "Order not found." };
-    if (order.status !== "Shipped" && order.status !== "Delivered") {
+    if (order.status !== "Delivery") {
       return {
         success: false,
-        error: "Delivery confirmation and review are available once your order has shipped.",
+        error: "Delivery confirmation and review are available once your order is in Delivery.",
       };
     }
 
@@ -487,7 +688,7 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
     const nextHistory: OrderStatusEntry[] = [
       ...(order.history || []),
       {
-        status: "Completed",
+        status: "Completion",
         note: cleanComment
           ? `Customer confirmed receipt and submitted a ${data.rating}/5 review: "${cleanComment}"`
           : `Customer confirmed order receipt and rated ${data.rating}/5 stars.`,
@@ -499,14 +700,14 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
     await db
       .update(orders)
       .set({
-        status: "Completed",
+        status: "Completion",
         customerReview: reviewRecord,
         history: nextHistory,
         updatedAt: new Date(),
       })
       .where(eq(orders.id, order.id));
 
-    await cleanupOrderMediaAndMetrics(order.id, "Completed", order.status, order);
+    await cleanupOrderMediaAndMetrics(order.id, "Completion", order.status, order);
 
     if (order.customerId) {
       await db
@@ -552,7 +753,12 @@ export async function cancelCustomerOrderAction(input: {
       return { success: false, error: "Order not found." };
     }
 
-    if (order.status !== "Pending Review" && order.status !== "Pending Payment") {
+    const cancellableStatuses = new Set([
+      "Agreement and Purchase Order",
+      "Pre-Production",
+      "Payment",
+    ]);
+    if (!cancellableStatuses.has(order.status)) {
       return {
         success: false,
         error: `Orders in "${order.status}" status can no longer be cancelled online. Please message our team in the order chat.`,
@@ -646,5 +852,126 @@ export async function cancelCustomerOrderAction(input: {
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to cancel order." };
+  }
+}
+
+const NUDGE_PREFIX = "🔔 Nudge:";
+const NUDGE_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
+const MAX_NUDGES_PER_WINDOW = 3;
+
+/**
+ * Rings the other party (admin <-> customer) in Order Chat and via email,
+ * enforcing a strict limit of 3 nudges every 3 hours per sender role per order.
+ */
+export async function nudgeOrderPartyAction(input: {
+  orderId: string;
+  accessToken?: string | null;
+  preferredRole?: "customer" | "admin";
+}) {
+  try {
+    const orderId = (input.orderId || "").trim();
+    if (!orderId) return { success: false, error: "Order ID is required." };
+
+    const { user, isStaff, hasAccess } = await resolveEntityAccess(
+      "order",
+      orderId,
+      input.accessToken
+    );
+    if (!hasAccess) {
+      return { success: false, unauthorized: true, error: "Access denied." };
+    }
+
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (!isStaff && isOrderClosedForCustomer(order.status)) {
+      return { success: false, closed: true, error: "This order is closed." };
+    }
+
+    const senderRole: "admin" | "customer" =
+      isStaff && input.preferredRole !== "customer" ? "admin" : "customer";
+    const windowStart = new Date(Date.now() - NUDGE_WINDOW_MS);
+
+    const recentNudges = await db
+      .select({ id: orderMessages.id, createdAt: orderMessages.createdAt })
+      .from(orderMessages)
+      .where(
+        and(
+          eq(orderMessages.orderId, orderId),
+          eq(orderMessages.senderRole, senderRole),
+          gte(orderMessages.createdAt, windowStart),
+          like(orderMessages.body, `${NUDGE_PREFIX}%`)
+        )
+      )
+      .orderBy(orderMessages.createdAt);
+
+    if (recentNudges.length >= MAX_NUDGES_PER_WINDOW) {
+      const oldestMs = new Date(recentNudges[0].createdAt).getTime();
+      const waitMs = Math.max(60_000, oldestMs + NUDGE_WINDOW_MS - Date.now());
+      const waitMins = Math.ceil(waitMs / 60_000);
+      const waitLabel =
+        waitMins >= 60
+          ? `${Math.floor(waitMins / 60)}h ${waitMins % 60}m`
+          : `${waitMins}m`;
+      return {
+        success: false,
+        rateLimited: true,
+        remainingNudges: 0,
+        error: `Nudge limit reached (3 nudges every 3 hours). You can nudge again in ${waitLabel}.`,
+      };
+    }
+
+    const nudgeBody =
+      senderRole === "admin"
+        ? `${NUDGE_PREFIX} Miximize Marketing sent a reminder — please check your latest message on order ${order.id}.`
+        : `${NUDGE_PREFIX} ${order.customerName || "Customer"} sent a reminder — please check the latest message on order ${order.id}.`;
+
+    const [created] = await db
+      .insert(orderMessages)
+      .values({
+        orderId: order.id,
+        senderProfileId: user?.id || null,
+        senderRole,
+        body: nudgeBody,
+        attachments: [],
+      })
+      .returning();
+
+    if (created) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: created });
+    }
+
+    // Ring the other party via non-blocking email
+    if (senderRole === "admin") {
+      void sendOrderUpdateEmail({
+        to: order.email,
+        orderId: order.id,
+        subject: `Reminder: New message on Order ${order.id}`,
+        heading: `You have a reminder on Order ${order.id}`,
+        message: `Miximize Marketing nudged you regarding order ${order.id}. Please open your order chat to view and reply to the latest message.`,
+        ctaLabel: "Open Order Chat",
+        ctaPath: `/orders/${order.id}`,
+      }).catch(() => undefined);
+    } else {
+      const adminEmail = getAdminNotificationEmail();
+      if (adminEmail) {
+        void sendOrderUpdateEmail({
+          to: adminEmail,
+          orderId: order.id,
+          subject: `Customer Nudge on Order ${order.id}`,
+          heading: `Customer reminder on Order ${order.id}`,
+          message: `${order.customerName || "A customer"} nudged the team on order ${order.id}. Please check the Admin Console order chat.`,
+          ctaLabel: "Open Admin Console",
+          ctaPath: "/admin",
+        }).catch(() => undefined);
+      }
+    }
+
+    return {
+      success: true,
+      message: created,
+      remainingNudges: Math.max(0, MAX_NUDGES_PER_WINDOW - (recentNudges.length + 1)),
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to send nudge." };
   }
 }

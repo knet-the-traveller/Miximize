@@ -11,6 +11,8 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Download,
+  FileSignature,
   Loader2,
   Lock,
   PackageCheck,
@@ -38,6 +40,7 @@ import { StatusStepper } from "@/components/orders/StatusStepper";
 import { OrderChat } from "@/components/orders/OrderChat";
 import { OrderBillingCard } from "@/components/orders/OrderBillingCard";
 import { OrderPaymentModal } from "@/components/orders/OrderPaymentModal";
+import { OrderPoSignatureModal } from "@/components/orders/OrderPoSignatureModal";
 import { OrderDeliveryReviewDialog } from "@/components/orders/OrderDeliveryReviewDialog";
 import { PrintableInvoice } from "@/components/orders/PrintableInvoice";
 import { Button } from "@/components/ui/button";
@@ -45,7 +48,11 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPHP } from "@/lib/utils";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
-import { getCustomerOrderStatusLabel } from "@/components/admin/types";
+import { generatePurchaseOrderPdfBytes } from "@/lib/po-pdf";
+import {
+  getCustomerOrderStatusLabel,
+  isOrderPastPaymentWithoutSettlement,
+} from "@/components/admin/types";
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -57,6 +64,7 @@ export default function OrderDetailPage() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [payModalOpen, setPayModalOpen] = useState(false);
+  const [poModalOpen, setPoModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [submittedReview, setSubmittedReview] = useState<{
     rating: number;
@@ -139,6 +147,22 @@ export default function OrderDetailPage() {
     if (!order?.id) return;
     navigator.clipboard?.writeText(order.id);
     toast.success(`Copied ${order.id} to clipboard!`);
+  };
+
+  const handleDownloadPoPdf = async () => {
+    if (!order) return;
+    try {
+      const pdfBytes = await generatePurchaseOrderPdfBytes({ order });
+      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `PO-${order.id}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error("Failed to generate Purchase Order PDF.");
+    }
   };
 
   const handlePoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -259,13 +283,13 @@ export default function OrderDetailPage() {
     );
   }
 
-  const isPendingReview = order.status === "Pending Review";
+  const isAgreementStage = order.status === "Agreement and Purchase Order";
   const isCancelled = order.status === "Cancelled";
-  const canConfirmAndReview =
-    (order.status === "Shipped" || order.status === "Delivered") && !submittedReview;
+  const isArchived = order.status === "Archive";
+  const canConfirmAndReview = order.status === "Delivery" && !submittedReview;
   const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
   const canCancelOrder =
-    (order.status === "Pending Review" || order.status === "Pending Payment") &&
+    ["Agreement and Purchase Order", "Pre-Production", "Payment"].includes(order.status) &&
     !hasConfirmedPayment;
   const isCodOrder = order.paymentArrangement?.method === "Cash on Delivery";
   const grandTotalNum = Number(order.grandTotal || 0);
@@ -273,14 +297,40 @@ export default function OrderDetailPage() {
     .filter((p: any) => p.status === "Confirmed")
     .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
   const remainingBalance = Math.max(0, grandTotalNum - confirmedPaidNum);
-  const canSubmitPayment = !isPendingReview && !isCancelled && remainingBalance > 0.01;
+  const canSubmitPayment = !isAgreementStage && !isCancelled && !isArchived && remainingBalance > 0.01;
+  const needsPaymentWarning = isOrderPastPaymentWithoutSettlement(order);
   const pendingPayment = (order.payments || []).find((p: any) => p.status === "Pending") || null;
   const latestDeclinedPayment =
     !pendingPayment && remainingBalance > 0.01
       ? (order.payments || []).find((p: any) => p.status === "Declined")
       : null;
   const poDocs = (order.documents || []).filter((d: any) => d.type === "po");
+  const hasApprovedCustomerPo = poDocs.some(
+    (d: any) => !d.title?.startsWith("Issued PO") && d.status === "approved"
+  );
   const items = Array.isArray(order.itemsSnapshot) ? order.itemsSnapshot : [];
+  const latestDeliveryHistory = (order.history || []).find(
+    (h: any) =>
+      typeof h.note === "string" &&
+      (h.note.startsWith("Delivery date approved") ||
+        h.note.startsWith("Delivery date changed") ||
+        h.note.startsWith("Proposed delivery date"))
+  );
+  const deliveryDateStatusLabel = (() => {
+    if (!order.estimatedDelivery) {
+      if (latestDeliveryHistory?.note?.startsWith("Proposed delivery date")) {
+        return "Proposed date declined — awaiting new schedule";
+      }
+      return "Pending (awaiting admin confirmation)";
+    }
+    if (latestDeliveryHistory?.note?.startsWith("Delivery date approved")) {
+      return `${formatDate(order.estimatedDelivery)} (Approved by Admin)`;
+    }
+    if (latestDeliveryHistory?.note?.startsWith("Delivery date changed")) {
+      return `${formatDate(order.estimatedDelivery)} (Confirmed by Admin)`;
+    }
+    return `${formatDate(order.estimatedDelivery)} (Proposed — awaiting admin approval)`;
+  })();
 
   if (submittedReview) {
     return (
@@ -404,11 +454,13 @@ export default function OrderDetailPage() {
         </div>
       )}
 
-      {isPendingReview && (
+      {isAgreementStage && (
         <div className="mb-6 rounded-2xl border border-accent bg-amber-50/60 p-5 flex items-start gap-3">
           <Clock className="w-5 h-5 text-accent shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-neutral-900">Pending Admin Review</h3>
+            <h3 className="text-sm font-bold text-neutral-900">
+              Agreement &amp; Purchase Order Review
+            </h3>
             <p className="text-xs text-neutral-700 leading-relaxed">
               {(order.payments || []).length > 0
                 ? "Our team is reviewing your order details and verifying your uploaded payment receipt. Feel free to send any questions or mockup notes in the chat below."
@@ -470,11 +522,9 @@ export default function OrderDetailPage() {
               <span>Placed on {formatDate(order.createdAt)}</span>
               <span>•</span>
               <span>
-                Delivery Date:{" "}
+                Expected Delivery:{" "}
                 <strong className={order.estimatedDelivery ? "text-neutral-800" : "text-accent"}>
-                  {order.estimatedDelivery
-                    ? formatDate(order.estimatedDelivery)
-                    : "Pending (awaiting admin confirmation)"}
+                  {deliveryDateStatusLabel}
                 </strong>
               </span>
             </p>
@@ -503,6 +553,18 @@ export default function OrderDetailPage() {
                   : "Submit Payment Proof"}
               </Button>
             )}
+            {!isCancelled && !isArchived && !hasApprovedCustomerPo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPoModalOpen(true)}
+                className="text-xs flex items-center gap-1.5 border-neutral-300"
+              >
+                <FileSignature className="w-3.5 h-3.5" />
+                Sign / Submit PO
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -528,7 +590,11 @@ export default function OrderDetailPage() {
         </div>
 
         <div className="pt-6 pb-2">
-          <StatusStepper currentStatus={order.status} />
+          <StatusStepper
+            currentStatus={order.status}
+            entityKind="order"
+            needsPayment={needsPaymentWarning}
+          />
         </div>
 
         {canConfirmAndReview && (
@@ -541,7 +607,16 @@ export default function OrderDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-8">
-        {/* Production Status History Log (5 cols) */}
+        {/* Order Chat (7 cols — left on desktop, top on mobile) */}
+        <div className="lg:col-span-7">
+          <OrderChat
+            orderId={order.id}
+            accessToken={accessToken || order.accessToken}
+            onOrderUpdated={scheduleSilentOrderRefresh}
+          />
+        </div>
+
+        {/* Production Status History Log (5 cols — right on desktop, below chat on mobile) */}
         <div className="lg:col-span-5 bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-neutral-900 uppercase tracking-wider flex items-center gap-2">
             <Clock className="w-4 h-4 text-primary" />
@@ -660,44 +735,91 @@ export default function OrderDetailPage() {
             </div>
           )}
 
-          {/* Optional Purchase Order (PO) */}
-          <div className="p-3.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs space-y-2 mt-4">
-            <span className="font-bold text-neutral-800 block">Purchase Order (Optional)</span>
+          {/* Purchase Order & Signature */}
+          <div className="p-3.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs space-y-2.5 mt-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-bold text-neutral-800">Purchase Order &amp; Signature</span>
+              <div className="inline-flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPoPdf()}
+                  className="text-[11px] font-semibold text-neutral-700 hover:text-neutral-900 inline-flex items-center gap-1 underline"
+                >
+                  <Download className="w-3 h-3" />
+                  Download PO PDF
+                </button>
+                {!isCancelled && !isArchived && !hasApprovedCustomerPo && (
+                  <button
+                    type="button"
+                    onClick={() => setPoModalOpen(true)}
+                    className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                  >
+                    <FileSignature className="w-3 h-3" />
+                    {poDocs.some((d: any) => !d.title?.startsWith("Issued PO") && d.status === "rejected")
+                      ? "Re-submit PO"
+                      : poDocs.some((d: any) => !d.title?.startsWith("Issued PO"))
+                      ? "Update PO"
+                      : "Sign / Upload PO"}
+                  </button>
+                )}
+              </div>
+            </div>
+
             {poDocs.length > 0 ? (
-              <div className="space-y-1">
-                {poDocs.map((doc: any) => (
-                  <div key={doc.id} className="flex items-center justify-between gap-2">
-                    <span className="text-neutral-700 truncate">{doc.title}</span>
-                    {doc.upload?.objectKey && (
-                      <a
-                        href={doc.upload.objectKey}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-primary underline shrink-0"
-                      >
-                        View PO
-                      </a>
-                    )}
-                  </div>
-                ))}
+              <div className="space-y-2">
+                {poDocs.map((doc: any) => {
+                  const isIssuedByAdmin = Boolean(doc.title?.startsWith("Issued PO"));
+                  return (
+                    <div
+                      key={doc.id}
+                      className="p-2.5 rounded-md bg-white border border-neutral-200 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-neutral-800 font-medium truncate">{doc.title}</span>
+                        {!isIssuedByAdmin && (
+                          <Badge
+                            variant={
+                              doc.status === "approved"
+                                ? "success"
+                                : doc.status === "rejected"
+                                ? "destructive"
+                                : "warning"
+                            }
+                            className="text-[10px] shrink-0"
+                          >
+                            {doc.status === "approved"
+                              ? "Approved"
+                              : doc.status === "rejected"
+                              ? "Declined"
+                              : "Pending Review"}
+                          </Badge>
+                        )}
+                      </div>
+                      {doc.upload?.objectKey && (
+                        <a
+                          href={doc.upload.objectKey}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] text-primary underline inline-block"
+                        >
+                          {isIssuedByAdmin ? "Download / View Issued PO" : "View Submitted PO / Signature"}
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             ) : (
-              <div className="space-y-1.5">
-                <p className="text-[11px] text-neutral-500">
-                  Have a corporate Purchase Order? You can attach it here anytime.
-                </p>
-                <Input
-                  type="file"
-                  accept="application/pdf,image/png,image/jpeg,image/webp"
-                  onChange={handlePoUpload}
-                  disabled={poUploading}
-                  className="text-xs h-8 bg-white"
-                />
-              </div>
+              <p className="text-[11px] text-neutral-500">
+                Purchase Order is ready for your review. Draw your signature, upload an
+                e-signature, or attach a signed PO file.
+              </p>
             )}
           </div>
         </div>
+      </div>
 
+      <div className="mb-8">
         <OrderBillingCard
           order={order}
           items={items}
@@ -705,14 +827,6 @@ export default function OrderDetailPage() {
           remainingBalance={remainingBalance}
           canSubmitPayment={canSubmitPayment}
           isCodOrder={isCodOrder}
-        />
-      </div>
-
-      <div className="mb-8">
-        <OrderChat
-          orderId={order.id}
-          accessToken={accessToken || order.accessToken}
-          onOrderUpdated={scheduleSilentOrderRefresh}
         />
       </div>
 
@@ -725,6 +839,14 @@ export default function OrderDetailPage() {
         grandTotalNum={grandTotalNum}
         confirmedPaidNum={confirmedPaidNum}
         remainingBalance={remainingBalance}
+        onSubmitted={() => loadOrder()}
+      />
+
+      <OrderPoSignatureModal
+        open={poModalOpen}
+        onOpenChange={setPoModalOpen}
+        order={order}
+        accessToken={accessToken || order.accessToken}
         onSubmitted={() => loadOrder()}
       />
 

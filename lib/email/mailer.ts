@@ -108,3 +108,110 @@ export async function sendAccessCodeEmail(params: {
 
   return { sent: true };
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function getAdminNotificationEmail(): string | null {
+  return (
+    process.env.ADMIN_NOTIFICATION_EMAIL ||
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    null
+  );
+}
+
+/**
+ * Sends a branded transactional order update or nudge email.
+ * Safe to call non-blocking (fire-and-forget); returns `{ sent: false }` if SMTP is not configured.
+ */
+export async function sendOrderUpdateEmail(params: {
+  to: string | null | undefined;
+  orderId: string;
+  subject: string;
+  heading: string;
+  message: string;
+  ctaLabel?: string;
+  ctaPath?: string;
+}): Promise<{ sent: boolean; error?: string }> {
+  const recipient = (params.to || "").trim();
+  if (!recipient) {
+    return { sent: false, error: "No recipient email address." };
+  }
+
+  const transporter = getTransporter();
+  if (!transporter) {
+    return {
+      sent: false,
+      error: "Email service is not configured.",
+    };
+  }
+
+  const from =
+    process.env.SMTP_FROM ||
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    "miximizemarketing@gmail.com";
+
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    ""
+  ).replace(/\/$/, "");
+  const ctaUrl =
+    params.ctaPath && baseUrl
+      ? `${baseUrl}${params.ctaPath.startsWith("/") ? "" : "/"}${params.ctaPath}`
+      : null;
+
+  const safeHeading = escapeHtml(params.heading);
+  const safeMessageHtml = escapeHtml(params.message).replace(/\n/g, "<br />");
+  const safeCtaLabel = escapeHtml(params.ctaLabel || `View Order ${params.orderId}`);
+
+  const textLines = [
+    params.heading,
+    "",
+    params.message,
+    ctaUrl ? `\n${params.ctaLabel || "View Order"}: ${ctaUrl}` : "",
+    "",
+    "— Miximize Marketing",
+  ].filter((line) => line !== undefined);
+
+  try {
+    await transporter.sendMail({
+      from: `"Miximize Marketing" <${from}>`,
+      to: recipient,
+      subject: params.subject,
+      text: textLines.join("\n"),
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #E5E5E5; background: #FFFFFF; color: #171717;">
+          <p style="font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #C84B09; margin: 0 0 8px;">Miximize Marketing</p>
+          <h2 style="margin: 0 0 12px; font-size: 19px; color: #171717;">${safeHeading}</h2>
+          <p style="font-size: 13px; color: #404040; line-height: 1.6; margin: 0 0 20px;">
+            ${safeMessageHtml}
+          </p>
+          ${
+            ctaUrl
+              ? `<div style="margin: 0 0 20px;">
+                  <a href="${ctaUrl}" style="display: inline-block; padding: 10px 18px; background: #171717; color: #FFFFFF; text-decoration: none; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;">
+                    ${safeCtaLabel}
+                  </a>
+                </div>`
+              : ""
+          }
+          <p style="font-size: 11px; color: #737373; border-top: 1px solid #E5E5E5; padding-top: 12px; margin: 0;">
+            Order Reference: <strong>${escapeHtml(params.orderId)}</strong> · Miximize Marketing
+          </p>
+        </div>
+      `,
+    });
+    return { sent: true };
+  } catch (err: any) {
+    return { sent: false, error: err?.message || "Failed to send email." };
+  }
+}

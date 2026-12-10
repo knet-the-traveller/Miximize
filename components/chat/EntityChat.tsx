@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
+import { OrderNudgeButton } from "@/components/chat/OrderNudgeButton";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import type { ChatAttachment } from "@/lib/db/schema";
@@ -186,14 +187,30 @@ export function EntityChat({
 
   return (
     <section className={sectionClassName}>
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <MessageCircle className="w-4 h-4" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-neutral-900">{title}</h2>
+            <p className="text-xs text-neutral-500 mt-0.5">{subtitle}</p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-sm font-bold text-neutral-900">{title}</h2>
-          <p className="text-xs text-neutral-500 mt-0.5">{subtitle}</p>
-        </div>
+        {kind === "order" && (
+          <OrderNudgeButton
+            orderId={entityId}
+            viewerRole="customer"
+            accessToken={accessToken}
+            messages={messages}
+            otherPartyLabel="Miximize Marketing team"
+            onNudged={(created) =>
+              setMessages((current) =>
+                current.some((m) => m.id === created.id) ? current : [...current, created]
+              )
+            }
+          />
+        )}
       </div>
 
       <ChatThreadPanel

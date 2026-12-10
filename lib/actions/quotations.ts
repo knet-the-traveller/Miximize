@@ -16,6 +16,7 @@ import { requestRevisionSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
 import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
+import { sendOrderUpdateEmail } from "@/lib/email/mailer";
 import {
   generateAccessToken,
   getGrantedClientRequests,
@@ -287,7 +288,7 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
         shippingCity: quote.shippingCity,
         shippingRegion: quote.shippingRegion,
         shippingPostalCode: quote.shippingPostalCode,
-        status: "Pending Payment",
+        status: "Agreement and Purchase Order",
         stockDeducted: false,
         subtotal,
         shippingFee,
@@ -296,8 +297,8 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
         itemsSnapshot,
         history: [
           {
-            status: "Pending Payment",
-            note: `Order generated from accepted quotation ${quote.id}. Awaiting payment.`,
+            status: "Agreement and Purchase Order",
+            note: `Order generated from accepted quotation ${quote.id}. Awaiting agreement & PO verification.`,
             createdAt: new Date().toISOString(),
             actorId: user?.id,
           },
@@ -335,6 +336,25 @@ export async function acceptQuotationAction(quotationId: string, accessToken?: s
           }))
         );
       }
+
+      const welcomeBody = `Order update: Order ${orderId} has been created from your accepted quotation.\nNext step: Please sign your Purchase Order (PO) using the Sign / Submit PO button at the top (or in the Purchase Order & Signature section) so our team can proceed.`;
+      await db.insert(orderMessages).values({
+        orderId,
+        senderProfileId: null,
+        senderRole: "admin",
+        body: welcomeBody,
+        attachments: [],
+      });
+
+      void sendOrderUpdateEmail({
+        to: quote.email,
+        orderId,
+        subject: `Order ${orderId} Created — Action Required: Sign Purchase Order`,
+        heading: `Order ${orderId} Created`,
+        message: welcomeBody,
+        ctaLabel: "Open Order & Sign PO",
+        ctaPath: `/orders/${orderId}`,
+      }).catch(() => undefined);
     } catch (error) {
       await db.delete(orders).where(eq(orders.id, orderId)).catch(() => undefined);
       await db

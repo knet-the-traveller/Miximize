@@ -128,12 +128,12 @@ async function deleteMediaAssets(
 }
 
 /**
- * Deletes chat messages and all chat + reference images when an order is Completed or Cancelled,
+ * Deletes chat messages and all chat + reference images when an order reaches Completion or Cancelled,
  * while preserving the lightweight order/invoice/payment rows and updating business_metrics.
  */
 export async function cleanupOrderMediaAndMetrics(
   orderId: string,
-  targetStatus: "Completed" | "Cancelled",
+  targetStatus: "Completion" | "Cancelled",
   previousStatus: string,
   prefetchedOrder?: typeof orders.$inferSelect | null
 ): Promise<void> {
@@ -225,7 +225,7 @@ export async function cleanupOrderMediaAndMetrics(
 
   if (previousStatus !== targetStatus) {
     await getOrCreateBusinessMetrics();
-    if (targetStatus === "Completed") {
+    if (targetStatus === "Completion") {
       const revenueDelta = Number(order.grandTotal || 0);
       await db
         .update(businessMetrics)

@@ -2,6 +2,9 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
   Clock,
   Download,
   Loader2,
@@ -15,16 +18,28 @@ import {
 import { toast } from "sonner";
 import { formatPHP, formatDate, formatRelativeDate } from "@/lib/utils";
 import {
+  archiveOrderAction,
+  issueOrderPoAction,
   removeOrderReviewCommentAction,
+  restoreOrderAction,
   retryOrderNotificationAction,
   reviewOrderAction,
+  reviewOrderDeliveryDateAction,
+  reviewOrderPoAction,
   updateOrderStatusAction,
 } from "@/lib/actions/order-admin";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { generatePurchaseOrderPdfBytes } from "@/lib/po-pdf";
 import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReviewDialog";
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
 import { AdminConfirmModal } from "./AdminConfirmModal";
+import { StatusStepper } from "@/components/orders/StatusStepper";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
-import { doesOrderNeedPaymentVerification, getAdminStatusLabel } from "./types";
+import {
+  doesOrderNeedPaymentVerification,
+  getAdminStatusLabel,
+  isOrderPastPaymentWithoutSettlement,
+} from "./types";
 import { AdminStatusBadge, AdminStatusTabs } from "./AdminTablePrimitives";
 
 interface AdminOrdersTabProps {
@@ -43,34 +58,32 @@ interface AdminOrdersTabProps {
 type OrderTabId =
   | "all"
   | "active"
-  | "Pending Review"
-  | "Payment Confirmed"
-  | "In Production"
-  | "Quality Check"
-  | "Ready for Shipping"
-  | "Shipped"
-  | "Delivered"
-  | "Completed"
+  | "Agreement and Purchase Order"
+  | "Pre-Production"
+  | "Payment"
+  | "Mass Production"
+  | "Delivery"
+  | "Completion"
+  | "Archive"
   | "Cancelled";
 
 const ORDER_STATUS_TABS: { id: OrderTabId; label: string }[] = [
   { id: "all", label: "All" },
   { id: "active", label: "Active" },
-  { id: "Pending Review", label: getAdminStatusLabel("Pending Review") },
-  { id: "Payment Confirmed", label: getAdminStatusLabel("Payment Confirmed") },
-  { id: "In Production", label: getAdminStatusLabel("In Production") },
-  { id: "Quality Check", label: getAdminStatusLabel("Quality Check") },
-  { id: "Ready for Shipping", label: getAdminStatusLabel("Ready for Shipping") },
-  { id: "Shipped", label: getAdminStatusLabel("Shipped") },
-  { id: "Delivered", label: getAdminStatusLabel("Delivered") },
-  { id: "Completed", label: getAdminStatusLabel("Completed") },
+  { id: "Agreement and Purchase Order", label: getAdminStatusLabel("Agreement and Purchase Order") },
+  { id: "Pre-Production", label: getAdminStatusLabel("Pre-Production") },
+  { id: "Payment", label: getAdminStatusLabel("Payment") },
+  { id: "Mass Production", label: getAdminStatusLabel("Mass Production") },
+  { id: "Delivery", label: getAdminStatusLabel("Delivery") },
+  { id: "Completion", label: getAdminStatusLabel("Completion") },
+  { id: "Archive", label: getAdminStatusLabel("Archive") },
   { id: "Cancelled", label: getAdminStatusLabel("Cancelled") },
 ];
 
 const ORDER_TAB_ID_SET = new Set<string>(ORDER_STATUS_TABS.map((t) => t.id));
 
 function isActiveOrderStatus(status: string | null | undefined): boolean {
-  return status !== "Completed" && status !== "Cancelled";
+  return status !== "Completion" && status !== "Archive" && status !== "Cancelled";
 }
 
 function formatPaymentMode(order: any): string {
@@ -114,8 +127,12 @@ export function AdminOrdersTab({
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const statusSubmittingRef = useRef(false);
   const [removingReviewOrderId, setRemovingReviewOrderId] = useState<string | null>(null);
+  const [archivingOrderId, setArchivingOrderId] = useState<string | null>(null);
+  const [poActionLoadingId, setPoActionLoadingId] = useState<string | null>(null);
+  const [deliveryDateLoadingId, setDeliveryDateLoadingId] = useState<string | null>(null);
+  const [deliveryDateDrafts, setDeliveryDateDrafts] = useState<Record<string, string>>({});
   const [orderStatusForm, setOrderStatusForm] = useState<OrderStatusFormState>({
-    status: "In Production",
+    status: "Mass Production",
     notes: "",
     trackingNumber: "",
     carrier: "",
@@ -309,13 +326,196 @@ export function AdminOrdersTab({
   const handleOpenOrderDialog = (order: any) => {
     setActiveOrderDialog(order);
     setOrderStatusForm({
-      status: order.status || "In Production",
+      status: order.status || "Mass Production",
       notes: "",
       trackingNumber: order.trackingNumber || "",
       carrier: order.carrier || "",
       estimatedDelivery: order.estimatedDelivery || "",
       attachments: [],
     });
+  };
+
+  const handleArchiveOrder = async (orderId: string) => {
+    setArchivingOrderId(orderId);
+    try {
+      const res = await archiveOrderAction(orderId);
+      if (res.success) {
+        toast.success(`Order ${orderId} archived.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  status: "Archive",
+                  history: res.historyEntry
+                    ? [res.historyEntry, ...(Array.isArray(o.history) ? o.history : [])]
+                    : o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to archive order.");
+      }
+    } finally {
+      setArchivingOrderId(null);
+    }
+  };
+
+  const handleRestoreOrder = async (orderId: string) => {
+    setArchivingOrderId(orderId);
+    try {
+      const res = await restoreOrderAction(orderId);
+      if (res.success && res.restoredStatus) {
+        toast.success(`Order ${orderId} restored to ${res.restoredStatus}.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  status: res.restoredStatus,
+                  history: res.historyEntry
+                    ? [res.historyEntry, ...(Array.isArray(o.history) ? o.history : [])]
+                    : o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to restore order.");
+      }
+    } finally {
+      setArchivingOrderId(null);
+    }
+  };
+
+  const handleIssuePoFile = async (orderId: string, file: File) => {
+    setPoActionLoadingId(orderId);
+    try {
+      const up = await uploadFileToCloudinary(file, "purchase_order", {
+        kind: "order",
+        entityId: orderId,
+      });
+      if (!up.success || !up.url) {
+        toast.error(up.error || "Failed to upload Purchase Order.");
+        return;
+      }
+      const res = await issueOrderPoAction({
+        orderId,
+        url: up.url,
+        publicId: up.publicId,
+        fileName: up.fileName || file.name,
+      });
+      if (res.success) {
+        toast.success(`Issued PO for ${orderId}.`);
+        await onReload();
+      } else {
+        toast.error(res.error || "Failed to issue Purchase Order.");
+      }
+    } finally {
+      setPoActionLoadingId(null);
+    }
+  };
+
+  const handleReviewPo = async (
+    orderId: string,
+    documentId: string,
+    decision: "approve" | "decline"
+  ) => {
+    let reason: string | undefined;
+    if (decision === "decline") {
+      const entered = window.prompt(
+        "Reason for declining this PO / signature (shown to customer):",
+        "Signature unclear or invalid document. Please re-sign or upload a valid Purchase Order."
+      );
+      if (entered === null) return;
+      reason = entered;
+    }
+
+    setPoActionLoadingId(documentId);
+    try {
+      const res = await reviewOrderPoAction({
+        orderId,
+        documentId,
+        decision,
+        reason,
+      });
+      if (res.success) {
+        toast.success(
+          decision === "approve"
+            ? `PO approved for ${orderId}.`
+            : `PO declined for ${orderId}. Customer notified to re-submit.`
+        );
+        await onReload();
+      } else {
+        toast.error(res.error || "Failed to review Purchase Order.");
+      }
+    } finally {
+      setPoActionLoadingId(null);
+    }
+  };
+
+  const handleReviewDeliveryDate = async (
+    orderId: string,
+    decision: "approve" | "decline" | "change",
+    newDate?: string
+  ) => {
+    let reason: string | undefined;
+    if (decision === "decline") {
+      const entered = window.prompt(
+        "Reason for declining the customer's proposed delivery date:",
+        "Requested delivery date is too soon for production lead time."
+      );
+      if (entered === null) return;
+      reason = entered;
+    } else if (decision === "change") {
+      if (!newDate) {
+        toast.error("Please select a new delivery date first.");
+        return;
+      }
+      const entered = window.prompt(
+        "Optional note for the new delivery date (shown to customer):",
+        ""
+      );
+      if (entered === null) return;
+      reason = entered;
+    }
+
+    setDeliveryDateLoadingId(orderId);
+    try {
+      const res = await reviewOrderDeliveryDateAction({
+        orderId,
+        decision,
+        newDate,
+        reason,
+      });
+      if (res.success) {
+        toast.success(
+          decision === "approve"
+            ? `Proposed delivery date approved for ${orderId}.`
+            : decision === "decline"
+            ? `Proposed delivery date declined for ${orderId}.`
+            : `Delivery date updated for ${orderId}.`
+        );
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  estimatedDelivery: res.estimatedDelivery,
+                  history: res.historyEntry
+                    ? [res.historyEntry, ...(Array.isArray(o.history) ? o.history : [])]
+                    : o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to update delivery date.");
+      }
+    } finally {
+      setDeliveryDateLoadingId(null);
+    }
   };
 
   const handleRemoveReviewComment = async (orderId: string) => {
@@ -455,14 +655,13 @@ export function AdminOrdersTab({
     const counts: Record<OrderTabId, number> = {
       all: ordersList.length,
       active: 0,
-      "Pending Review": 0,
-      "Payment Confirmed": 0,
-      "In Production": 0,
-      "Quality Check": 0,
-      "Ready for Shipping": 0,
-      Shipped: 0,
-      Delivered: 0,
-      Completed: 0,
+      "Agreement and Purchase Order": 0,
+      "Pre-Production": 0,
+      Payment: 0,
+      "Mass Production": 0,
+      Delivery: 0,
+      Completion: 0,
+      Archive: 0,
       Cancelled: 0,
     };
 
@@ -472,14 +671,13 @@ export function AdminOrdersTab({
         counts.active += 1;
       }
       if (
-        status === "Pending Review" ||
-        status === "Payment Confirmed" ||
-        status === "In Production" ||
-        status === "Quality Check" ||
-        status === "Ready for Shipping" ||
-        status === "Shipped" ||
-        status === "Delivered" ||
-        status === "Completed" ||
+        status === "Agreement and Purchase Order" ||
+        status === "Pre-Production" ||
+        status === "Payment" ||
+        status === "Mass Production" ||
+        status === "Delivery" ||
+        status === "Completion" ||
+        status === "Archive" ||
         status === "Cancelled"
       ) {
         counts[status] += 1;
@@ -522,7 +720,7 @@ export function AdminOrdersTab({
             Orders &amp; Timeline Tracker
           </h1>
           <p className="text-sm text-neutral-500">
-            Update 8-stage manufacturing timeline, verify payments, and manage tracking couriers.
+            Track 10-stage order journey, verify payments, and manage deliveries &amp; archives.
           </p>
         </div>
         <a
@@ -608,9 +806,13 @@ export function AdminOrdersTab({
                 </tr>
               ) : (
                 filteredOrders.map((o) => {
-                  const isPendingReview = o.status === "Pending Review";
-                  const isFinalized = o.status === "Completed" || o.status === "Cancelled";
+                  const isAgreementStage = o.status === "Agreement and Purchase Order";
+                  const isArchived = o.status === "Archive";
+                  const isFinalized =
+                    o.status === "Completion" || o.status === "Archive" || o.status === "Cancelled";
+                  const canArchive = o.status === "Completion" || o.status === "Cancelled";
                   const needsPaymentVerification = doesOrderNeedPaymentVerification(o);
+                  const needsPaymentWarning = isOrderPastPaymentWithoutSettlement(o);
                   const totalConfirmed = (o.payments || [])
                     .filter((p: any) => p.status === "Confirmed")
                     .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
@@ -680,8 +882,17 @@ export function AdminOrdersTab({
 
                         {/* STATUS */}
                         <td className="px-3 py-3 align-middle whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-2 flex-wrap">
                             <AdminStatusBadge status={o.status} />
+                            {needsPaymentWarning && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300"
+                                title="Order progressed past Stage 6 (Payment) with unsettled payment"
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                                Needs payment
+                              </span>
+                            )}
                             {o.customerReview?.rating ? (
                               <span
                                 className="text-[11px] font-medium text-neutral-500 tabular-nums whitespace-nowrap"
@@ -725,7 +936,7 @@ export function AdminOrdersTab({
                             </button>
 
                             {/* 3+. Status-specific actions after Timeline & Update Status */}
-                            {isPendingReview ? (
+                            {isAgreementStage ? (
                               <>
                                 <button
                                   type="button"
@@ -756,6 +967,32 @@ export function AdminOrdersTab({
                                 Verify Payment
                               </button>
                             ) : null}
+
+                            {canArchive && (
+                              <button
+                                type="button"
+                                disabled={archivingOrderId === o.id}
+                                onClick={() => void handleArchiveOrder(o.id)}
+                                title="Move order to Stage 10 (Archive)"
+                                className="h-9 px-2.5 inline-flex items-center justify-center gap-1 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-100 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50"
+                              >
+                                <Archive className="w-3.5 h-3.5 shrink-0" />
+                                <span>Archive</span>
+                              </button>
+                            )}
+
+                            {isArchived && (
+                              <button
+                                type="button"
+                                disabled={archivingOrderId === o.id}
+                                onClick={() => void handleRestoreOrder(o.id)}
+                                title="Restore order from Archive"
+                                className="h-9 px-2.5 inline-flex items-center justify-center gap-1 text-xs font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-100 rounded-sm transition-colors whitespace-nowrap disabled:opacity-50"
+                              >
+                                <ArchiveRestore className="w-3.5 h-3.5 shrink-0" />
+                                <span>Restore</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -763,7 +1000,15 @@ export function AdminOrdersTab({
                       {/* Expanded Timeline & Details Drawer */}
                       {isExpanded && (
                         <tr className="bg-neutral-50/70">
-                          <td colSpan={5} className="px-5 py-4">
+                          <td colSpan={5} className="px-5 py-4 space-y-4">
+                            <div className="rounded-lg border border-neutral-200 bg-white px-4 py-2">
+                              <StatusStepper
+                                currentStatus={o.status}
+                                entityKind="order"
+                                needsPayment={needsPaymentWarning}
+                                compact
+                              />
+                            </div>
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                               <div className="lg:col-span-6 space-y-2.5">
                                 <h4 className="font-bold text-neutral-900 text-xs uppercase tracking-wider">
@@ -907,33 +1152,202 @@ export function AdminOrdersTab({
                                     {o.shippingPostalCode}
                                   </div>
 
-                                  {poDocs.length > 0 && (
-                                    <div className="pt-2 border-t border-neutral-100 space-y-1">
-                                      <div className="text-[11px] font-semibold text-neutral-800">
-                                        Purchase Order (PO):
-                                      </div>
-                                      {poDocs.map((doc: any) => (
-                                        <div
-                                          key={doc.id}
-                                          className="flex items-center justify-between text-[11px]"
-                                        >
-                                          <span className="text-neutral-600 truncate">
-                                            {doc.title}
-                                          </span>
-                                          {doc.upload?.objectKey && (
-                                            <a
-                                              href={doc.upload.objectKey}
-                                              target="_blank"
-                                              rel="noreferrer"
-                                              className="text-neutral-900 font-semibold underline ml-2 shrink-0"
-                                            >
-                                              View PO
-                                            </a>
-                                          )}
-                                        </div>
-                                      ))}
+                                  {/* Proposed / Expected Delivery Date — Admin Authority Controls */}
+                                  <div className="pt-2 border-t border-neutral-100 space-y-2">
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                      <span className="font-semibold text-neutral-800">
+                                        Expected Delivery Date:
+                                      </span>
+                                      <span className="font-bold text-neutral-900">
+                                        {o.estimatedDelivery
+                                          ? formatDate(o.estimatedDelivery)
+                                          : "Not set / Declined"}
+                                      </span>
                                     </div>
-                                  )}
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                      <input
+                                        type="date"
+                                        value={
+                                          deliveryDateDrafts[o.id] ?? o.estimatedDelivery ?? ""
+                                        }
+                                        onChange={(e) =>
+                                          setDeliveryDateDrafts((prev) => ({
+                                            ...prev,
+                                            [o.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="px-2 py-1 border border-neutral-300 rounded text-[11px] bg-white"
+                                      />
+                                      {o.estimatedDelivery && (
+                                        <button
+                                          type="button"
+                                          disabled={deliveryDateLoadingId === o.id}
+                                          onClick={() =>
+                                            void handleReviewDeliveryDate(o.id, "approve")
+                                          }
+                                          className="px-2 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 disabled:opacity-50"
+                                        >
+                                          Approve Date
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={deliveryDateLoadingId === o.id}
+                                        onClick={() =>
+                                          void handleReviewDeliveryDate(
+                                            o.id,
+                                            "change",
+                                            deliveryDateDrafts[o.id] ?? o.estimatedDelivery ?? ""
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded bg-neutral-900 text-white font-semibold hover:bg-neutral-800 disabled:opacity-50"
+                                      >
+                                        Change Date
+                                      </button>
+                                      {o.estimatedDelivery && (
+                                        <button
+                                          type="button"
+                                          disabled={deliveryDateLoadingId === o.id}
+                                          onClick={() =>
+                                            void handleReviewDeliveryDate(o.id, "decline")
+                                          }
+                                          className="px-2 py-1 rounded bg-white border border-red-300 text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50"
+                                        >
+                                          Decline Date
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="pt-2 border-t border-neutral-100 space-y-2">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <span className="text-[11px] font-semibold text-neutral-800">
+                                        Purchase Order (PO) &amp; Signatures:
+                                      </span>
+                                      <div className="inline-flex items-center gap-3">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            try {
+                                              const pdfBytes = await generatePurchaseOrderPdfBytes({
+                                                order: o,
+                                              });
+                                              const blob = new Blob(
+                                                [pdfBytes as unknown as BlobPart],
+                                                { type: "application/pdf" }
+                                              );
+                                              const url = URL.createObjectURL(blob);
+                                              const a = document.createElement("a");
+                                              a.href = url;
+                                              a.download = `PO-${o.id}.pdf`;
+                                              a.click();
+                                              setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                            } catch {
+                                              toast.error("Failed to generate PO PDF.");
+                                            }
+                                          }}
+                                          className="text-[11px] font-semibold text-neutral-700 hover:text-neutral-900 underline"
+                                        >
+                                          Download PO PDF
+                                        </button>
+                                        <label className="text-[11px] font-semibold text-primary hover:underline cursor-pointer">
+                                          <input
+                                            type="file"
+                                            accept="application/pdf,image/png,image/jpeg,image/webp"
+                                            className="hidden"
+                                            disabled={poActionLoadingId === o.id}
+                                            onChange={(e) => {
+                                              const f = e.target.files?.[0];
+                                              if (f) void handleIssuePoFile(o.id, f);
+                                              e.target.value = "";
+                                            }}
+                                          />
+                                          {poActionLoadingId === o.id ? "Uploading..." : "+ Issue Custom PO"}
+                                        </label>
+                                      </div>
+                                    </div>
+
+                                    {poDocs.length === 0 ? (
+                                      <p className="text-[11px] text-neutral-400">
+                                        Built-in PO is available to customer. No signature submitted yet.
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-1.5">
+                                        {poDocs.map((doc: any) => {
+                                          const isIssued = Boolean(doc.title?.startsWith("Issued PO"));
+                                          return (
+                                            <div
+                                              key={doc.id}
+                                              className="p-2 rounded border border-neutral-200 bg-neutral-50/70 space-y-1 text-[11px]"
+                                            >
+                                              <div className="flex items-center justify-between gap-2">
+                                                <span className="text-neutral-700 font-medium truncate">
+                                                  {doc.title}
+                                                </span>
+                                                <span
+                                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                                                    isIssued
+                                                      ? "bg-neutral-200 text-neutral-700"
+                                                      : doc.status === "approved"
+                                                      ? "bg-emerald-100 text-emerald-800"
+                                                      : doc.status === "rejected"
+                                                      ? "bg-red-100 text-red-800"
+                                                      : "bg-amber-100 text-amber-800"
+                                                  }`}
+                                                >
+                                                  {isIssued
+                                                    ? "Issued"
+                                                    : doc.status === "approved"
+                                                    ? "Approved"
+                                                    : doc.status === "rejected"
+                                                    ? "Declined"
+                                                    : "Pending"}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                {doc.upload?.objectKey ? (
+                                                  <a
+                                                    href={doc.upload.objectKey}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="text-neutral-900 font-semibold underline"
+                                                  >
+                                                    View File / Signature
+                                                  </a>
+                                                ) : (
+                                                  <span />
+                                                )}
+                                                {!isIssued && doc.status === "pending" && (
+                                                  <div className="inline-flex items-center gap-1.5">
+                                                    <button
+                                                      type="button"
+                                                      disabled={poActionLoadingId === doc.id}
+                                                      onClick={() =>
+                                                        void handleReviewPo(o.id, doc.id, "approve")
+                                                      }
+                                                      className="px-2 py-0.5 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 disabled:opacity-50"
+                                                    >
+                                                      Approve PO
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      disabled={poActionLoadingId === doc.id}
+                                                      onClick={() =>
+                                                        void handleReviewPo(o.id, doc.id, "decline")
+                                                      }
+                                                      className="px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50"
+                                                    >
+                                                      Decline
+                                                    </button>
+                                                  </div>
+                                                )}
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
 
                                   {(o.payments || []).length > 0 && (
                                     <div className="pt-2 border-t border-neutral-100 space-y-1">

@@ -31,7 +31,7 @@ export function OrderBillingCard({
   isCodOrder,
 }: OrderBillingCardProps) {
   return (
-    <div className="lg:col-span-7 bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-sm space-y-6">
+    <div className="bg-white rounded-2xl border border-neutral-200 p-4 sm:p-7 shadow-sm space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b">
         <div className="min-w-0">
           <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">

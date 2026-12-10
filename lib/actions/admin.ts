@@ -42,14 +42,11 @@ const DEFAULT_FAQS = [
 ];
 
 const ACTIVE_PIPELINE_STAGES = [
-  "Pending Review",
-  "Pending Payment",
-  "Payment Confirmed",
-  "In Production",
-  "Quality Check",
-  "Ready for Shipping",
-  "Shipped",
-  "Delivered",
+  "Agreement and Purchase Order",
+  "Pre-Production",
+  "Payment",
+  "Mass Production",
+  "Delivery",
 ] as const;
 
 /**
@@ -159,17 +156,19 @@ export async function getAdminOverviewAction() {
         liveRevenue += Number(row.revenue || 0);
         nonCancelledOrders += row.count;
       }
-      if (!["Delivered", "Completed", "Cancelled"].includes(row.status)) {
+      if (!["Completion", "Archive", "Cancelled"].includes(row.status)) {
         activeOrders += row.count;
       }
     }
 
-    const liveCompletedOrders = byStatus.get("Completed")?.count || 0;
+    const liveCompletedOrders =
+      (byStatus.get("Completion")?.count || 0) + (byStatus.get("Archive")?.count || 0);
     const liveCancelledOrders = byStatus.get("Cancelled")?.count || 0;
     const completedOrders = Math.max(liveCompletedOrders, persistedMetrics.completedOrdersCount || 0);
     const cancelledOrdersCount = Math.max(liveCancelledOrders, persistedMetrics.cancelledOrdersCount || 0);
     const pendingOrderActions =
-      (byStatus.get("Pending Review")?.count || 0) + (byStatus.get("Pending Payment")?.count || 0);
+      (byStatus.get("Agreement and Purchase Order")?.count || 0) +
+      (byStatus.get("Payment")?.count || 0);
 
     const deletedDeclinedQuotesCount = persistedMetrics.declinedQuotesCount || 0;
     const liveDeclinedQuotesCount = quoteAgg?.liveDeclinedQuotes || 0;
@@ -524,7 +523,7 @@ export async function getAdminConversationsAction() {
       .filter((o) => {
         const msgs = orderMsgsByOrderId.get(o.id) || [];
         const isClosed =
-          o.status === "Delivered" || o.status === "Completed" || o.status === "Cancelled";
+          o.status === "Completion" || o.status === "Archive" || o.status === "Cancelled";
         return msgs.length > 0 || !isClosed;
       })
       .map((o) => {

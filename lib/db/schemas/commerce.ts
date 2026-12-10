@@ -110,7 +110,7 @@ export const orders = pgTable(
     shippingCity: text("shipping_city").notNull(),
     shippingRegion: text("shipping_region").notNull(),
     shippingPostalCode: text("shipping_postal_code").notNull(),
-    status: text("status").$type<OrderStatus>().notNull().default("Pending Payment"),
+    status: text("status").$type<OrderStatus>().notNull().default("Agreement and Purchase Order"),
     stockDeducted: boolean("stock_deducted").notNull().default(false),
     subtotal: numeric("subtotal", { precision: 10, scale: 2 }).notNull(),
     shippingFee: numeric("shipping_fee", { precision: 10, scale: 2 }).notNull(),

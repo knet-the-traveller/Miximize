@@ -22,18 +22,74 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
 
 export const ORDER_STATUSES = [
-  "Pending Review",
-  "Pending Payment",
-  "Payment Confirmed",
-  "In Production",
-  "Quality Check",
-  "Ready for Shipping",
-  "Shipped",
-  "Delivered",
-  "Completed",
+  "Agreement and Purchase Order",
+  "Pre-Production",
+  "Payment",
+  "Mass Production",
+  "Delivery",
+  "Completion",
+  "Archive",
   "Cancelled",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export interface JourneyStageDef {
+  step: number;
+  key: string;
+  label: string;
+  shortLabel: string;
+}
+
+export const JOURNEY_STAGES: readonly JourneyStageDef[] = [
+  { step: 1, key: "Initial Order / Inquiry", label: "Initial Order / Inquiry", shortLabel: "Inquiry" },
+  { step: 2, key: "Confirmation", label: "Confirmation", shortLabel: "Confirmation" },
+  { step: 3, key: "Initial Quotation", label: "Initial Quotation", shortLabel: "Quotation" },
+  { step: 4, key: "Agreement and Purchase Order", label: "Agreement and Purchase Order", shortLabel: "Agreement & PO" },
+  { step: 5, key: "Pre-Production", label: "Pre-Production", shortLabel: "Pre-Production" },
+  { step: 6, key: "Payment", label: "Payment", shortLabel: "Payment" },
+  { step: 7, key: "Mass Production", label: "Mass Production", shortLabel: "Mass Production" },
+  { step: 8, key: "Delivery", label: "Delivery", shortLabel: "Delivery" },
+  { step: 9, key: "Completion", label: "Completion", shortLabel: "Completion" },
+  { step: 10, key: "Archive", label: "Archive", shortLabel: "Archive" },
+] as const;
+
+export const LEGACY_ORDER_STATUS_MAP: Record<string, OrderStatus> = {
+  "Pending Review": "Agreement and Purchase Order",
+  "Pending Payment": "Payment",
+  "Payment Confirmed": "Payment",
+  "In Production": "Mass Production",
+  "Quality Check": "Mass Production",
+  "Ready for Shipping": "Delivery",
+  Shipped: "Delivery",
+  Delivered: "Delivery",
+  Completed: "Completion",
+};
+
+export function normalizeOrderStatus(status: string | null | undefined): OrderStatus {
+  if (!status) return "Agreement and Purchase Order";
+  if ((ORDER_STATUSES as readonly string[]).includes(status)) {
+    return status as OrderStatus;
+  }
+  return LEGACY_ORDER_STATUS_MAP[status] ?? "Agreement and Purchase Order";
+}
+
+export function getJourneyStageIndexForOrder(status: string | null | undefined): number {
+  const normalized = normalizeOrderStatus(status);
+  if (normalized === "Cancelled") return -1;
+  return JOURNEY_STAGES.findIndex((s) => s.key === normalized);
+}
+
+export function getJourneyStageIndexForQuotation(status: string | null | undefined): number {
+  if (status === "Accepted") return 3; // Agreement and Purchase Order
+  if (status === "Declined" || status === "Expired") return -1;
+  return 2; // Initial Quotation
+}
+
+export function getJourneyStageIndexForInquiry(status: string | null | undefined): number {
+  if (status === "Awaiting Clarification" || status === "Confirmed") return 1; // Confirmation
+  if (status === "Quoted" || status === "Resolved") return 2; // Initial Quotation
+  return 0; // Initial Order / Inquiry
+}
 
 export const DOCUMENT_TYPES = ["po", "agreement", "mockup", "other"] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];

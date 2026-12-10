@@ -54,6 +54,7 @@ export default function BasketPage() {
   const [shippingCity, setShippingCity] = useState("");
   const [shippingRegion, setShippingRegion] = useState("Metro Manila");
   const [shippingPostalCode, setShippingPostalCode] = useState("");
+  const [requestedDeliveryDate, setRequestedDeliveryDate] = useState("");
 
   const [loading, setLoading] = useState<"confirm" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +165,7 @@ export default function BasketPage() {
         shippingCity,
         shippingRegion,
         shippingPostalCode,
+        requestedDeliveryDate,
         poUpload,
         paymentMethod,
         paymentTiming:
@@ -410,6 +412,26 @@ export default function BasketPage() {
                     required
                   />
                 </div>
+              </div>
+
+              {/* Proposed / Preferred Delivery Date */}
+              <div className="space-y-1 pt-2 border-t border-neutral-200">
+                <Label htmlFor="requestedDeliveryDate" className="text-xs font-bold text-neutral-800">
+                  Proposed Delivery Date *
+                </Label>
+                <Input
+                  id="requestedDeliveryDate"
+                  type="date"
+                  min={new Date().toISOString().split("T")[0]}
+                  value={requestedDeliveryDate}
+                  onChange={(e) => setRequestedDeliveryDate(e.target.value)}
+                  className="text-xs h-9"
+                  required
+                />
+                <span className="text-[11px] text-neutral-500 block">
+                  Choose when you want this delivered — this becomes the default expected delivery
+                  date, subject to admin approval or adjustment.
+                </span>
               </div>
 
               {/* Optional Purchase Order (PO) Upload */}

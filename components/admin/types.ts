@@ -1,3 +1,5 @@
+import { getJourneyStageIndexForOrder, LEGACY_ORDER_STATUS_MAP } from "@/lib/db/schemas/types";
+
 export type AdminTabId =
   | "overview"
   | "quotations"
@@ -157,81 +159,63 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     label: "Declined",
   },
 
-  // Order statuses
-  "Pending Review": {
+  // Order statuses (10-stage Journey Map)
+  "Agreement and Purchase Order": {
     badge: "bg-indigo-50 text-indigo-700",
     dot: "bg-indigo-500",
     bgHex: "#EEF2FF",
     textHex: "#4338CA",
     dotHex: "#6366F1",
-    label: "Pending",
-    customerLabel: "Pending Review",
+    label: "Agreement & PO",
+    customerLabel: "Agreement & PO",
   },
-  "Pending Payment": {
+  "Pre-Production": {
+    badge: "bg-purple-50 text-purple-700",
+    dot: "bg-purple-500",
+    bgHex: "#FAF5FF",
+    textHex: "#7E22CE",
+    dotHex: "#A855F7",
+    label: "Pre-Production",
+  },
+  Payment: {
     badge: "bg-amber-50 text-amber-700",
     dot: "bg-amber-500",
     bgHex: "#FFFBEB",
     textHex: "#B45309",
     dotHex: "#F59E0B",
-    label: "Pending Payment",
+    label: "Payment",
   },
-  "Payment Confirmed": {
-    badge: "bg-teal-50 text-teal-700",
-    dot: "bg-teal-500",
-    bgHex: "#F0FDFA",
-    textHex: "#0F766E",
-    dotHex: "#14B8A6",
-    label: "Payments",
-    customerLabel: "Payment Confirmed",
-  },
-  "In Production": {
+  "Mass Production": {
     badge: "bg-orange-50 text-orange-700",
     dot: "bg-orange-500",
     bgHex: "#FFF7ED",
     textHex: "#C2410C",
     dotHex: "#F97316",
-    label: "In Production",
+    label: "Mass Production",
   },
-  "Quality Check": {
-    badge: "bg-amber-50 text-amber-700",
-    dot: "bg-amber-500",
-    bgHex: "#FFFBEB",
-    textHex: "#B45309",
-    dotHex: "#F59E0B",
-    label: "Quality Check",
-  },
-  "Ready for Shipping": {
-    badge: "bg-cyan-50 text-cyan-700",
-    dot: "bg-cyan-500",
-    bgHex: "#ECFEFF",
-    textHex: "#0E7490",
-    dotHex: "#06B6D4",
-    label: "To Ship",
-    customerLabel: "To Ship",
-  },
-  Shipped: {
+  Delivery: {
     badge: "bg-blue-50 text-blue-700",
     dot: "bg-blue-500",
     bgHex: "#EFF6FF",
     textHex: "#1D4ED8",
     dotHex: "#3B82F6",
-    label: "Shipped",
+    label: "Delivery",
   },
-  Delivered: {
-    badge: "bg-lime-50 text-lime-700",
-    dot: "bg-lime-500",
-    bgHex: "#F7FEE7",
-    textHex: "#4D7C0F",
-    dotHex: "#84CC16",
-    label: "Delivered",
-  },
-  Completed: {
+  Completion: {
     badge: "bg-emerald-50 text-emerald-700",
     dot: "bg-emerald-600",
     bgHex: "#DCFCE7",
     textHex: "#15803D",
     dotHex: "#16A34A",
-    label: "Completed",
+    label: "Completion",
+  },
+  Archive: {
+    badge: "bg-neutral-100 text-neutral-700",
+    dot: "bg-neutral-500",
+    bgHex: "#F5F5F5",
+    textHex: "#404040",
+    dotHex: "#737373",
+    label: "Archive",
   },
   Cancelled: {
     badge: "bg-red-50 text-red-700",
@@ -250,6 +234,9 @@ export function getAdminStatusBadge(
 ): StatusBadgeConfig {
   if (status && status in ADMIN_STATUS_BADGE_MAP) {
     return ADMIN_STATUS_BADGE_MAP[status];
+  }
+  if (status && status in LEGACY_ORDER_STATUS_MAP) {
+    return ADMIN_STATUS_BADGE_MAP[LEGACY_ORDER_STATUS_MAP[status]];
   }
   return {
     badge: "bg-neutral-100 text-neutral-600",
@@ -273,34 +260,54 @@ export function getCustomerOrderStatusLabel(status: string | null | undefined): 
 export const getQuotationStatusBadge = getAdminStatusBadge;
 
 /**
- * Returns true if an active (non-finalized, non-Pending Review) order needs payment verification.
+ * Returns true if an active (non-finalized) order has an unsettled or unverified payment.
  */
 export function doesOrderNeedPaymentVerification(order: any): boolean {
   if (
     !order ||
-    order.status === "Pending Review" ||
-    order.status === "Completed" ||
+    order.status === "Agreement and Purchase Order" ||
+    order.status === "Archive" ||
     order.status === "Cancelled"
   ) {
     return false;
   }
-  const isCod = order.paymentArrangement?.method === "Cash on Delivery";
   const payments = Array.isArray(order.payments) ? order.payments : [];
   const hasPendingPayment = payments.some((p: any) => p.status === "Pending");
   const totalConfirmed = payments
     .filter((p: any) => p.status === "Confirmed")
     .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
-  const isFullyPaid =
-    totalConfirmed + 0.01 >= Number(order.grandTotal || 0) ||
-    (!isCod && order.status !== "Pending Payment" && payments.length === 0);
+  const grandTotal = Number(order.grandTotal || 0);
+  const isFullyPaid = grandTotal > 0 ? totalConfirmed + 0.01 >= grandTotal : totalConfirmed > 0;
 
   return !isFullyPaid || hasPendingPayment;
 }
 
 /**
- * Returns true if an order needs admin attention (Pending Review or awaiting payment verification).
+ * Returns true when an order has progressed past Stage 6 (Payment) into Mass Production,
+ * Delivery, Completion, or Archive without having its payment fully confirmed.
+ */
+export function isOrderPastPaymentWithoutSettlement(order: any): boolean {
+  if (!order || order.status === "Cancelled") return false;
+  const stageIdx = getJourneyStageIndexForOrder(order.status);
+  if (stageIdx <= 5) return false; // Stage 6 (index 5) or earlier
+  const payments = Array.isArray(order.payments) ? order.payments : [];
+  const hasPendingPayment = payments.some((p: any) => p.status === "Pending");
+  const totalConfirmed = payments
+    .filter((p: any) => p.status === "Confirmed")
+    .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
+  const grandTotal = Number(order.grandTotal || 0);
+  const isFullyPaid = grandTotal > 0 ? totalConfirmed + 0.01 >= grandTotal : totalConfirmed > 0;
+
+  return !isFullyPaid || hasPendingPayment;
+}
+
+/**
+ * Returns true if an order needs admin attention (Agreement & PO review or awaiting payment verification).
  */
 export function doesOrderNeedAttention(order: any): boolean {
   if (!order) return false;
-  return order.status === "Pending Review" || doesOrderNeedPaymentVerification(order);
+  return (
+    order.status === "Agreement and Purchase Order" ||
+    doesOrderNeedPaymentVerification(order)
+  );
 }

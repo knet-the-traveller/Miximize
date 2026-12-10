@@ -76,6 +76,7 @@ export const submitQuotationRequestSchema = z.object({
   shippingCity: z.string().min(2, "City is required").max(100),
   shippingRegion: z.string().min(2, "Region is required"),
   shippingPostalCode: z.string().min(3, "Postal code is required").max(12),
+  requestedDeliveryDate: z.string().max(40).optional().default(""),
   poUpload: z
     .object({
       url: z.string().min(1),

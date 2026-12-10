@@ -6,6 +6,7 @@ import {
   inquiries,
   invoices,
   orderDocuments,
+  orderMessages,
   orders,
   payments,
   products,
@@ -18,6 +19,8 @@ import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib
 import { isTrustedCloudinaryUrl, isTrustedUploadUrl } from "@/lib/upload-validation";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishEntityUpdate } from "@/lib/chat-events";
+import { sendOrderUpdateEmail } from "@/lib/email/mailer";
+import { formatPHP } from "@/lib/utils";
 import {
   buildQuotationItemsWithUploads,
   generateNextInquiryReference,
@@ -153,6 +156,7 @@ export async function confirmDirectOrderAction(formData: any) {
     const shippingFee = shippingNum.toFixed(2);
     const grandTotal = grandTotalNum.toFixed(2);
     const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const proposedDelivery = (data.requestedDeliveryDate || "").trim() || null;
 
     const itemsSnapshot = itemsPayload.map((item) => ({
       ...item,
@@ -220,6 +224,7 @@ export async function confirmDirectOrderAction(formData: any) {
         adminShippingFee: shippingFee,
         adminDiscount: "0.00",
         adminGrandTotal: grandTotal,
+        estimatedDelivery: proposedDelivery,
         validUntil,
       });
 
@@ -227,11 +232,16 @@ export async function confirmDirectOrderAction(formData: any) {
       const hasUpfrontProof =
         !isCod && data.paymentTiming === "pay_now" && Boolean(data.paymentProof?.referenceNumber);
       const effectiveTerms = isCod ? "Cash on Delivery" : data.paymentTerms;
-      const initialHistoryNote = hasUpfrontProof
-        ? `Order ${orderId} submitted with ${data.paymentMethod} (${effectiveTerms}) payment proof (Ref: ${data.paymentProof?.referenceNumber}). Awaiting admin review & verification.`
-        : isCod
-        ? `Order ${orderId} submitted with Cash on Delivery. Awaiting admin review.`
-        : `Order ${orderId} submitted (Pay After Review via ${data.paymentMethod}). Awaiting admin review.`;
+      const deliveryNoteSuffix = proposedDelivery
+        ? ` Proposed delivery date: ${proposedDelivery} (subject to admin confirmation).`
+        : "";
+      const initialHistoryNote =
+        (hasUpfrontProof
+          ? `Order ${orderId} submitted with ${data.paymentMethod} (${effectiveTerms}) payment proof (Ref: ${data.paymentProof?.referenceNumber}). Awaiting admin review & verification.`
+          : isCod
+          ? `Order ${orderId} submitted with Cash on Delivery. Awaiting admin review.`
+          : `Order ${orderId} submitted (Pay After Review via ${data.paymentMethod}). Awaiting admin review.`) +
+        deliveryNoteSuffix;
 
       await db.insert(orders).values({
         id: orderId,
@@ -245,12 +255,12 @@ export async function confirmDirectOrderAction(formData: any) {
         shippingCity: data.shippingCity,
         shippingRegion: data.shippingRegion,
         shippingPostalCode: data.shippingPostalCode,
-        status: "Pending Review",
+        status: "Agreement and Purchase Order",
         stockDeducted: false,
         subtotal,
         shippingFee,
         grandTotal,
-        estimatedDelivery: null,
+        estimatedDelivery: proposedDelivery,
         paymentArrangement: {
           method: data.paymentMethod,
           terms: effectiveTerms,
@@ -258,7 +268,7 @@ export async function confirmDirectOrderAction(formData: any) {
         itemsSnapshot,
         history: [
           {
-            status: "Pending Review",
+            status: "Agreement and Purchase Order",
             note: initialHistoryNote,
             createdAt: new Date().toISOString(),
             actorId: user?.id,
@@ -312,7 +322,8 @@ export async function confirmDirectOrderAction(formData: any) {
         });
       }
 
-      if (data.poUpload?.url) {
+      const hasUploadedPo = Boolean(data.poUpload?.url);
+      if (hasUploadedPo && data.poUpload) {
         const poUploadRecord = await ensureUploadRecord({
           ownerId: user?.id || null,
           objectKey: data.poUpload.url,
@@ -333,6 +344,34 @@ export async function confirmDirectOrderAction(formData: any) {
           });
         }
       }
+
+      const welcomeLines = [
+        `Order update: Thank you for submitting order ${orderId} (Total: ${formatPHP(grandTotalNum)}).`,
+        proposedDelivery
+          ? `Proposed Expected Delivery: ${proposedDelivery} (subject to admin confirmation).`
+          : "",
+        hasUploadedPo
+          ? "Your attached Purchase Order has been received and is awaiting admin review."
+          : "Next step: Please sign your Purchase Order (PO) using the Sign / Submit PO button at the top (or in the Purchase Order & Signature section) so our team can approve your order.",
+      ].filter(Boolean);
+
+      await db.insert(orderMessages).values({
+        orderId,
+        senderProfileId: null,
+        senderRole: "admin",
+        body: welcomeLines.join("\n"),
+        attachments: [],
+      });
+
+      void sendOrderUpdateEmail({
+        to: data.email.toLowerCase(),
+        orderId,
+        subject: `Order ${orderId} Received — Action Required: Sign Purchase Order`,
+        heading: `Order ${orderId} Submitted`,
+        message: welcomeLines.join("\n"),
+        ctaLabel: "Open Order & Sign PO",
+        ctaPath: `/orders/${orderId}`,
+      }).catch(() => undefined);
     } catch (error) {
       await db.delete(orders).where(eq(orders.id, orderId)).catch(() => undefined);
       await db.delete(quotations).where(eq(quotations.id, quoteId)).catch(() => undefined);

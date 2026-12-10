@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ShoppingBag } from "lucide-react";
+import { AlertCircle, Pencil, ShoppingBag } from "lucide-react";
+import { toast } from "sonner";
 import { useBasket } from "@/context/basket-context";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -23,11 +24,14 @@ import { formatPHP } from "@/lib/utils";
 
 interface ProductDetailClientProps {
   initialProduct: any | null;
+  initialEditId?: string;
 }
 
-export function ProductDetailClient({ initialProduct }: ProductDetailClientProps) {
-  const { addItem, openBasket } = useBasket();
+export function ProductDetailClient({ initialProduct, initialEditId }: ProductDetailClientProps) {
+  const { items, addItem, updateItem, openBasket } = useBasket();
   const product = initialProduct;
+  const editingItem = initialEditId ? items.find((i) => i.id === initialEditId) : undefined;
+  const hydratedEditIdRef = useRef<string | null>(null);
 
   const [quantity, setQuantity] = useState<number>(product ? product.minQty : 50);
   const [selectedColor, setSelectedColor] = useState<string>(
@@ -55,6 +59,37 @@ export function ProductDetailClient({ initialProduct }: ProductDetailClientProps
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [imageIndex, setImageIndex] = useState<number>(0);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingItem || hydratedEditIdRef.current === editingItem.id) return;
+    hydratedEditIdRef.current = editingItem.id;
+    setQuantity(editingItem.quantity);
+    if (editingItem.color) setSelectedColor(editingItem.color);
+    if (editingItem.size) setSelectedSize(editingItem.size);
+    setDesignNotes(editingItem.designNotes || "");
+    setEventType(editingItem.eventType || EVENT_OPTIONS[0]);
+    setEventTypeOther(editingItem.eventTypeOther || "");
+
+    const imgs: ReferenceImageItem[] =
+      Array.isArray(editingItem.referenceImages) && editingItem.referenceImages.length > 0
+        ? editingItem.referenceImages.map((img, idx) => ({
+            id: `edit-ref-${idx}-${Date.now()}`,
+            url: img.url,
+            publicId: img.publicId || undefined,
+            uploadId: img.uploadId || undefined,
+            name: img.fileName || `Reference ${idx + 1}`,
+            uploading: false,
+          }))
+        : (editingItem.referenceUrls || []).map((url, idx) => ({
+            id: `edit-ref-${idx}-${Date.now()}`,
+            url,
+            name: `Reference ${idx + 1}`,
+            uploading: false,
+          }));
+    if (imgs.length > 0) {
+      setReferenceImages(imgs);
+    }
+  }, [editingItem]);
 
   useEffect(() => {
     if (product && product.options?.colors) {
@@ -144,7 +179,7 @@ export function ProductDetailClient({ initialProduct }: ProductDetailClientProps
     const subtotal = priceCalculation?.subtotal || unitPrice * quantity;
     const uploadedUrls = uploadedRefs.map((img) => img.url);
 
-    addItem({
+    const payload = {
       productId: product.id,
       productName: product.name,
       minQty: product.minQty,
@@ -165,7 +200,14 @@ export function ProductDetailClient({ initialProduct }: ProductDetailClientProps
       targetDeliveryDate: "",
       estimatedUnitPrice: unitPrice,
       estimatedSubtotal: subtotal,
-    });
+    };
+
+    if (editingItem) {
+      updateItem(editingItem.id, payload);
+      toast.success("Cart item updated!");
+    } else {
+      addItem(payload);
+    }
 
     openBasket();
   };
@@ -339,12 +381,19 @@ export function ProductDetailClient({ initialProduct }: ProductDetailClientProps
               />
             </div>
 
+            {editingItem && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <span>Editing item in your cart — save changes below when ready.</span>
+              </div>
+            )}
+
             <Button
               type="submit"
               className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" />
-              Add to Quotation Basket
+              {editingItem ? "Save Changes" : "Add to Quotation Basket"}
             </Button>
           </form>
         </div>

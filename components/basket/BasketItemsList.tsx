@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
@@ -27,21 +27,39 @@ export function BasketItemsList({
       </h2>
 
       <div className="space-y-4">
-        {items.map((item) => (
+        {items.map((item) => {
+          const editHref =
+            item.isCustom || item.productId === "custom"
+              ? `/products/custom?edit=${encodeURIComponent(item.id)}`
+              : `/products/${encodeURIComponent(item.productId)}?edit=${encodeURIComponent(item.id)}`;
+
+          return (
           <div
             key={item.id}
-            className="bg-white border border-neutral-200 p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
+            className="relative bg-white border border-neutral-200 p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
           >
+            <Link
+              href={editHref}
+              aria-label={`Edit ${item.productName}`}
+              title="Edit product"
+              className="absolute top-3 right-3 p-1.5 text-neutral-400 hover:text-neutral-900 transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </Link>
             <div className="flex items-start gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
-              <div className="w-16 h-16 bg-neutral-100 border border-neutral-200 p-2 shrink-0 flex items-center justify-center overflow-hidden">
+              <div className="w-16 h-16 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center overflow-hidden">
                 <ProductSvg
                   productId={item.productId}
                   imageUrls={
-                    item.isCustom || item.productId === "custom"
-                      ? item.referenceUrls || (item.logoUrl ? [item.logoUrl] : [])
+                    item.referenceImages?.length
+                      ? item.referenceImages.map((img) => img.url)
+                      : item.referenceUrls?.length
+                      ? item.referenceUrls
+                      : item.logoUrl
+                      ? [item.logoUrl]
                       : undefined
                   }
-                  className="w-12 h-12"
+                  className="w-full h-full"
                 />
               </div>
               <div className="space-y-1">
@@ -80,7 +98,7 @@ export function BasketItemsList({
             </div>
 
             {/* Quantity & Subtotal Controls */}
-            <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 border-t sm:border-t-0 pt-3 sm:pt-0">
+            <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 border-t sm:border-t-0 pt-3 sm:pt-0 sm:pr-7">
               <div className="flex items-center gap-2">
                 <Label htmlFor={`qty-${item.id}`} className="text-xs text-neutral-500">
                   Qty:
@@ -125,7 +143,8 @@ export function BasketItemsList({
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <Link

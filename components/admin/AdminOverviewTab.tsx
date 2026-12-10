@@ -44,13 +44,14 @@ export function AdminOverviewTab({
   const closedQuotes =
     metrics.acceptedQuotesCount + metrics.declinedQuotesCount + metrics.expiredQuotesCount;
 
-  const pendingReview = pipeline.find((s) => s.status === "Pending Review")?.count || 0;
-  const pendingPayment = pipeline.find((s) => s.status === "Pending Payment")?.count || 0;
+  const pendingAgreement =
+    pipeline.find((s) => s.status === "Agreement and Purchase Order")?.count || 0;
+  const pendingPayment = pipeline.find((s) => s.status === "Payment")?.count || 0;
   const orderActionFilter =
-    pendingReview > 0 && !pendingPayment
-      ? "Pending Review"
-      : pendingPayment > 0 && !pendingReview
-        ? "Pending Payment"
+    pendingAgreement > 0 && !pendingPayment
+      ? "Agreement and Purchase Order"
+      : pendingPayment > 0 && !pendingAgreement
+        ? "Payment"
         : "all";
 
   const kpis = [
@@ -86,7 +87,7 @@ export function AdminOverviewTab({
     },
     {
       label: "Orders awaiting review or payment",
-      sub: `${pendingReview} review · ${pendingPayment} payment`,
+      sub: `${pendingAgreement} agreement & PO · ${pendingPayment} payment`,
       count: metrics.pendingOrderActions,
       tab: "orders",
       filter: orderActionFilter,
@@ -151,7 +152,9 @@ export function AdminOverviewTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 content-start flex-1">
             {pipeline.map((s) => {
               const pct = s.count > 0 ? Math.max(6, (s.count / maxStage) * 100) : 0;
-              const urgent = s.count > 0 && (s.status === "Pending Review" || s.status === "Pending Payment");
+              const urgent =
+                s.count > 0 &&
+                (s.status === "Agreement and Purchase Order" || s.status === "Payment");
               return (
                 <button
                   key={s.status}

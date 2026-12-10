@@ -5,6 +5,7 @@ import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
+  orderDocuments,
   orderMessages,
   orders,
   payments,
@@ -16,20 +17,15 @@ import {
 } from "@/lib/db/schema";
 import { updateOrderStatusSchema } from "@/lib/validators/orders";
 import { requireAdmin } from "@/lib/auth/server";
+import { ensureUploadRecord } from "@/lib/db/upload-helpers";
+import { isTrustedCloudinaryUrl } from "@/lib/upload-validation";
 import { cleanupOrderMediaAndMetrics, sanitizeAttachments } from "@/lib/chat-media";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
-import { formatDate } from "@/lib/utils";
+import { sendOrderUpdateEmail } from "@/lib/email/mailer";
+import { formatDate, formatPHP } from "@/lib/utils";
 import { getCustomerOrderStatusLabel } from "@/components/admin/types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PRODUCTION_AND_LATER_STATUSES = new Set([
-  "In Production",
-  "Quality Check",
-  "Ready for Shipping",
-  "Shipped",
-  "Delivered",
-  "Completed",
-]);
 
 /**
  * Atomically claims `stockDeducted = true` on an order and deducts inventory once,
@@ -201,21 +197,6 @@ export async function updateOrderStatusAction(data: {
     });
     if (!order) return { success: false, error: "Order not found." };
 
-    if (PRODUCTION_AND_LATER_STATUSES.has(parsed.data.status)) {
-      const hasConfirmedPayment = (order.payments || []).some((p) => p.status === "Confirmed");
-      const alreadyPassedPaymentConfirmed =
-        order.status === "Payment Confirmed" ||
-        PRODUCTION_AND_LATER_STATUSES.has(order.status) ||
-        (order.history || []).some((h) => h.status === "Payment Confirmed");
-
-      if (!hasConfirmedPayment && !alreadyPassedPaymentConfirmed) {
-        return {
-          success: false,
-          error: `Payment must be confirmed (or COD order approved) before updating status to ${parsed.data.status}.`,
-        };
-      }
-    }
-
     const now = new Date();
     const cleanAttachments = sanitizeAttachments(parsed.data.attachments, 5);
     const stageChanged = parsed.data.status !== order.status;
@@ -280,7 +261,7 @@ export async function updateOrderStatusAction(data: {
     let createdMessage: typeof orderMessages.$inferSelect | null = null;
     let notificationFailed = false;
     const isTerminal =
-      parsed.data.status === "Completed" || parsed.data.status === "Cancelled";
+      parsed.data.status === "Completion" || parsed.data.status === "Cancelled";
 
     if (parsed.data.status === "Cancelled") {
       const quoteLookupIds = Array.from(
@@ -344,7 +325,7 @@ export async function updateOrderStatusAction(data: {
             status: parsed.data.status,
             history: nextHistory,
             ...deliveryUpdate,
-            ...(parsed.data.status === "In Production" && !order.productionAuthorizedBy
+            ...(parsed.data.status === "Mass Production" && !order.productionAuthorizedBy
               ? { productionAuthorizedBy: actor.id, productionAuthorizedAt: now }
               : {}),
             updatedAt: now,
@@ -372,7 +353,7 @@ export async function updateOrderStatusAction(data: {
           status: parsed.data.status,
           history: nextHistory,
           ...deliveryUpdate,
-          ...(parsed.data.status === "In Production" && !order.productionAuthorizedBy
+          ...(parsed.data.status === "Mass Production" && !order.productionAuthorizedBy
             ? { productionAuthorizedBy: actor.id, productionAuthorizedAt: now }
             : {}),
           updatedAt: now,
@@ -380,8 +361,17 @@ export async function updateOrderStatusAction(data: {
         .where(eq(orders.id, parsed.data.orderId));
     }
 
+    if (parsed.data.status === "Mass Production") {
+      await deductOrderStockOnce(order.id, order.itemsSnapshot);
+    }
+
     if (isTerminal) {
-      await cleanupOrderMediaAndMetrics(order.id, parsed.data.status as "Completed" | "Cancelled", order.status, order);
+      await cleanupOrderMediaAndMetrics(
+        order.id,
+        parsed.data.status as "Completion" | "Cancelled",
+        order.status,
+        order
+      );
 
       if (order.customerId) {
         await db
@@ -421,6 +411,17 @@ export async function updateOrderStatusAction(data: {
         entityId: order.id,
         message: createdMessage,
       });
+    }
+    if (shouldNotify && chatBody) {
+      void sendOrderUpdateEmail({
+        to: order.email,
+        orderId: order.id,
+        subject: `Order ${order.id} Update: ${getCustomerOrderStatusLabel(parsed.data.status)}`,
+        heading: `Order ${order.id} — ${getCustomerOrderStatusLabel(parsed.data.status)}`,
+        message: chatBody,
+        ctaLabel: "View Order Progress",
+        ctaPath: `/orders/${order.id}`,
+      }).catch(() => undefined);
     }
 
     return {
@@ -531,14 +532,18 @@ export async function confirmOrderPaymentAction(
         .where(eq(invoices.id, primaryInvoice.id));
     }
 
-    if (order.status === "Pending Payment" || order.status === "Pending Review") {
+    if (
+      order.status === "Agreement and Purchase Order" ||
+      order.status === "Pre-Production" ||
+      order.status === "Payment"
+    ) {
       const nextHistory: OrderStatusEntry[] = [
         ...(order.history || []),
         {
-          status: "Payment Confirmed",
+          status: "Payment",
           note: isCod
             ? `Cash on Delivery payment collected and confirmed by ${admin.fullName}.`
-            : `Payment verified by administrator (${admin.fullName}). Queued for production.`,
+            : `Payment verified by administrator (${admin.fullName}).`,
           createdAt: new Date().toISOString(),
           actorId: admin.id,
         },
@@ -547,19 +552,21 @@ export async function confirmOrderPaymentAction(
       await db
         .update(orders)
         .set({
-          status: "Payment Confirmed",
+          status: "Payment",
           history: nextHistory,
           updatedAt: new Date(),
         })
         .where(eq(orders.id, orderId));
-    } else if (isCod) {
+    } else {
       const nextHistory: OrderStatusEntry[] = [
         ...(order.history || []),
         {
           status: order.status,
-          note: `Cash on Delivery payment of ${
-            remainingBalance > 0 ? remainingBalance.toFixed(2) : grandTotalNum.toFixed(2)
-          } marked collected by ${admin.fullName}.`,
+          note: isCod
+            ? `Cash on Delivery payment of ${
+                remainingBalance > 0 ? remainingBalance.toFixed(2) : grandTotalNum.toFixed(2)
+              } marked collected by ${admin.fullName}.`
+            : `Payment verified by administrator (${admin.fullName}).`,
           createdAt: new Date().toISOString(),
           actorId: admin.id,
         },
@@ -603,6 +610,15 @@ export async function confirmOrderPaymentAction(
         message: createdMessage,
       });
     }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Payment Confirmed for Order ${order.id}`,
+      heading: `Payment Confirmed — ${order.id}`,
+      message: paymentChatBody,
+      ctaLabel: "View Order",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
 
     return {
       success: true,
@@ -671,15 +687,39 @@ export async function declineOrderPaymentAction(
       },
     ];
 
-    await db
-      .update(orders)
-      .set({
-        history: nextHistory,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, orderId));
+    const [, insertedMsgs] = await db.batch([
+      db
+        .update(orders)
+        .set({
+          history: nextHistory,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, orderId)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: `Order update: Your payment proof (Ref: ${targetPayment.referenceNumber || "N/A"}) for order ${order.id} was declined.\nReason: ${cleanReason}\nPlease upload a clear, valid payment proof on your order page.`,
+          attachments: [],
+        })
+        .returning(),
+    ]);
 
     await publishEntityUpdate("order", order.id, "payment_declined");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Action Required: Payment Proof Declined for Order ${order.id}`,
+      heading: `Payment Proof Declined — ${order.id}`,
+      message: `Your payment proof (Ref: ${targetPayment.referenceNumber || "N/A"}) was declined.\nReason: ${cleanReason}\nPlease upload a clear, valid payment proof on your order page.`,
+      ctaLabel: "Upload Payment Proof",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
 
     return { success: true };
   } catch (err: any) {
@@ -705,8 +745,11 @@ export async function reviewOrderAction(input: {
     });
 
     if (!order) return { success: false, error: "Order not found." };
-    if (order.status !== "Pending Review") {
-      return { success: false, error: "Only orders in Pending Review can be reviewed." };
+    if (order.status !== "Agreement and Purchase Order") {
+      return {
+        success: false,
+        error: "Only orders in Agreement and Purchase Order can be reviewed.",
+      };
     }
 
     if (input.decision === "reject") {
@@ -808,6 +851,15 @@ export async function reviewOrderAction(input: {
           message: createdMessage,
         });
       }
+      void sendOrderUpdateEmail({
+        to: order.email,
+        orderId: order.id,
+        subject: `Order ${order.id} Cancelled`,
+        heading: `Order ${order.id} Cancelled`,
+        message: cancelChatBody,
+        ctaLabel: "View Order",
+        ctaPath: `/orders/${order.id}`,
+      }).catch(() => undefined);
       return {
         success: true,
         declinedQuotation,
@@ -840,15 +892,15 @@ export async function reviewOrderAction(input: {
     const isCod = order.paymentArrangement?.method === "Cash on Delivery";
     const pendingPayments = (order.payments || []).filter((p) => p.status === "Pending");
     const shouldVerifyUpfront = Boolean(input.verifyUpfrontPayment && pendingPayments.length > 0);
-    const nextStatus = isCod || shouldVerifyUpfront ? "Payment Confirmed" : "Pending Payment";
+    const nextStatus = "Pre-Production" as const;
 
     const approveNote =
       input.note?.trim() ||
       (isCod
-        ? `COD order approved by ${admin.fullName}. Queued for production; cash to be collected on delivery.`
+        ? `COD order approved by ${admin.fullName}. Moved to Pre-Production; cash to be collected on delivery.`
         : shouldVerifyUpfront
-        ? `Order approved and upfront payment verified by ${admin.fullName}. Queued for production.`
-        : `Order verified and approved by ${admin.fullName}. Payment instructions unlocked.`);
+        ? `Order approved and upfront payment verified by ${admin.fullName}. Moved to Pre-Production.`
+        : `Agreement & PO verified by ${admin.fullName}. Moved to Pre-Production.`);
 
     const nextHistory: OrderStatusEntry[] = [
       ...(order.history || []),
@@ -865,14 +917,34 @@ export async function reviewOrderAction(input: {
         ? { estimatedDelivery: input.estimatedDelivery.trim() || null }
         : {};
 
+    const alreadyPaid = (order.payments || [])
+      .filter((p) => p.status === "Confirmed")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const newlyVerifiedAmount = shouldVerifyUpfront
+      ? pendingPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+      : 0;
+    const remainingDue = Math.max(0, nextGrandTotal - (alreadyPaid + newlyVerifiedAmount));
+
     const approveCustomNote = sanitizeCustomAdminNote(input.note);
     const approveLines: string[] = [
       isCod
-        ? `Order update: Your order ${order.id} has been approved (Cash on Delivery) and is now Payment Confirmed.`
+        ? `Order update: Your order ${order.id} has been approved (Cash on Delivery) and is now in Pre-Production.`
         : shouldVerifyUpfront
-        ? `Order update: Your order ${order.id} has been approved and your payment has been confirmed.`
-        : `Order update: Your order ${order.id} has been approved. Payment instructions are now available.`,
+        ? `Order update: Your order ${order.id} has been approved, payment verified, and is now in Pre-Production.`
+        : `Order update: Your order ${order.id} has been approved and is now in Pre-Production.`,
+      `Total Amount: ${formatPHP(nextGrandTotal)}${
+        remainingDue > 0.01 && alreadyPaid + newlyVerifiedAmount > 0
+          ? ` (Remaining Balance: ${formatPHP(remainingDue)})`
+          : ""
+      }`,
     ];
+    if (!isCod && remainingDue > 0.01) {
+      approveLines.push(
+        "Your order is now ready for payment — please proceed to pay and submit your payment proof on your order page."
+      );
+    } else if (isCod) {
+      approveLines.push("Payment will be collected upon delivery (Cash on Delivery).");
+    }
     if (approveCustomNote) {
       approveLines.push(approveCustomNote);
     }
@@ -904,6 +976,16 @@ export async function reviewOrderAction(input: {
           attachments: [],
         })
         .returning(),
+      db
+        .update(orderDocuments)
+        .set({ status: "approved", updatedAt: new Date() })
+        .where(
+          and(
+            eq(orderDocuments.orderId, order.id),
+            eq(orderDocuments.type, "po"),
+            eq(orderDocuments.status, "pending")
+          )
+        ),
     ]);
     const createdApproveMessage = insertedApproveMessages?.[0] ?? null;
 
@@ -937,7 +1019,7 @@ export async function reviewOrderAction(input: {
         .where(eq(invoices.id, primaryInvoice.id));
     }
 
-    if (nextStatus === "Payment Confirmed") {
+    if (shouldVerifyUpfront) {
       await deductOrderStockOnce(order.id, order.itemsSnapshot);
     }
 
@@ -965,6 +1047,15 @@ export async function reviewOrderAction(input: {
         message: createdApproveMessage,
       });
     }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Order ${order.id} Approved — Payment Details`,
+      heading: `Order ${order.id} Approved`,
+      message: approveChatBody,
+      ctaLabel: "Open Order & Pay",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
 
     return {
       success: true,
@@ -1058,7 +1149,7 @@ export async function removeOrderReviewCommentAction(orderId: string) {
 
     const sanitizedHistory = (order.history || []).map((entry) => {
       if (
-        entry.status === "Completed" &&
+        entry.status === "Completion" &&
         typeof entry.note === "string" &&
         entry.note.includes("review:")
       ) {
@@ -1085,5 +1176,487 @@ export async function removeOrderReviewCommentAction(orderId: string) {
     return { success: true, customerReview: updatedReview, history: sanitizedHistory };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to remove review comment." };
+  }
+}
+
+/**
+ * Admin archives an eligible order (Completion or Cancelled) to Stage 10 (Archive).
+ */
+export async function archiveOrderAction(orderId: string) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (order.status !== "Completion" && order.status !== "Cancelled") {
+      return {
+        success: false,
+        error: "Only orders in Completion or Cancelled status can be archived.",
+      };
+    }
+
+    const now = new Date();
+    const entry: OrderStatusEntry = {
+      status: "Archive",
+      note: `Order archived from ${order.status} by ${admin.fullName}.`,
+      createdAt: now.toISOString(),
+      actorId: admin.id,
+    };
+
+    const nextHistory = [...(order.history || []), entry];
+    const [, insertedMsgs] = await db.batch([
+      db
+        .update(orders)
+        .set({ status: "Archive", history: nextHistory, updatedAt: now })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: `Order update: Order ${order.id} has been moved to Archive.`,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+
+    await publishEntityUpdate("order", order.id, "order_archived");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Order ${order.id} Archived`,
+      heading: `Order ${order.id} Moved to Archive`,
+      message: `Your order ${order.id} has been archived for record keeping.`,
+      ctaLabel: "View My Requests",
+      ctaPath: "/requests",
+    }).catch(() => undefined);
+    return { success: true, historyEntry: entry };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to archive order." };
+  }
+}
+
+/**
+ * Admin restores an archived order back to its previous pre-archive status.
+ */
+export async function restoreOrderAction(orderId: string) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (order.status !== "Archive") {
+      return { success: false, error: "Only archived orders can be restored." };
+    }
+
+    const previousEntry = [...(order.history || [])]
+      .reverse()
+      .find((h) => h.status && h.status !== "Archive");
+    const restoredStatus =
+      previousEntry?.status === "Cancelled" ? "Cancelled" : "Completion";
+
+    const now = new Date();
+    const entry: OrderStatusEntry = {
+      status: restoredStatus,
+      note: `Order restored from Archive to ${restoredStatus} by ${admin.fullName}.`,
+      createdAt: now.toISOString(),
+      actorId: admin.id,
+    };
+
+    const nextHistory = [...(order.history || []), entry];
+    const [, insertedMsgs] = await db.batch([
+      db
+        .update(orders)
+        .set({ status: restoredStatus, history: nextHistory, updatedAt: now })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: `Order update: Order ${order.id} has been restored from Archive to ${restoredStatus}.`,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+
+    await publishEntityUpdate("order", order.id, "order_restored");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Order ${order.id} Restored from Archive`,
+      heading: `Order ${order.id} Restored`,
+      message: `Your order ${order.id} has been restored from Archive to ${restoredStatus}.`,
+      ctaLabel: "View Order",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
+    return { success: true, restoredStatus, historyEntry: entry };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to restore order." };
+  }
+}
+
+/**
+ * Admin uploads/issues a custom Purchase Order document for the customer to download and sign.
+ */
+export async function issueOrderPoAction(input: {
+  orderId: string;
+  url: string;
+  publicId?: string | null;
+  fileName?: string | null;
+}) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, input.orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+    if (!isTrustedCloudinaryUrl(input.url)) {
+      return { success: false, error: "Invalid Purchase Order upload URL." };
+    }
+
+    const cleanFileName = (input.fileName || `PO-${order.id}`).trim();
+    const uploadRow = await ensureUploadRecord({
+      ownerId: admin.id,
+      objectKey: input.url,
+      publicId: input.publicId || null,
+      fileName: cleanFileName,
+      contentType: input.url.toLowerCase().endsWith(".pdf")
+        ? "application/pdf"
+        : "application/octet-stream",
+      category: "purchase_order",
+    });
+
+    if (!uploadRow) {
+      return { success: false, error: "Failed to save Purchase Order upload." };
+    }
+
+    const [createdDoc] = await db
+      .insert(orderDocuments)
+      .values({
+        orderId: order.id,
+        type: "po",
+        title: `Issued PO — ${cleanFileName}`,
+        uploadId: uploadRow.id,
+        status: "approved",
+        uploadedBy: admin.id,
+      })
+      .returning();
+
+    const now = new Date();
+    const entry: OrderStatusEntry = {
+      status: order.status,
+      note: `Admin issued Purchase Order (${cleanFileName}) for customer signature.`,
+      createdAt: now.toISOString(),
+      actorId: admin.id,
+    };
+
+    const [, insertedMsgs] = await db.batch([
+      db
+        .update(orders)
+        .set({ history: [...(order.history || []), entry], updatedAt: now })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: `Order update: A Purchase Order (${cleanFileName}) has been issued for your signature on order ${order.id}.`,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+
+    await publishEntityUpdate("order", order.id, "po_issued");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Purchase Order Issued for Order ${order.id}`,
+      heading: `Purchase Order Ready for Signature`,
+      message: `A Purchase Order (${cleanFileName}) has been issued for your signature on order ${order.id}.`,
+      ctaLabel: "Review & Sign PO",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
+
+    return { success: true, document: createdDoc };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to issue Purchase Order." };
+  }
+}
+
+/**
+ * Admin approves or declines a customer-submitted PO signature / signed PO document.
+ */
+export async function reviewOrderPoAction(input: {
+  orderId: string;
+  documentId: string;
+  decision: "approve" | "decline";
+  reason?: string;
+  advanceToPreProduction?: boolean;
+}) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({
+      where: eq(orders.id, input.orderId),
+      with: { payments: true },
+    });
+    if (!order) return { success: false, error: "Order not found." };
+
+    const doc = await db.query.orderDocuments.findFirst({
+      where: and(eq(orderDocuments.id, input.documentId), eq(orderDocuments.orderId, order.id)),
+    });
+    if (!doc) return { success: false, error: "Purchase Order document not found." };
+
+    const now = new Date();
+    if (input.decision === "approve") {
+      const shouldAdvance =
+        Boolean(input.advanceToPreProduction) && order.status === "Agreement and Purchase Order";
+      const nextStatus = shouldAdvance ? "Pre-Production" : order.status;
+
+      const entry: OrderStatusEntry = {
+        status: nextStatus,
+        note: shouldAdvance
+          ? `Signed Purchase Order approved by ${admin.fullName}. Order moved to Pre-Production.`
+          : `Signed Purchase Order approved by ${admin.fullName}.`,
+        createdAt: now.toISOString(),
+        actorId: admin.id,
+      };
+
+      const grandTotalNum = Number(order.grandTotal || 0);
+      const confirmedPaid = (order.payments || [])
+        .filter((p) => p.status === "Confirmed")
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const remainingDue = Math.max(0, grandTotalNum - confirmedPaid);
+      const isCod = order.paymentArrangement?.method === "Cash on Delivery";
+
+      const poApproveLines = [
+        shouldAdvance
+          ? `Order update: Your signed Purchase Order for ${order.id} has been approved! Your order is now in Pre-Production.`
+          : `Order update: Your signed Purchase Order for ${order.id} has been approved!`,
+        `Total Amount: ${formatPHP(grandTotalNum)}${
+          remainingDue > 0.01 && confirmedPaid > 0
+            ? ` (Remaining Balance: ${formatPHP(remainingDue)})`
+            : ""
+        }`,
+      ];
+      if (!isCod && remainingDue > 0.01) {
+        poApproveLines.push(
+          "Please proceed with your payment now and upload your payment proof on your order page."
+        );
+      } else if (isCod) {
+        poApproveLines.push("Payment will be collected upon delivery (Cash on Delivery).");
+      }
+
+      const [, , insertedMsgs] = await db.batch([
+        db
+          .update(orderDocuments)
+          .set({ status: "approved", updatedAt: now })
+          .where(eq(orderDocuments.id, doc.id)),
+        db
+          .update(orders)
+          .set({
+            status: nextStatus,
+            history: [...(order.history || []), entry],
+            updatedAt: now,
+          })
+          .where(eq(orders.id, order.id)),
+        db
+          .insert(orderMessages)
+          .values({
+            orderId: order.id,
+            senderProfileId: admin.id,
+            senderRole: "admin",
+            body: poApproveLines.join("\n"),
+            attachments: [],
+          })
+          .returning(),
+      ]);
+
+      await publishEntityUpdate("order", order.id, "po_approved");
+      if (insertedMsgs?.[0]) {
+        await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+      }
+      void sendOrderUpdateEmail({
+        to: order.email,
+        orderId: order.id,
+        subject: `Purchase Order Approved — Order ${order.id}`,
+        heading: `Purchase Order Approved`,
+        message: poApproveLines.join("\n"),
+        ctaLabel: "Open Order & Pay",
+        ctaPath: `/orders/${order.id}`,
+      }).catch(() => undefined);
+      return { success: true, nextStatus };
+    }
+
+    const cleanReason =
+      (input.reason || "").trim() ||
+      "Signature unclear or invalid document. Please re-sign or upload a valid Purchase Order.";
+    const baseTitle = doc.title.split(" — Declined:")[0];
+    const nextDocTitle = `${baseTitle} — Declined: ${cleanReason}`.slice(0, 240);
+
+    const entry: OrderStatusEntry = {
+      status: order.status,
+      note: `Signed Purchase Order declined by ${admin.fullName}: ${cleanReason}`,
+      createdAt: now.toISOString(),
+      actorId: admin.id,
+    };
+
+    const [, , insertedMsgs] = await db.batch([
+      db
+        .update(orderDocuments)
+        .set({ status: "rejected", title: nextDocTitle, updatedAt: now })
+        .where(eq(orderDocuments.id, doc.id)),
+      db
+        .update(orders)
+        .set({ history: [...(order.history || []), entry], updatedAt: now })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: `Order update: Your Purchase Order submission for ${order.id} was declined (${cleanReason}). Please submit a clear signature or valid signed PO.`,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+
+    await publishEntityUpdate("order", order.id, "po_declined");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Action Required: Purchase Order Declined for Order ${order.id}`,
+      heading: `Purchase Order Declined — ${order.id}`,
+      message: `Your Purchase Order submission for ${order.id} was declined.\nReason: ${cleanReason}\nPlease submit a clear signature or valid signed PO on your order page.`,
+      ctaLabel: "Re-submit PO",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to review Purchase Order." };
+  }
+}
+
+/**
+ * Admin approves, declines, or changes the customer's proposed delivery date.
+ */
+export async function reviewOrderDeliveryDateAction(input: {
+  orderId: string;
+  decision: "approve" | "decline" | "change";
+  newDate?: string;
+  reason?: string;
+}) {
+  try {
+    const admin = await requireAdmin();
+    const order = await db.query.orders.findFirst({ where: eq(orders.id, input.orderId) });
+    if (!order) return { success: false, error: "Order not found." };
+
+    const now = new Date();
+    const cleanReason = (input.reason || "").trim();
+    const cleanNewDate = (input.newDate || "").trim();
+
+    let nextEstimatedDelivery: string | null = order.estimatedDelivery || null;
+    let historyNote = "";
+    let chatBody = "";
+
+    if (input.decision === "approve") {
+      if (!order.estimatedDelivery) {
+        return { success: false, error: "No proposed delivery date to approve." };
+      }
+      nextEstimatedDelivery = order.estimatedDelivery;
+      historyNote = `Delivery date approved (${formatDate(order.estimatedDelivery)}) by ${admin.fullName}.`;
+      chatBody = `Order update: Your proposed delivery date (${formatDate(order.estimatedDelivery)}) for order ${order.id} has been approved.`;
+    } else if (input.decision === "decline") {
+      const prevLabel = order.estimatedDelivery
+        ? formatDate(order.estimatedDelivery)
+        : "proposed date";
+      nextEstimatedDelivery = null;
+      historyNote = cleanReason
+        ? `Proposed delivery date (${prevLabel}) declined by ${admin.fullName}: ${cleanReason}`
+        : `Proposed delivery date (${prevLabel}) declined by ${admin.fullName}.`;
+      chatBody = cleanReason
+        ? `Order update: Your proposed delivery date (${prevLabel}) for order ${order.id} was declined.\nReason: ${cleanReason}`
+        : `Order update: Your proposed delivery date (${prevLabel}) for order ${order.id} was declined. Please coordinate a new date in chat.`;
+    } else {
+      if (!cleanNewDate) {
+        return { success: false, error: "Please select a new delivery date." };
+      }
+      nextEstimatedDelivery = cleanNewDate;
+      historyNote = cleanReason
+        ? `Delivery date changed to ${formatDate(cleanNewDate)} by ${admin.fullName}: ${cleanReason}`
+        : `Delivery date changed to ${formatDate(cleanNewDate)} by ${admin.fullName}.`;
+      chatBody = cleanReason
+        ? `Order update: Your confirmed delivery date for order ${order.id} has been updated to ${formatDate(cleanNewDate)}.\nNote: ${cleanReason}`
+        : `Order update: Your confirmed delivery date for order ${order.id} has been updated to ${formatDate(cleanNewDate)}.`;
+    }
+
+    const entry: OrderStatusEntry = {
+      status: order.status,
+      note: historyNote,
+      createdAt: now.toISOString(),
+      actorId: admin.id,
+    };
+
+    const [, insertedMsgs] = await db.batch([
+      db
+        .update(orders)
+        .set({
+          estimatedDelivery: nextEstimatedDelivery,
+          history: [...(order.history || []), entry],
+          updatedAt: now,
+        })
+        .where(eq(orders.id, order.id)),
+      db
+        .insert(orderMessages)
+        .values({
+          orderId: order.id,
+          senderProfileId: admin.id,
+          senderRole: "admin",
+          body: chatBody,
+          attachments: [],
+        })
+        .returning(),
+    ]);
+
+    if (order.quotationId) {
+      await db
+        .update(quotations)
+        .set({ estimatedDelivery: nextEstimatedDelivery, updatedAt: now })
+        .where(eq(quotations.id, order.quotationId));
+    }
+
+    await publishEntityUpdate("order", order.id, "delivery_date_reviewed");
+    if (insertedMsgs?.[0]) {
+      await publishChatMessage({ kind: "order", entityId: order.id, message: insertedMsgs[0] });
+    }
+    void sendOrderUpdateEmail({
+      to: order.email,
+      orderId: order.id,
+      subject: `Delivery Date Update for Order ${order.id}`,
+      heading: `Delivery Date Update — ${order.id}`,
+      message: chatBody,
+      ctaLabel: "View Order",
+      ctaPath: `/orders/${order.id}`,
+    }).catch(() => undefined);
+
+    return {
+      success: true,
+      estimatedDelivery: nextEstimatedDelivery,
+      historyEntry: entry,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to update delivery date." };
   }
 }

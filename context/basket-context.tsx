@@ -46,6 +46,7 @@ export interface BasketItem {
 interface BasketDataContextType {
   items: BasketItem[];
   addItem: (item: Omit<BasketItem, "id">) => void;
+  updateItem: (id: string, updates: Omit<BasketItem, "id">) => void;
   updateQuantity: (id: string, quantity: number) => void;
   removeItem: (id: string) => void;
   clearBasket: () => void;
@@ -110,6 +111,24 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) => [...prev, newItem]);
   }, []);
 
+  const updateItem = useCallback((id: string, updates: Omit<BasketItem, "id">) => {
+    const clampedQty = Math.min(MAX_ORDER_QUANTITY, Math.max(1, updates.quantity));
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...updates,
+              id,
+              quantity: clampedQty,
+              estimatedSubtotal: updates.isCustom
+                ? 0
+                : Math.round(updates.estimatedUnitPrice * clampedQty),
+            }
+          : item
+      )
+    );
+  }, []);
+
   const updateQuantity = useCallback((id: string, quantity: number) => {
     setItems((prev) =>
       prev.map((item) => {
@@ -148,13 +167,14 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
     () => ({
       items,
       addItem,
+      updateItem,
       updateQuantity,
       removeItem,
       clearBasket,
       itemCount,
       estimatedTotal,
     }),
-    [items, addItem, updateQuantity, removeItem, clearBasket, itemCount, estimatedTotal]
+    [items, addItem, updateItem, updateQuantity, removeItem, clearBasket, itemCount, estimatedTotal]
   );
 
   const drawerValue = useMemo<BasketDrawerContextType>(

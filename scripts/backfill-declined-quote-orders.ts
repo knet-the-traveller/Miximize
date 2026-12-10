@@ -87,7 +87,11 @@ async function main() {
       } else if (order.status === "Cancelled" && linkedQuote.status !== "Declined") {
         cancelledOrderNonDeclinedQuotes.push({ order, quote: linkedQuote });
       }
-    } else if (order.status !== "Cancelled" && order.status !== "Completed") {
+    } else if (
+      order.status !== "Cancelled" &&
+      order.status !== "Completion" &&
+      order.status !== "Archive"
+    ) {
       orphanedActiveOrders.push({ order });
     }
   }

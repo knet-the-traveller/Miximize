@@ -11,7 +11,8 @@ import {
 } from "@/lib/actions/order-admin";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
-import { getAdminStatusLabel } from "./types";
+import { getAdminStatusLabel, isOrderPastPaymentWithoutSettlement } from "./types";
+import { StatusStepper } from "@/components/orders/StatusStepper";
 import type { ChatAttachment } from "@/lib/db/schema";
 
 interface PaymentVerifyDialogProps {
@@ -290,15 +291,6 @@ const ALLOWED_PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "im
 const MAX_PHOTO_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_PHOTOS_PER_UPDATE = 5;
 
-const PRODUCTION_AND_LATER_STATUSES = new Set([
-  "In Production",
-  "Quality Check",
-  "Ready for Shipping",
-  "Shipped",
-  "Delivered",
-  "Completed",
-]);
-
 export function AdminOrderTimelineDialog({
   order,
   form,
@@ -355,13 +347,8 @@ export function AdminOrderTimelineDialog({
   if (!order) return null;
 
   const isUploadingAny = photos.some((p) => p.uploading);
-
-  const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
-  const canAdvanceToProduction =
-    hasConfirmedPayment ||
-    order.status === "Payment Confirmed" ||
-    PRODUCTION_AND_LATER_STATUSES.has(order.status) ||
-    (order.history || []).some((h: any) => h.status === "Payment Confirmed");
+  const previewOrder = { ...order, status: form.status || order.status };
+  const showsNeedsPaymentWarning = isOrderPastPaymentWithoutSettlement(previewOrder);
 
   const handleSelectedFiles = async (incomingFiles: File[]) => {
     if (incomingFiles.length === 0 || submitting) return;
@@ -505,10 +492,19 @@ export function AdminOrderTimelineDialog({
           </div>
         )}
 
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 px-3 py-2">
+          <StatusStepper
+            currentStatus={form.status || order.status}
+            entityKind="order"
+            needsPayment={showsNeedsPaymentWarning}
+            compact
+          />
+        </div>
+
         <div className="space-y-3 text-xs">
           <div>
             <label className="block text-neutral-600 font-medium mb-1">
-              Manufacturing &amp; Logistics Stage
+              Journey Stage
             </label>
             <select
               disabled={submitting}
@@ -516,41 +512,25 @@ export function AdminOrderTimelineDialog({
               onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value }))}
               className="w-full p-2 border border-neutral-300 rounded text-xs bg-white focus:ring-2 focus:ring-neutral-900 disabled:opacity-60"
             >
-              <option value="Pending Review">0. Pending Review</option>
-              <option value="Pending Payment">1. Pending Payment</option>
-              <option value="Payment Confirmed">
-                2. {getAdminStatusLabel("Payment Confirmed")}
+              <option value="Agreement and Purchase Order">
+                4. Agreement and Purchase Order
               </option>
-              <option value="In Production" disabled={!canAdvanceToProduction}>
-                3. {getAdminStatusLabel("In Production")}
-                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
+              <option value="Pre-Production">5. Pre-Production</option>
+              <option value="Payment">6. Payment</option>
+              <option value="Mass Production">7. Mass Production</option>
+              <option value="Delivery">8. Delivery</option>
+              <option value="Completion">
+                9. Completion (Done — Closes Customer Access)
               </option>
-              <option value="Quality Check" disabled={!canAdvanceToProduction}>
-                4. {getAdminStatusLabel("Quality Check")}
-                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
-              </option>
-              <option value="Ready for Shipping" disabled={!canAdvanceToProduction}>
-                5. {getAdminStatusLabel("Ready for Shipping")}
-                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
-              </option>
-              <option value="Shipped" disabled={!canAdvanceToProduction}>
-                6. {getAdminStatusLabel("Shipped")}
-                {!canAdvanceToProduction ? " (Confirm Payment First)" : ""}
-              </option>
-              <option value="Delivered" disabled={!canAdvanceToProduction}>
-                7. {getAdminStatusLabel("Delivered")} (Awaiting Customer Confirmation &amp; Review)
-              </option>
-              <option value="Completed" disabled={!canAdvanceToProduction}>
-                8. {getAdminStatusLabel("Completed")} (Done — Closes Customer Access)
-              </option>
+              <option value="Archive">10. Archive</option>
               <option value="Cancelled">
                 {getAdminStatusLabel("Cancelled")} (Closes Customer Access)
               </option>
             </select>
-            {!canAdvanceToProduction && (
-              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded mt-1.5">
-                Verify payment (or approve COD order) first before advancing to In Production or
-                later stages.
+            {showsNeedsPaymentWarning && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-300 px-2.5 py-1.5 rounded mt-1.5">
+                <strong>Needs payment:</strong> Payment is not yet fully verified. A warning will
+                appear on Stage 6 (Payment) for both customer and admin.
               </p>
             )}
           </div>

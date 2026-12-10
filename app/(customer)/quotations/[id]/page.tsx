@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { QuotationChat } from "@/components/quotations/QuotationChat";
+import { StatusStepper } from "@/components/orders/StatusStepper";
 
 export default function QuotationDetailPage() {
   const params = useParams();
@@ -252,10 +253,12 @@ export default function QuotationDetailPage() {
               )}
               <span>•</span>
               <span>
-                Delivery Date:{" "}
+                Expected Delivery:{" "}
                 <strong className={quote.estimatedDelivery ? "text-neutral-800" : "text-accent"}>
                   {quote.estimatedDelivery
-                    ? formatDate(quote.estimatedDelivery)
+                    ? quote.status === "Submitted" || quote.status === "Under Review"
+                      ? `${formatDate(quote.estimatedDelivery)} (Proposed — awaiting admin confirmation)`
+                      : formatDate(quote.estimatedDelivery)
                     : "Pending (awaiting admin confirmation)"}
                 </strong>
               </span>
@@ -314,6 +317,10 @@ export default function QuotationDetailPage() {
               )}
             </div>
           )}
+        </div>
+
+        <div className="pt-6 pb-2 border-t mt-6">
+          <StatusStepper currentStatus={quote.status} entityKind="quotation" />
         </div>
 
         {/* Client & Delivery Info */}

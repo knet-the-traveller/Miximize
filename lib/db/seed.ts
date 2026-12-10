@@ -254,7 +254,7 @@ async function runSeed() {
       shippingCity: "Taguig City (BGC)",
       shippingRegion: "Metro Manila",
       shippingPostalCode: "1634",
-      status: "In Production",
+      status: "Mass Production",
       stockDeducted: true,
       subtotal: "12300.00",
       shippingFee: "150.00",
@@ -276,17 +276,17 @@ async function runSeed() {
       ],
       history: [
         {
-          status: "Pending Payment",
+          status: "Agreement and Purchase Order",
           note: "Quotation accepted and order created.",
           createdAt: "2026-01-10T11:00:00.000Z",
         },
         {
-          status: "Payment Confirmed",
+          status: "Payment",
           note: "Bank transfer payment verified by admin. Inventory reserved.",
           createdAt: "2026-01-11T14:00:00.000Z",
         },
         {
-          status: "In Production",
+          status: "Mass Production",
           note: "Silkscreen screens prepared. Canvas printing underway.",
           createdAt: "2026-01-12T09:30:00.000Z",
         },
