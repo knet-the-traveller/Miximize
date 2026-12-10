@@ -132,12 +132,38 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
       return { success: false, error: "Order not found." };
     }
 
+    const linkedQuotationId = (o.quotationId || o.id || "").trim();
+    const linkedQuotationRow = linkedQuotationId
+      ? await db.query.quotations.findFirst({
+          where: eq(quotations.id, linkedQuotationId),
+        })
+      : null;
+
+    const isLinkedQuoteExpired =
+      linkedQuotationRow?.status === "Expired" ||
+      (linkedQuotationRow?.status === "Quoted" &&
+        Boolean(linkedQuotationRow.validUntil) &&
+        new Date(linkedQuotationRow.validUntil!).getTime() < Date.now());
+
+    const linkedQuotation = linkedQuotationRow
+      ? {
+          id: linkedQuotationRow.id,
+          status: isLinkedQuoteExpired ? "Expired" : linkedQuotationRow.status,
+          isExpired: isLinkedQuoteExpired,
+          validUntil: linkedQuotationRow.validUntil,
+          history: Array.isArray(linkedQuotationRow.history) ? linkedQuotationRow.history : [],
+          updatedAt: linkedQuotationRow.updatedAt,
+          accessToken: generateAccessToken("quotation", linkedQuotationRow.id),
+        }
+      : null;
+
     if (!isStaff && isOrderClosedForCustomer(o.status)) {
       return {
         success: false,
         closed: true,
         orderId: o.id,
         status: o.status,
+        linkedQuotation: o.status === "Cancelled" ? linkedQuotation : null,
         error: `Order ${o.id} has been ${o.status.toLowerCase()} and closed. Access to order details and chat is no longer available.`,
       };
     }
@@ -147,6 +173,7 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
       order: {
         ...formatOrderForUi(o),
         accessToken: generateAccessToken("order", o.id),
+        linkedQuotation,
       },
     };
   } catch (err: any) {

@@ -13,6 +13,7 @@ import {
   CreditCard,
   Download,
   FileSignature,
+  FileText,
   Loader2,
   Lock,
   PackageCheck,
@@ -42,8 +43,16 @@ import { OrderBillingCard } from "@/components/orders/OrderBillingCard";
 import { OrderPaymentModal } from "@/components/orders/OrderPaymentModal";
 import { OrderPoSignatureModal } from "@/components/orders/OrderPoSignatureModal";
 import { OrderDeliveryReviewDialog } from "@/components/orders/OrderDeliveryReviewDialog";
+import {
+  QuotationDetailModal,
+  type BuyerQuoteActionResult,
+} from "@/components/quotations/QuotationDetailModal";
 import { ReviewPhotoGallery } from "@/components/reviews/ReviewPhotoGallery";
 import { PrintableInvoice } from "@/components/orders/PrintableInvoice";
+import {
+  broadcastClientRealtime,
+  subscribeClientRealtime,
+} from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -56,18 +65,108 @@ import {
   isOrderPastPaymentWithoutSettlement,
 } from "@/components/admin/types";
 
+interface LinkedQuotationSummary {
+  id: string;
+  status: string;
+  isExpired?: boolean;
+  validUntil?: string | Date | null;
+  history?: Array<{ action?: string; status?: string }>;
+  updatedAt?: string | Date | null;
+  accessToken?: string | null;
+}
+
+/**
+ * Editable banner copy shown on the customer order/request page while a linked
+ * quotation is still in review, quoted, or undergoing revision.
+ * Once the quotation is Accepted, this map returns no banner and the normal
+ * order-stage banners take over.
+ */
+const QUOTATION_STATUS_BANNERS: Record<string, { title: string; body: string }> = {
+  Submitted: {
+    title: "Quotation Review",
+    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat below as soon as it's ready. Feel free to negotiate specs or share reference files in the chat below.",
+  },
+  "Under Review": {
+    title: "Quotation Review",
+    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat below as soon as it's ready. Feel free to negotiate specs or share reference files in the chat below.",
+  },
+  Quoted: {
+    title: "Your Price Quote Is Ready",
+    body: "Your formal price quote is ready. Click View Quotation below to review the pricing and accept or request a revision.",
+  },
+  "Revision Requested": {
+    title: "Revision in Progress",
+    body: "We received your revision request and our team is preparing an updated price quote. Feel free to share any additional details in the chat below.",
+  },
+  Expired: {
+    title: "Your Price Quote Has Expired",
+    body: "This formal price quote has expired. Click View Quotation below to view it or message us in the chat below to request a refreshed quote.",
+  },
+};
+
+function getQuotationStatusBanner(
+  linkedQuotation: LinkedQuotationSummary | null | undefined
+): { title: string; body: string } | null {
+  if (!linkedQuotation) return null;
+  const isExpired =
+    linkedQuotation.isExpired ||
+    linkedQuotation.status === "Expired" ||
+    (linkedQuotation.status === "Quoted" &&
+      Boolean(linkedQuotation.validUntil) &&
+      new Date(linkedQuotation.validUntil!).getTime() < Date.now());
+  const effectiveStatus = isExpired ? "Expired" : linkedQuotation.status;
+  return QUOTATION_STATUS_BANNERS[effectiveStatus] ?? null;
+}
+
+function canShowViewQuotationButton(
+  linkedQuotation: LinkedQuotationSummary | null | undefined
+): boolean {
+  if (!linkedQuotation?.id) return false;
+  const status = linkedQuotation.status;
+  if (status === "Submitted" || status === "Under Review") return false;
+  if (
+    status === "Quoted" ||
+    status === "Revision Requested" ||
+    status === "Accepted" ||
+    status === "Completed" ||
+    status === "Expired"
+  ) {
+    return true;
+  }
+  if (status === "Declined") {
+    return (
+      Array.isArray(linkedQuotation.history) &&
+      linkedQuotation.history.some(
+        (entry) =>
+          entry.action === "quoted" ||
+          entry.action === "revised" ||
+          entry.status === "Quoted"
+      )
+    );
+  }
+  return false;
+}
+
 export default function OrderDetailPage() {
   const params = useParams();
   const orderId = typeof params.id === "string" ? params.id : "";
 
   const [order, setOrder] = useState<any>(null);
-  const [closedInfo, setClosedInfo] = useState<{ status?: string; message: string } | null>(null);
+  const [closedInfo, setClosedInfo] = useState<{
+    status?: string;
+    message: string;
+    linkedQuotation?: LinkedQuotationSummary | null;
+  } | null>(null);
   const [justConfirmed, setJustConfirmed] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [poModalOpen, setPoModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [openQuoteModal, setOpenQuoteModal] = useState<{
+    quotationId: string;
+    token: string | null;
+  } | null>(null);
   const [submittedReview, setSubmittedReview] = useState<{
     rating: number;
     comment: string;
@@ -81,6 +180,13 @@ export default function OrderDetailPage() {
 
   const silentRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedInSessionRef = useRef(false);
+  const linkedQuotationIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    linkedQuotationIdRef.current = order?.linkedQuotation?.id
+      ? String(order.linkedQuotation.id).trim().toUpperCase()
+      : null;
+  }, [order?.linkedQuotation?.id]);
 
   const loadOrder = useCallback(
     async (tokenOverride?: string | null, options?: { silent?: boolean }) => {
@@ -104,6 +210,7 @@ export default function OrderDetailPage() {
           setOrder(null);
           setClosedInfo({
             status: (res as any).status,
+            linkedQuotation: (res as any).linkedQuotation || null,
             message:
               res.error ||
               "This order has been completed and closed. Customer access to order details and chat is no longer available.",
@@ -138,13 +245,40 @@ export default function OrderDetailPage() {
       setAccessToken(token);
     }
     loadOrder(token);
+    const normalizedOrderId = orderId.trim().toUpperCase();
+    const unsubscribe = subscribeClientRealtime((event) => {
+      if (completedInSessionRef.current) return;
+      const targetId = event.entityId ? event.entityId.trim().toUpperCase() : "";
+      const matchesEntity =
+        !targetId ||
+        targetId === normalizedOrderId ||
+        (linkedQuotationIdRef.current !== null && targetId === linkedQuotationIdRef.current);
+
+      if (
+        event.type === "entity_updated" &&
+        (event.domain === "order" || event.domain === "quotation") &&
+        matchesEntity
+      ) {
+        scheduleSilentOrderRefresh();
+        return;
+      }
+      if (
+        event.type === "chat_message" &&
+        matchesEntity &&
+        typeof event.message?.body === "string" &&
+        /^(Quote update:|Order update:)/i.test(event.message.body.trim())
+      ) {
+        scheduleSilentOrderRefresh();
+      }
+    });
     return () => {
+      unsubscribe();
       if (silentRefreshTimerRef.current) {
         clearTimeout(silentRefreshTimerRef.current);
         silentRefreshTimerRef.current = null;
       }
     };
-  }, [orderId, loadOrder]);
+  }, [orderId, loadOrder, scheduleSilentOrderRefresh]);
 
   const copyOrderId = () => {
     if (!order?.id) return;
@@ -200,6 +334,46 @@ export default function OrderDetailPage() {
     }
   };
 
+  const handleBuyerQuoteActionSuccess = useCallback(
+    (result: BuyerQuoteActionResult) => {
+      const quoteId = result.quotation?.id || openQuoteModal?.quotationId;
+      if (result.quotationChatMessage?.id && quoteId) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "quotation",
+          entityId: quoteId,
+          message: result.quotationChatMessage,
+        });
+      }
+      if (result.orderChatMessage?.id && (result.orderId || orderId)) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "order",
+          entityId: result.orderId || orderId,
+          message: result.orderChatMessage,
+        });
+      }
+      if (quoteId) {
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "quotation",
+          entityId: quoteId,
+          action: result.action === "accepted" ? "quotation_accepted" : "revision_requested",
+        });
+      }
+      if (result.orderId || orderId) {
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: result.orderId || orderId,
+          action: "order_updated",
+        });
+      }
+      void loadOrder(undefined, { silent: true });
+    },
+    [loadOrder, openQuoteModal?.quotationId, orderId]
+  );
+
   const handleCancelOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!order?.id || cancellingOrder) return;
@@ -211,6 +385,7 @@ export default function OrderDetailPage() {
         accessToken: accessToken || order.accessToken,
       });
       if (res.success) {
+        const preservedQuote: LinkedQuotationSummary | null = order.linkedQuotation || null;
         completedInSessionRef.current = true;
         if (silentRefreshTimerRef.current) {
           clearTimeout(silentRefreshTimerRef.current);
@@ -222,6 +397,7 @@ export default function OrderDetailPage() {
         setOrder(null);
         setClosedInfo({
           status: "Cancelled",
+          linkedQuotation: preservedQuote,
           message:
             "This order has been cancelled. Access to order details and chat is now closed.",
         });
@@ -244,6 +420,10 @@ export default function OrderDetailPage() {
   }
 
   if (closedInfo) {
+    const closedQuote = closedInfo.linkedQuotation || null;
+    const canViewClosedQuote =
+      closedInfo.status === "Cancelled" && canShowViewQuotationButton(closedQuote);
+
     return (
       <div className="container mx-auto px-4 py-16 max-w-lg">
         <div className="bg-white rounded-2xl border border-neutral-200 p-8 text-center shadow-sm space-y-4">
@@ -257,6 +437,23 @@ export default function OrderDetailPage() {
             <p className="text-xs text-neutral-600 leading-relaxed">{closedInfo.message}</p>
           </div>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+            {canViewClosedQuote && closedQuote && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setOpenQuoteModal({
+                    quotationId: closedQuote.id,
+                    token: closedQuote.accessToken || accessToken || null,
+                  })
+                }
+                className="text-xs flex items-center gap-1.5 border-neutral-300"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                View Quotation
+              </Button>
+            )}
             <Link href="/requests">
               <Button variant="outline" size="sm" className="text-xs">
                 Back to My Requests
@@ -269,6 +466,16 @@ export default function OrderDetailPage() {
             </Link>
           </div>
         </div>
+
+        {openQuoteModal && (
+          <QuotationDetailModal
+            role="customer"
+            quotationId={openQuoteModal.quotationId}
+            accessToken={openQuoteModal.token}
+            onClose={() => setOpenQuoteModal(null)}
+            onBuyerActionSuccess={handleBuyerQuoteActionSuccess}
+          />
+        )}
       </div>
     );
   }
@@ -289,6 +496,19 @@ export default function OrderDetailPage() {
   const isAgreementStage = order.status === "Agreement and Purchase Order";
   const isCancelled = order.status === "Cancelled";
   const isArchived = order.status === "Archive";
+  const linkedQuotation: LinkedQuotationSummary | null = order.linkedQuotation || null;
+  const canViewQuotation = canShowViewQuotationButton(linkedQuotation);
+  const activeOrangeBanner = isAgreementStage
+    ? getQuotationStatusBanner(linkedQuotation) || {
+        title: "Agreement & Purchase Order Review",
+        body:
+          (order.payments || []).length > 0
+            ? "Our team is reviewing your order details and verifying your uploaded payment receipt. Feel free to send any questions or mockup notes in the chat below."
+            : order.paymentArrangement?.method === "Cash on Delivery"
+            ? "Our team is reviewing your Cash on Delivery order before queuing production. Feel free to chat with us below."
+            : "Our team is reviewing your order details and specifications. QR payment instructions will unlock here as soon as your order is approved. Feel free to negotiate specs or share reference files in the chat below.",
+      }
+    : null;
   const canConfirmAndReview = order.status === "Delivery" && !submittedReview;
   const hasConfirmedPayment = (order.payments || []).some((p: any) => p.status === "Confirmed");
   const canCancelOrder =
@@ -464,19 +684,15 @@ export default function OrderDetailPage() {
         </div>
       )}
 
-      {isAgreementStage && (
+      {activeOrangeBanner && (
         <div className="mb-6 rounded-2xl border border-accent bg-amber-50/60 p-5 flex items-start gap-3">
           <Clock className="w-5 h-5 text-accent shrink-0 mt-0.5" />
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-neutral-900">
-              Agreement &amp; Purchase Order Review
+              {activeOrangeBanner.title}
             </h3>
             <p className="text-xs text-neutral-700 leading-relaxed">
-              {(order.payments || []).length > 0
-                ? "Our team is reviewing your order details and verifying your uploaded payment receipt. Feel free to send any questions or mockup notes in the chat below."
-                : isCodOrder
-                ? "Our team is reviewing your Cash on Delivery order before queuing production. Feel free to chat with us below."
-                : "Our team is reviewing your order details and specifications. QR payment instructions will unlock here as soon as your order is approved. Feel free to negotiate specs or share reference files in the chat below."}
+              {activeOrangeBanner.body}
             </p>
           </div>
         </div>
@@ -594,6 +810,23 @@ export default function OrderDetailPage() {
               >
                 <XCircle className="w-3.5 h-3.5" />
                 Cancel Order
+              </Button>
+            )}
+            {canViewQuotation && linkedQuotation && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setOpenQuoteModal({
+                    quotationId: linkedQuotation.id,
+                    token: linkedQuotation.accessToken || accessToken || null,
+                  })
+                }
+                className="text-xs flex items-center gap-1.5 border-neutral-300"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                View Quotation
               </Button>
             )}
           </div>
@@ -875,6 +1108,16 @@ export default function OrderDetailPage() {
           setSubmittedReview(review);
         }}
       />
+
+      {openQuoteModal && (
+        <QuotationDetailModal
+          role="customer"
+          quotationId={openQuoteModal.quotationId}
+          accessToken={openQuoteModal.token}
+          onClose={() => setOpenQuoteModal(null)}
+          onBuyerActionSuccess={handleBuyerQuoteActionSuccess}
+        />
+      )}
 
       <Dialog open={cancelModalOpen} onOpenChange={(next) => !cancellingOrder && setCancelModalOpen(next)}>
         <DialogContent className="sm:max-w-md">
