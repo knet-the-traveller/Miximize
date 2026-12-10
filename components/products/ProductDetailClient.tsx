@@ -113,9 +113,11 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
   if (!product) {
     return (
       <div className="container mx-auto px-4 py-20 text-center space-y-4">
-        <h2 className="text-2xl font-bold text-neutral-900">Product not found</h2>
+        <h2 className="text-2xl font-bold text-neutral-900">
+          This product is no longer available
+        </h2>
         <p className="text-sm text-neutral-500">
-          The product you are looking for does not exist or has been retired.
+          The product you are looking for has been removed from our catalog or does not exist.
         </p>
         <Link href="/products">
           <Button variant="outline" className="text-xs">

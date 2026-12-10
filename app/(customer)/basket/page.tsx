@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, CheckCircle2, ShoppingBag } from "lucide-react";
@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { confirmDirectOrderAction } from "@/lib/actions/direct-order";
+import { getUnavailableProductIdsAction } from "@/lib/actions/products";
 import { formatPHP } from "@/lib/utils";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
@@ -73,6 +74,52 @@ export default function BasketPage() {
   const [payReference, setPayReference] = useState("");
   const [payProof, setPayProof] = useState<UploadedFileRef | null>(null);
   const [payUploading, setPayUploading] = useState(false);
+  const [unavailableProductIds, setUnavailableProductIds] = useState<Set<string>>(new Set());
+
+  const catalogProductIdsKey = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          items
+            .filter((i) => !i.isCustom && i.productId !== "custom")
+            .map((i) => i.productId)
+        )
+      )
+        .sort()
+        .join("|"),
+    [items]
+  );
+
+  useEffect(() => {
+    const ids = catalogProductIdsKey ? catalogProductIdsKey.split("|") : [];
+    if (ids.length === 0) {
+      setUnavailableProductIds(new Set());
+      return;
+    }
+
+    let cancelled = false;
+    getUnavailableProductIdsAction(ids)
+      .then((res) => {
+        if (!cancelled) {
+          setUnavailableProductIds(new Set(res?.unavailableIds || []));
+        }
+      })
+      .catch(() => {
+        // Keep current state; server checkout still validates availability
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogProductIdsKey]);
+
+  const hasUnavailableItems = useMemo(
+    () =>
+      items.some(
+        (i) => !i.isCustom && i.productId !== "custom" && unavailableProductIds.has(i.productId)
+      ),
+    [items, unavailableProductIds]
+  );
 
   const handlePoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -123,6 +170,12 @@ export default function BasketPage() {
     e.preventDefault();
     if (items.length === 0) {
       setError("Your quotation basket is empty.");
+      return;
+    }
+    if (hasUnavailableItems) {
+      setError(
+        "This product is no longer available. Please remove unavailable items from your basket to continue."
+      );
       return;
     }
     const invalidMinItem = items.find((i) => i.quantity < (i.minQty || 1));
@@ -267,6 +320,7 @@ export default function BasketPage() {
             items={items}
             onUpdateQuantity={updateQuantity}
             onRemoveItem={removeItem}
+            unavailableProductIds={unavailableProductIds}
           />
 
           {/* Right Column: Customer & Shipping Details Form (5 cols) */}
@@ -512,9 +566,18 @@ export default function BasketPage() {
               </div>
 
               <div className="pt-2 space-y-2">
+                {hasUnavailableItems && (
+                  <div className="p-2.5 text-xs bg-red-50 text-destructive border border-destructive/40 rounded-md flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+                    <span>
+                      One or more products in your basket are no longer available. Remove them to
+                      submit your request.
+                    </span>
+                  </div>
+                )}
                 <Button
                   type="submit"
-                  disabled={loading !== null || poUploading || payUploading}
+                  disabled={loading !== null || poUploading || payUploading || hasUnavailableItems}
                   className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-11 text-xs shadow-md flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />

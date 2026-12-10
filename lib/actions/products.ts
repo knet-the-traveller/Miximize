@@ -1,8 +1,9 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { categories, products } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { FALLBACK_PRODUCTS } from "@/lib/products";
 import { ensureCatalogSeeded } from "@/lib/catalog-seed";
 import { requireAdmin } from "@/lib/auth/server";
@@ -127,9 +128,7 @@ export async function getProductsAction(filters?: ProductFilters) {
         },
       });
 
-      if (dbProducts.length > 0) {
-        return applyProductFiltersAndSort(dbProducts.map(mapDbProduct), filters);
-      }
+      return applyProductFiltersAndSort(dbProducts.map(mapDbProduct), filters);
     }
   } catch {
     // fallback
@@ -139,7 +138,7 @@ export async function getProductsAction(filters?: ProductFilters) {
 }
 
 /**
- * Fetches a single product by ID.
+ * Fetches a single active product by ID.
  */
 export async function getProductByIdAction(productId: string) {
   try {
@@ -152,9 +151,11 @@ export async function getProductByIdAction(productId: string) {
         },
       });
 
-      if (p) {
-        return mapDbProduct(p);
+      if (!p || !p.active) {
+        return null;
       }
+
+      return mapDbProduct(p);
     }
   } catch {
     // fallback
@@ -162,6 +163,45 @@ export async function getProductByIdAction(productId: string) {
 
   const found = FALLBACK_PRODUCTS.find((p) => p.id === productId);
   return found || null;
+}
+
+/**
+ * Checks which catalog product IDs are no longer available (soft-deleted or missing).
+ * Used by customer basket and in-progress request forms.
+ */
+export async function getUnavailableProductIdsAction(productIds: string[]) {
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(productIds) ? productIds : [])
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter((id) => id.length > 0 && id !== "custom")
+    )
+  );
+
+  if (cleanIds.length === 0) {
+    return { unavailableIds: [] as string[] };
+  }
+
+  try {
+    if (process.env.DATABASE_URL) {
+      await ensureCatalogSeeded();
+      const rows = await db
+        .select({ id: products.id, active: products.active })
+        .from(products)
+        .where(inArray(products.id, cleanIds));
+
+      const activeById = new Map(rows.map((row) => [row.id, row.active]));
+      const unavailableIds = cleanIds.filter((id) => activeById.get(id) !== true);
+      return { unavailableIds };
+    }
+  } catch {
+    // fallback
+  }
+
+  const fallbackIds = new Set(FALLBACK_PRODUCTS.map((p) => p.id));
+  return {
+    unavailableIds: cleanIds.filter((id) => !fallbackIds.has(id)),
+  };
 }
 
 /**
@@ -247,5 +287,57 @@ export async function saveProductAction(productData: any) {
     return { success: true, product: created };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to save product" };
+  }
+}
+
+/**
+ * Admin soft-deletes a catalog product (sets active = false) so it disappears
+ * from the admin list and customer-facing catalog while preserving existing
+ * quotations, orders, invoices, and preventing seed resurrection.
+ */
+export async function deleteProductAction(productId: string) {
+  try {
+    await requireAdmin();
+
+    const trimmedId = typeof productId === "string" ? productId.trim() : "";
+    if (!trimmedId || trimmedId.length > 128 || !/^[a-zA-Z0-9._-]+$/.test(trimmedId)) {
+      return { success: false, error: "Invalid product ID." };
+    }
+
+    await ensureCatalogSeeded();
+
+    const existing = await db.query.products.findFirst({
+      where: eq(products.id, trimmedId),
+    });
+
+    if (!existing || !existing.active) {
+      return {
+        success: true,
+        alreadyDeleted: true,
+        productId: trimmedId,
+        message: "This product was already deleted.",
+      };
+    }
+
+    await db
+      .update(products)
+      .set({
+        active: false,
+        featured: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(products.id, trimmedId));
+
+    revalidatePath("/");
+    revalidatePath("/products");
+    revalidatePath(`/products/${trimmedId}`);
+
+    return {
+      success: true,
+      alreadyDeleted: false,
+      productId: trimmedId,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to delete product." };
   }
 }

@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import { Plus } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP } from "@/lib/utils";
 import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
-import { saveProductAction } from "@/lib/actions/products";
+import { deleteProductAction, saveProductAction } from "@/lib/actions/products";
 
 interface AdminProductsTabProps {
   productsList: any[];
@@ -31,6 +31,48 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
   const [newColorName, setNewColorName] = useState("");
   const [newColorHex, setNewColorHex] = useState("#1e3a8a");
   const [uploadingProductImages, setUploadingProductImages] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const deletingProductRef = useRef(false);
+
+  useEffect(() => {
+    if (!confirmDeleteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deletingProductRef.current) {
+        setConfirmDeleteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteOpen]);
+
+  const handleConfirmDeleteProduct = async () => {
+    const targetId = productForm.id;
+    if (!targetId || deletingProductRef.current) return;
+
+    deletingProductRef.current = true;
+    setDeletingProduct(true);
+    try {
+      const res = await deleteProductAction(targetId);
+      if (res.success) {
+        setProductsList((prev) => prev.filter((p) => p.id !== targetId));
+        setConfirmDeleteOpen(false);
+        setActiveProductDialog(false);
+        if (res.alreadyDeleted) {
+          toast.info(res.message || "This product was already deleted.");
+        } else {
+          toast.success("Product deleted.");
+        }
+      } else {
+        toast.error(res.error || "Failed to delete product.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete product.");
+    } finally {
+      deletingProductRef.current = false;
+      setDeletingProduct(false);
+    }
+  };
 
   const handleAddProductColor = () => {
     const name = newColorName.trim();
@@ -242,8 +284,10 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
                 {productForm.id ? "Edit Product" : "New Product"}
               </h3>
               <button
+                type="button"
+                disabled={deletingProduct}
                 onClick={() => setActiveProductDialog(false)}
-                className="text-neutral-400 hover:text-neutral-600 font-bold text-lg"
+                className="text-neutral-400 hover:text-neutral-600 font-bold text-lg disabled:opacity-50"
               >
                 ✕
               </button>
@@ -419,18 +463,90 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t">
+              <div>
+                {productForm.id && (
+                  <button
+                    type="button"
+                    disabled={deletingProduct || uploadingProductImages}
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="px-3 py-2 text-xs font-semibold text-destructive hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    Delete Product
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={deletingProduct}
+                  onClick={() => setActiveProductDialog(false)}
+                  className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingProduct || uploadingProductImages}
+                  onClick={handleSaveProduct}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm disabled:opacity-50"
+                >
+                  Save Product
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Confirm Delete Product */}
+      {confirmDeleteOpen && productForm.id && (
+        <div
+          className="fixed inset-0 z-[60] bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-delete-product-modal-title"
+          onClick={() => {
+            if (!deletingProduct) setConfirmDeleteOpen(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-neutral-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="admin-delete-product-modal-title"
+                className="text-base font-bold text-neutral-900"
+              >
+                Delete this product?
+              </h3>
+              <p className="text-xs font-semibold text-neutral-800">
+                {productForm.name || productForm.id}
+              </p>
+              <p className="text-xs text-neutral-500 leading-relaxed">
+                This removes it from the catalog and from the customer-facing Products page. This
+                can&apos;t be undone.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
               <button
-                onClick={() => setActiveProductDialog(false)}
-                className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg"
+                type="button"
+                disabled={deletingProduct}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
-                onClick={handleSaveProduct}
-                className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm"
+                type="button"
+                disabled={deletingProduct}
+                onClick={handleConfirmDeleteProduct}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-destructive hover:bg-red-700 rounded-lg shadow-sm transition-colors disabled:opacity-60"
               >
-                Save Product
+                {deletingProduct && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deletingProduct ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>

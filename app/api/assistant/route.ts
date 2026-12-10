@@ -6,7 +6,9 @@ import {
 } from "@/lib/assistant/engine";
 import { FALLBACK_PRODUCTS } from "@/lib/products";
 import { db } from "@/lib/db";
-import { faqs } from "@/lib/db/schema";
+import { faqs, products } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { ensureCatalogSeeded } from "@/lib/catalog-seed";
 import { formatPHP } from "@/lib/utils";
 
 export async function POST(req: Request) {
@@ -26,24 +28,25 @@ export async function POST(req: Request) {
       let productsList = FALLBACK_PRODUCTS;
       try {
         if (process.env.DATABASE_URL) {
-          const dbProducts = await db.query.products.findMany();
-          if (dbProducts.length > 0) {
-            productsList = dbProducts.map((p) => ({
-              id: p.id,
-              name: p.name,
-              category: "Accessories",
-              description: p.description,
-              basePrice: Number(p.basePrice),
-              minQty: p.minQty,
-              stock: p.stock,
-              tags: Array.isArray(p.tags) ? p.tags : [],
-              priceTiers: (Array.isArray(p.priceTiers) ? p.priceTiers : []).map((t) => ({
-                minQty: t.minQty,
-                discountPercent: t.discountPercent,
-                unitPrice: Number(t.unitPrice),
-              })),
-            })) as any;
-          }
+          await ensureCatalogSeeded();
+          const dbProducts = await db.query.products.findMany({
+            where: eq(products.active, true),
+          });
+          productsList = dbProducts.map((p) => ({
+            id: p.id,
+            name: p.name,
+            category: "Accessories",
+            description: p.description,
+            basePrice: Number(p.basePrice),
+            minQty: p.minQty,
+            stock: p.stock,
+            tags: Array.isArray(p.tags) ? p.tags : [],
+            priceTiers: (Array.isArray(p.priceTiers) ? p.priceTiers : []).map((t) => ({
+              minQty: t.minQty,
+              discountPercent: t.discountPercent,
+              unitPrice: Number(t.unitPrice),
+            })),
+          })) as any;
         }
       } catch {
         // use fallback

@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Pencil, Trash2 } from "lucide-react";
+import { AlertCircle, Pencil, Trash2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
@@ -13,12 +13,14 @@ interface BasketItemsListProps {
   items: BasketItem[];
   onUpdateQuantity: (id: string, qty: number) => void;
   onRemoveItem: (id: string) => void;
+  unavailableProductIds?: Set<string>;
 }
 
 export function BasketItemsList({
   items,
   onUpdateQuantity,
   onRemoveItem,
+  unavailableProductIds,
 }: BasketItemsListProps) {
   return (
     <div className="lg:col-span-7 space-y-4">
@@ -28,24 +30,31 @@ export function BasketItemsList({
 
       <div className="space-y-4">
         {items.map((item) => {
-          const editHref =
-            item.isCustom || item.productId === "custom"
-              ? `/products/custom?edit=${encodeURIComponent(item.id)}`
-              : `/products/${encodeURIComponent(item.productId)}?edit=${encodeURIComponent(item.id)}`;
+          const isCustom = Boolean(item.isCustom || item.productId === "custom");
+          const isUnavailable = !isCustom && Boolean(unavailableProductIds?.has(item.productId));
+          const editHref = isCustom
+            ? `/products/custom?edit=${encodeURIComponent(item.id)}`
+            : `/products/${encodeURIComponent(item.productId)}?edit=${encodeURIComponent(item.id)}`;
 
           return (
           <div
             key={item.id}
-            className="relative bg-white border border-neutral-200 p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between"
+            className={`relative border p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between ${
+              isUnavailable
+                ? "bg-red-50/40 border-destructive/40"
+                : "bg-white border-neutral-200"
+            }`}
           >
-            <Link
-              href={editHref}
-              aria-label={`Edit ${item.productName}`}
-              title="Edit product"
-              className="absolute top-3 right-3 p-1.5 text-neutral-400 hover:text-neutral-900 transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </Link>
+            {!isUnavailable && (
+              <Link
+                href={editHref}
+                aria-label={`Edit ${item.productName}`}
+                title="Edit product"
+                className="absolute top-3 right-3 p-1.5 text-neutral-400 hover:text-neutral-900 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </Link>
+            )}
             <div className="flex items-start gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
               <div className="w-16 h-16 bg-neutral-100 border border-neutral-200 shrink-0 flex items-center justify-center overflow-hidden">
                 <ProductSvg
@@ -92,6 +101,12 @@ export function BasketItemsList({
                 {item.designNotes && (
                   <p className="text-[11px] text-neutral-400 italic">
                     Notes: &quot;{item.designNotes}&quot;
+                  </p>
+                )}
+                {isUnavailable && (
+                  <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-destructive pt-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    This product is no longer available. Please remove it to continue.
                   </p>
                 )}
               </div>

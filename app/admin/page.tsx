@@ -159,7 +159,7 @@ export default function AdminPage() {
           setOrdersLoaded(true);
           loaded.add(key);
         } else if (key === "products" && Array.isArray(res)) {
-          if (res.length > 0) setProductsList(res);
+          setProductsList(res);
           loaded.add(key);
         } else if (key === "faqs" && (res as any)?.faqs) {
           setFaqsList((res as any).faqs);
