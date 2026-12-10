@@ -150,6 +150,14 @@ export const ADMIN_STATUS_BADGE_MAP: Record<string, StatusBadgeConfig> = {
     dotHex: "#10B981",
     label: "Accepted",
   },
+  Completed: {
+    badge: "bg-emerald-100 text-emerald-900",
+    dot: "bg-emerald-700",
+    bgHex: "#D1FAE5",
+    textHex: "#064E3B",
+    dotHex: "#047857",
+    label: "Completed",
+  },
   Declined: {
     badge: "bg-red-50 text-red-700",
     dot: "bg-red-500",
@@ -266,6 +274,65 @@ export function getCustomerOrderStatusLabel(status: string | null | undefined): 
 }
 
 export const getQuotationStatusBadge = getAdminStatusBadge;
+
+/**
+ * Returns true when an order has finished (Completion or Archive stage).
+ */
+export function isOrderStatusCompleted(orderStatus: string | null | undefined): boolean {
+  return orderStatus === "Completion" || orderStatus === "Archive";
+}
+
+/**
+ * Single shared helper for deriving a quotation's displayed status in Admin views.
+ * Stored status stays "Accepted" in the database; "Completed" is derived whenever
+ * the linked order is in "Completion" or "Archive" (never "Cancelled").
+ */
+export function getQuotationDisplayStatus(
+  quote:
+    | {
+        status?: string | null;
+        orderStatus?: string | null;
+        linkedOrderStatus?: string | null;
+      }
+    | null
+    | undefined,
+  linkedOrder?: { status?: string | null } | null
+): string {
+  const storedStatus = quote?.status || "Submitted";
+  if (storedStatus !== "Accepted") return storedStatus;
+  const effectiveOrderStatus =
+    linkedOrder?.status ?? quote?.orderStatus ?? quote?.linkedOrderStatus ?? null;
+  return isOrderStatusCompleted(effectiveOrderStatus) ? "Completed" : "Accepted";
+}
+
+/**
+ * Extracts the completion timestamp from a linked order's history (or updatedAt fallback)
+ * when the order is in Completion or Archive.
+ */
+export function getOrderCompletionDate(
+  order:
+    | {
+        status?: string | null;
+        history?: Array<{ status?: string; createdAt?: string }> | null;
+        updatedAt?: string | Date | null;
+      }
+    | null
+    | undefined
+): string | null {
+  if (!order || !isOrderStatusCompleted(order.status)) return null;
+  const history = Array.isArray(order.history) ? order.history : [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i]?.status === "Completion" && history[i]?.createdAt) {
+      return history[i].createdAt!;
+    }
+  }
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i]?.status === "Archive" && history[i]?.createdAt) {
+      return history[i].createdAt!;
+    }
+  }
+  return order.updatedAt ? new Date(order.updatedAt).toISOString() : null;
+}
 
 /**
  * Returns true if an active (non-finalized) order has an unsettled or unverified payment.

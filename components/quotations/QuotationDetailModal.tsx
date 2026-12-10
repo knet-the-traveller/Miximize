@@ -21,7 +21,7 @@ import {
   retryBuyerQuoteNotificationAction,
 } from "@/lib/actions/quotations";
 import { AdminStatusBadge } from "@/components/admin/AdminTablePrimitives";
-import { isQuotationNeedsAction } from "@/components/admin/types";
+import { getQuotationDisplayStatus, isQuotationNeedsAction } from "@/components/admin/types";
 
 export interface BuyerQuoteActionResult {
   action: "accepted" | "declined";
@@ -66,6 +66,7 @@ interface QuotationDetailModalProps {
   onBuyerActionSuccess?: (result: BuyerQuoteActionResult) => void;
   onAdminQuotePriced?: (result: AdminQuotePricedResult) => void;
   onAdminQuoteDeclined?: (result: AdminQuoteDeclinedResult) => void;
+  onOpenOrderInTracker?: (orderId: string, orderStatus?: string | null) => void;
 }
 
 const LEGACY_DEFAULT_NOTE_REGEX = /^special corporate volume package discount applied\.?$/i;
@@ -112,6 +113,7 @@ export function QuotationDetailModal({
   onBuyerActionSuccess,
   onAdminQuotePriced,
   onAdminQuoteDeclined,
+  onOpenOrderInTracker,
 }: QuotationDetailModalProps) {
   const [quote, setQuote] = useState<any | null>(initialQuote);
   const [loading, setLoading] = useState(!initialQuote);
@@ -223,7 +225,11 @@ export function QuotationDetailModal({
   }, [buyerSubmitting, quoteSubmitting, adminDeclining, adminDeclineConfirm, buyerConfirm, onClose]);
 
   const isExpired = computeIsExpired(quote);
-  const effectiveStatus = isExpired ? "Expired" : quote?.status || "Submitted";
+  const effectiveStatus = isExpired
+    ? "Expired"
+    : role === "admin"
+      ? getQuotationDisplayStatus(quote)
+      : quote?.status || "Submitted";
   const canBuyerRespond = role === "customer" && effectiveStatus === "Quoted" && !isExpired;
   const adminCanEditOrDecline =
     role === "admin" &&
@@ -693,6 +699,39 @@ export function QuotationDetailModal({
                   <span className="font-semibold text-neutral-900">Quotation Expired</span>
                   {quote.validUntil ? ` (valid until ${formatDate(quote.validUntil)})` : ""}. Please
                   message our team in chat if you need an updated price quote.
+                </div>
+              )}
+
+              {role === "admin" && effectiveStatus === "Completed" && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>Quotation Completed</span>
+                    </div>
+                    <p className="text-emerald-800">
+                      Linked order{" "}
+                      <span className="font-mono font-semibold">{quote.orderId || quote.id}</span>{" "}
+                      reached{" "}
+                      <strong className="text-emerald-950">
+                        {quote.orderStatus === "Archive" ? "Archive" : "Completion"}
+                      </strong>
+                      {quote.orderCompletedAt ? ` on ${formatDate(quote.orderCompletedAt)}` : ""}.
+                    </p>
+                  </div>
+                  {onOpenOrderInTracker && quote.orderId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenOrderInTracker(quote.orderId, quote.orderStatus);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold transition shrink-0"
+                    >
+                      <span>Open in Orders &amp; Timeline</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 

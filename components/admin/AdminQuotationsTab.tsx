@@ -14,7 +14,11 @@ import {
   type AdminQuotePricedResult,
 } from "@/components/quotations/QuotationDetailModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
-import { isQuotationNeedsAction } from "./types";
+import {
+  getOrderCompletionDate,
+  getQuotationDisplayStatus,
+  isQuotationNeedsAction,
+} from "./types";
 import {
   AdminRowOverflowMenu,
   AdminStatusBadge,
@@ -26,10 +30,12 @@ import {
 interface AdminQuotationsTabProps {
   quotationsList: any[];
   setQuotationsList: React.Dispatch<React.SetStateAction<any[]>>;
+  ordersList?: any[];
   setOrdersList: React.Dispatch<React.SetStateAction<any[]>>;
   setOrderThreads?: React.Dispatch<React.SetStateAction<any[]>>;
   setQuotationThreads?: React.Dispatch<React.SetStateAction<any[]>>;
   onLinkedOrdersCancelled?: (cancelledOrders: any[]) => void;
+  onOpenOrderInTracker?: (orderId: string, orderStatus?: string | null) => void;
   onReload: () => Promise<void>;
 }
 
@@ -40,6 +46,7 @@ type QuoteTabId =
   | "Quoted"
   | "Revision Requested"
   | "Accepted"
+  | "Completed"
   | "Declined";
 
 const STATUS_TABS: { id: QuoteTabId; label: string }[] = [
@@ -49,16 +56,19 @@ const STATUS_TABS: { id: QuoteTabId; label: string }[] = [
   { id: "Quoted", label: "Quoted" },
   { id: "Revision Requested", label: "Revision Requested" },
   { id: "Accepted", label: "Accepted" },
+  { id: "Completed", label: "Completed" },
   { id: "Declined", label: "Declined" },
 ];
 
 export function AdminQuotationsTab({
   quotationsList,
   setQuotationsList,
+  ordersList = [],
   setOrdersList,
   setOrderThreads,
   setQuotationThreads,
   onLinkedOrdersCancelled,
+  onOpenOrderInTracker,
   onReload,
 }: AdminQuotationsTabProps) {
   const [quoteSearch, setQuoteSearch] = useState("");
@@ -461,6 +471,15 @@ export function AdminQuotationsTab({
     }
   };
 
+  const linkedOrderByQuoteId = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const o of ordersList) {
+      if (o?.quotationId) map.set(o.quotationId, o);
+      if (o?.id && !map.has(o.id)) map.set(o.id, o);
+    }
+    return map;
+  }, [ordersList]);
+
   const tabCounts = useMemo(() => {
     const counts: Record<QuoteTabId, number> = {
       all: quotationsList.length,
@@ -469,37 +488,40 @@ export function AdminQuotationsTab({
       Quoted: 0,
       "Revision Requested": 0,
       Accepted: 0,
+      Completed: 0,
       Declined: 0,
     };
 
     for (const q of quotationsList) {
-      const status: string = typeof q.status === "string" ? q.status : "";
-      if (isQuotationNeedsAction(status)) {
+      const displayStatus = getQuotationDisplayStatus(q, linkedOrderByQuoteId.get(q.id));
+      if (isQuotationNeedsAction(q.status)) {
         counts.needs_action += 1;
       }
       if (
-        status === "Under Review" ||
-        status === "Quoted" ||
-        status === "Revision Requested" ||
-        status === "Accepted" ||
-        status === "Declined"
+        displayStatus === "Under Review" ||
+        displayStatus === "Quoted" ||
+        displayStatus === "Revision Requested" ||
+        displayStatus === "Accepted" ||
+        displayStatus === "Completed" ||
+        displayStatus === "Declined"
       ) {
-        counts[status] += 1;
+        counts[displayStatus] += 1;
       }
     }
 
     return counts;
-  }, [quotationsList]);
+  }, [quotationsList, linkedOrderByQuoteId]);
 
   const filteredQuotes = useMemo(() => {
     const query = quoteSearch.trim().toLowerCase();
     return quotationsList.filter((q) => {
+      const displayStatus = getQuotationDisplayStatus(q, linkedOrderByQuoteId.get(q.id));
       const matchesTab =
         activeTab === "all"
           ? true
           : activeTab === "needs_action"
           ? isQuotationNeedsAction(q.status)
-          : q.status === activeTab;
+          : displayStatus === activeTab;
 
       if (!matchesTab) return false;
       if (!query) return true;
@@ -509,10 +531,11 @@ export function AdminQuotationsTab({
         q.customerName?.toLowerCase().includes(query) ||
         q.company?.toLowerCase().includes(query) ||
         q.email?.toLowerCase().includes(query) ||
+        displayStatus.toLowerCase().includes(query) ||
         (q.items || []).some((item: any) => item.productName?.toLowerCase().includes(query))
       );
     });
-  }, [quotationsList, quoteSearch, activeTab]);
+  }, [quotationsList, linkedOrderByQuoteId, quoteSearch, activeTab]);
 
   return (
     <div className="space-y-5">
@@ -600,6 +623,8 @@ export function AdminQuotationsTab({
                   const eventLabel = primaryItem
                     ? formatEventType(primaryItem.eventType, primaryItem.eventTypeOther)
                     : "Corporate";
+                  const linkedOrder = linkedOrderByQuoteId.get(q.id) || null;
+                  const displayStatus = getQuotationDisplayStatus(q, linkedOrder);
                   const needsPricing = isQuotationNeedsAction(q.status);
                   const isMenuOpen = openMenu?.rowId === q.id;
 
@@ -668,7 +693,7 @@ export function AdminQuotationsTab({
 
                       {/* STATUS */}
                       <td className="px-3 py-3 align-middle whitespace-nowrap">
-                        <AdminStatusBadge status={q.status} />
+                        <AdminStatusBadge status={displayStatus} />
                       </td>
 
                       {/* ACTIONS (sticky right) */}
@@ -741,17 +766,30 @@ export function AdminQuotationsTab({
       />
 
       {/* Shared Role-Aware Modal: Price Quote / View Quotation */}
-      {activeQuoteDialog && (
-        <QuotationDetailModal
-          role="admin"
-          quotationId={activeQuoteDialog.id}
-          initialQuote={activeQuoteDialog}
-          initialMode={quoteDialogMode}
-          onClose={() => setActiveQuoteDialog(null)}
-          onAdminQuotePriced={handleModalQuotePriced}
-          onAdminQuoteDeclined={handleModalQuoteDeclined}
-        />
-      )}
+      {activeQuoteDialog && (() => {
+        const dialogLinkedOrder = linkedOrderByQuoteId.get(activeQuoteDialog.id) || null;
+        const enrichedInitialQuote = dialogLinkedOrder
+          ? {
+              ...activeQuoteDialog,
+              orderId: dialogLinkedOrder.id,
+              orderStatus: dialogLinkedOrder.status,
+              orderCompletedAt:
+                getOrderCompletionDate(dialogLinkedOrder) ?? activeQuoteDialog.orderCompletedAt,
+            }
+          : activeQuoteDialog;
+        return (
+          <QuotationDetailModal
+            role="admin"
+            quotationId={activeQuoteDialog.id}
+            initialQuote={enrichedInitialQuote}
+            initialMode={quoteDialogMode}
+            onClose={() => setActiveQuoteDialog(null)}
+            onAdminQuotePriced={handleModalQuotePriced}
+            onAdminQuoteDeclined={handleModalQuoteDeclined}
+            onOpenOrderInTracker={onOpenOrderInTracker}
+          />
+        );
+      })()}
 
       {/* Modal: Confirm Decline Quotation */}
       {confirmDeclineQuoteId && (
