@@ -30,10 +30,13 @@ export function isCloudinaryConfigured(): boolean {
 
 /**
  * Uploads a File/Buffer to Cloudinary using a signed server-side request.
+ * When `stripMetadata` is true, applies Cloudinary's incoming `fl_strip_profile`
+ * transformation to strip EXIF/GPS/camera metadata on upload.
  */
 export async function uploadToCloudinary(
   file: File,
-  folder: string
+  folder: string,
+  options?: { stripMetadata?: boolean }
 ): Promise<CloudinaryUploadResult> {
   const creds = getCloudinaryCredentials();
   if (!creds) {
@@ -41,16 +44,20 @@ export async function uploadToCloudinary(
   }
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const signature = signCloudinaryParams(
-    `folder=${folder}&timestamp=${timestamp}`,
-    creds.apiSecret
-  );
+  const transformation = options?.stripMetadata ? "fl_strip_profile" : null;
+  const paramsToSign = transformation
+    ? `folder=${folder}&timestamp=${timestamp}&transformation=${transformation}`
+    : `folder=${folder}&timestamp=${timestamp}`;
+  const signature = signCloudinaryParams(paramsToSign, creds.apiSecret);
 
   const body = new FormData();
   body.append("file", file);
   body.append("api_key", creds.apiKey);
   body.append("timestamp", String(timestamp));
   body.append("folder", folder);
+  if (transformation) {
+    body.append("transformation", transformation);
+  }
   body.append("signature", signature);
 
   const resourceType = file.type === "application/pdf" ? "raw" : "image";

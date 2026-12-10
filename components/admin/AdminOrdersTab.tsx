@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  Camera,
   Clock,
   Download,
   Loader2,
@@ -22,6 +23,7 @@ import {
   issueOrderPoAction,
   permanentlyDeleteArchivedOrderAction,
   removeOrderReviewCommentAction,
+  removeOrderReviewPhotoAction,
   restoreOrderAction,
   retryOrderNotificationAction,
   reviewOrderAction,
@@ -29,6 +31,8 @@ import {
   reviewOrderPoAction,
   updateOrderStatusAction,
 } from "@/lib/actions/order-admin";
+import { ReviewPhotoGallery } from "@/components/reviews/ReviewPhotoGallery";
+import type { ChatAttachment } from "@/lib/db/schema";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { generatePurchaseOrderPdfBytes } from "@/lib/po-pdf";
 import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReviewDialog";
@@ -139,6 +143,7 @@ export function AdminOrdersTab({
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const statusSubmittingRef = useRef(false);
   const [removingReviewOrderId, setRemovingReviewOrderId] = useState<string | null>(null);
+  const [removingReviewPhotoUrl, setRemovingReviewPhotoUrl] = useState<string | null>(null);
   const [archivingOrderId, setArchivingOrderId] = useState<string | null>(null);
   const [confirmDeleteArchivedOrderId, setConfirmDeleteArchivedOrderId] = useState<string | null>(
     null
@@ -628,6 +633,39 @@ export function AdminOrdersTab({
     }
   };
 
+  const handleRemoveReviewPhoto = async (orderId: string, photo: ChatAttachment) => {
+    if (
+      !confirm(
+        `Remove this customer review photo from order ${orderId}? It will be permanently deleted from storage.`
+      )
+    ) {
+      return;
+    }
+
+    setRemovingReviewPhotoUrl(photo.url);
+    try {
+      const res = await removeOrderReviewPhotoAction(orderId, photo.url);
+      if (res.success) {
+        toast.success(`Review photo removed from ${orderId}.`);
+        setOrdersList((prev) =>
+          prev.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  customerReview: (res as any).customerReview,
+                  history: (res as any).history || o.history,
+                }
+              : o
+          )
+        );
+      } else {
+        toast.error(res.error || "Failed to remove review photo.");
+      }
+    } finally {
+      setRemovingReviewPhotoUrl(null);
+    }
+  };
+
   const handleSaveOrderStatus = async () => {
     if (!activeOrderDialog || statusSubmitting || statusSubmittingRef.current) return;
     statusSubmittingRef.current = true;
@@ -995,10 +1033,24 @@ export function AdminOrdersTab({
                             )}
                             {o.customerReview?.rating ? (
                               <span
-                                className="text-[11px] font-medium text-neutral-500 tabular-nums whitespace-nowrap"
-                                title={`Customer rating: ${o.customerReview.rating}/5`}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 tabular-nums whitespace-nowrap"
+                                title={`Customer rating: ${o.customerReview.rating}/5${
+                                  Array.isArray(o.customerReview.photos) &&
+                                  o.customerReview.photos.length > 0
+                                    ? ` · ${o.customerReview.photos.length} photo${
+                                        o.customerReview.photos.length === 1 ? "" : "s"
+                                      }`
+                                    : ""
+                                }`}
                               >
-                                ★ {o.customerReview.rating}
+                                <span>★ {o.customerReview.rating}</span>
+                                {Array.isArray(o.customerReview.photos) &&
+                                  o.customerReview.photos.length > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-neutral-400">
+                                      <Camera className="w-3 h-3" />
+                                      {o.customerReview.photos.length}
+                                    </span>
+                                  )}
                               </span>
                             ) : null}
                           </div>
@@ -1258,6 +1310,19 @@ export function AdminOrdersTab({
                                           .
                                         </p>
                                       ) : null}
+                                      {Array.isArray(o.customerReview.photos) &&
+                                        o.customerReview.photos.length > 0 && (
+                                          <ReviewPhotoGallery
+                                            photos={o.customerReview.photos}
+                                            size="sm"
+                                            removable
+                                            removingUrl={removingReviewPhotoUrl}
+                                            onRemovePhoto={(photo) =>
+                                              handleRemoveReviewPhoto(o.id, photo)
+                                            }
+                                            className="pt-1"
+                                          />
+                                        )}
                                     </div>
                                   )}
 

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { PublicReviewsSummary } from "@/lib/reviews";
+import { ReviewPhotoGallery } from "@/components/reviews/ReviewPhotoGallery";
 
 interface VerifiedReviewsSectionProps {
   summary: PublicReviewsSummary;
@@ -289,6 +290,10 @@ export function VerifiedReviewsSection({ summary }: VerifiedReviewsSectionProps)
                       <p className="text-xs text-neutral-500 italic">
                         Rated {review.rating}/5 stars upon delivery confirmation.
                       </p>
+                    )}
+
+                    {Array.isArray(review.photos) && review.photos.length > 0 && (
+                      <ReviewPhotoGallery photos={review.photos} size="sm" />
                     )}
                   </div>
 

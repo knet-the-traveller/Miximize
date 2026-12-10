@@ -180,6 +180,7 @@ export interface QuotationHistoryEntry {
 export interface OrderCustomerReview {
   rating: number;
   comment: string;
+  photos?: ChatAttachment[];
   submittedAt: string;
   approvedForPublic?: boolean;
   approvedAt?: string | null;

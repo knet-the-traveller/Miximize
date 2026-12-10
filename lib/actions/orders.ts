@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, gte, inArray, like, ne, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   orderDocuments,
@@ -9,6 +9,7 @@ import {
   orders,
   payments,
   quotations,
+  uploads,
   type ChatAttachment,
   type OrderStatusEntry,
 } from "@/lib/db/schema";
@@ -653,14 +654,19 @@ export async function submitOrderPoSignatureAction(input: {
   }
 }
 
+const ALLOWED_REVIEW_PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const MAX_REVIEW_PHOTO_BYTES = 5 * 1024 * 1024;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Customer confirms order delivery and submits their star rating & review,
- * marking the order Completed and recording the review.
+ * Customer confirms order delivery and submits their star rating, review, and optional photos,
+ * marking the order Completed and recording the review atomically.
  */
 export async function confirmOrderDeliveryAndReviewAction(input: {
   orderId: string;
   rating: number;
   comment?: string;
+  photos?: ChatAttachment[];
   accessToken?: string | null;
 }) {
   const parsed = confirmDeliveryReviewSchema.safeParse(input);
@@ -677,6 +683,12 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
 
     const order = await db.query.orders.findFirst({ where: eq(orders.id, data.orderId) });
     if (!order) return { success: false, error: "Order not found." };
+    if (order.customerReview) {
+      return {
+        success: false,
+        error: "A review has already been submitted for this order.",
+      };
+    }
     if (order.status !== "Delivery") {
       return {
         success: false,
@@ -684,11 +696,84 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
       };
     }
 
+    // Server-side validation of uploaded review photos (count, trusted Cloudinary URL, type, size)
+    const rawPhotos = Array.isArray(data.photos) ? data.photos : [];
+    if (rawPhotos.length > 5) {
+      return { success: false, error: "You can attach up to 5 photos per review." };
+    }
+
+    const cleanPhotos: ChatAttachment[] = [];
+    const seenUrls = new Set<string>();
+    const uploadIdsToVerify: string[] = [];
+
+    for (const item of rawPhotos) {
+      const url = typeof item?.url === "string" ? item.url.trim() : "";
+      if (!url || !isTrustedCloudinaryUrl(url)) {
+        return {
+          success: false,
+          error: "One or more review photo URLs are invalid or not from our storage.",
+        };
+      }
+      if (seenUrls.has(url)) continue;
+      seenUrls.add(url);
+
+      const uploadId =
+        typeof item?.uploadId === "string" && UUID_REGEX.test(item.uploadId.trim())
+          ? item.uploadId.trim()
+          : null;
+      if (uploadId) uploadIdsToVerify.push(uploadId);
+
+      cleanPhotos.push({
+        url,
+        publicId: typeof item?.publicId === "string" ? item.publicId.trim() : null,
+        uploadId,
+        fileName: typeof item?.fileName === "string" ? item.fileName.trim().slice(0, 120) : null,
+      });
+    }
+
+    if (uploadIdsToVerify.length > 0) {
+      const uploadRows = await db
+        .select({
+          id: uploads.id,
+          objectKey: uploads.objectKey,
+          contentType: uploads.contentType,
+          fileSize: uploads.fileSize,
+          category: uploads.category,
+        })
+        .from(uploads)
+        .where(inArray(uploads.id, uploadIdsToVerify));
+      const byId = new Map(uploadRows.map((u) => [u.id, u]));
+
+      for (const photo of cleanPhotos) {
+        if (!photo.uploadId) continue;
+        const row = byId.get(photo.uploadId);
+        if (!row || row.objectKey !== photo.url) {
+          return {
+            success: false,
+            error: "Review photo upload record could not be verified.",
+          };
+        }
+        if (!ALLOWED_REVIEW_PHOTO_MIME_TYPES.has((row.contentType || "").toLowerCase())) {
+          return {
+            success: false,
+            error: "Review photos must be JPG, PNG, or WEBP images.",
+          };
+        }
+        if (Number(row.fileSize || 0) > MAX_REVIEW_PHOTO_BYTES) {
+          return {
+            success: false,
+            error: "Each review photo must be 5 MB or smaller.",
+          };
+        }
+      }
+    }
+
     const cleanComment = (data.comment || "").trim();
     const submittedAt = new Date().toISOString();
     const reviewRecord = {
       rating: data.rating,
       comment: cleanComment,
+      ...(cleanPhotos.length > 0 ? { photos: cleanPhotos } : {}),
       submittedAt,
       approvedForPublic: false,
     };
@@ -702,10 +787,12 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
           : `Customer confirmed order receipt and rated ${data.rating}/5 stars.`,
         createdAt: submittedAt,
         actorId: user?.id,
+        ...(cleanPhotos.length > 0 ? { attachments: cleanPhotos } : {}),
       },
     ];
 
-    await db
+    // Atomic single update guarded by Delivery status & null customerReview to prevent duplicates
+    const [updatedOrder] = await db
       .update(orders)
       .set({
         status: "Completion",
@@ -713,9 +800,23 @@ export async function confirmOrderDeliveryAndReviewAction(input: {
         history: nextHistory,
         updatedAt: new Date(),
       })
-      .where(eq(orders.id, order.id));
+      .where(
+        and(
+          eq(orders.id, order.id),
+          eq(orders.status, "Delivery"),
+          isNull(orders.customerReview)
+        )
+      )
+      .returning();
 
-    await cleanupOrderMediaAndMetrics(order.id, "Completion", order.status, order);
+    if (!updatedOrder) {
+      return {
+        success: false,
+        error: "This order has already been confirmed and reviewed.",
+      };
+    }
+
+    await cleanupOrderMediaAndMetrics(order.id, "Completion", order.status, updatedOrder);
 
     if (order.customerId) {
       await db
