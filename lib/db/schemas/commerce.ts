@@ -22,6 +22,7 @@ import type {
   OrderStatus,
   OrderStatusEntry,
   PaymentArrangement,
+  QuotationHistoryEntry,
   QuotationItemRecord,
   QuotationStatus,
 } from "./types";
@@ -75,6 +76,7 @@ export const quotations = pgTable(
     adminGrandTotal: numeric("admin_grand_total", { precision: 10, scale: 2 }),
     adminNotes: text("admin_notes"),
     revisionNotes: text("revision_notes"),
+    history: jsonb("history").$type<QuotationHistoryEntry[]>().notNull().default([]),
     estimatedDelivery: text("estimated_delivery"),
     validUntil: timestamp("valid_until", { withTimezone: true }),
     declinedAt: timestamp("declined_at", { withTimezone: true }),

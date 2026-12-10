@@ -263,14 +263,41 @@ export async function cleanupAndDeleteQuotation(
   const quote = await db.query.quotations.findFirst({
     where: eq(quotations.id, quotationId),
   });
-  if (!quote || quote.status === "Accepted" || quote.status === "Declined") {
+  if (
+    !quote ||
+    quote.status === "Accepted" ||
+    quote.status === "Declined" ||
+    quote.status === "Revision Requested"
+  ) {
     return { deleted: false };
   }
 
-  const qMessages = await db
-    .select()
-    .from(quotationMessages)
-    .where(eq(quotationMessages.quotationId, quotationId));
+  const [linkedOrder, qMessages] = await Promise.all([
+    db.query.orders.findFirst({
+      where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
+      columns: { id: true },
+    }),
+    db
+      .select()
+      .from(quotationMessages)
+      .where(eq(quotationMessages.quotationId, quotationId)),
+  ]);
+
+  const hasQuoteUpdateConversation = qMessages.some(
+    (m) => typeof m.body === "string" && m.body.startsWith("Quote update:")
+  );
+
+  // Preserve expired quotations that have an active order or quote-update chat thread
+  // so "View Quotation" buttons in chat show the Expired state and chat history stays intact.
+  if (linkedOrder || hasQuoteUpdateConversation) {
+    if (quote.status !== "Expired") {
+      await db
+        .update(quotations)
+        .set({ status: "Expired", updatedAt: new Date() })
+        .where(eq(quotations.id, quotationId));
+    }
+    return { deleted: false };
+  }
 
   const itemUploadIds = collectItemUploadIds(quote.items);
   let inquiryAttachmentIds: string[] = [];
@@ -370,10 +397,9 @@ export async function sweepExpiredAndDeclinedQuotations(): Promise<number> {
         and(
           ne(quotations.status, "Accepted"),
           ne(quotations.status, "Declined"),
-          or(
-            eq(quotations.status, "Expired"),
-            lt(quotations.validUntil, now)
-          )
+          ne(quotations.status, "Revision Requested"),
+          ne(quotations.status, "Expired"),
+          lt(quotations.validUntil, now)
         )
       );
 

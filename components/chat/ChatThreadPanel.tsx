@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   ImagePlus,
   Images,
   Loader2,
@@ -54,6 +56,7 @@ interface ChatThreadPanelProps {
   emptyText?: string;
   placeholder?: string;
   maxListHeightClass?: string;
+  onOpenQuotation?: (quotationId: string, accessToken?: string | null) => void;
   onSendMessage: (
     body: string,
     attachments: ChatAttachment[]
@@ -76,6 +79,7 @@ export function ChatThreadPanel({
   emptyText = "No messages yet. Send a message or image below.",
   placeholder = "Write a message…",
   maxListHeightClass = "max-h-72",
+  onOpenQuotation,
   onSendMessage,
 }: ChatThreadPanelProps) {
   const [body, setBody] = useState("");
@@ -319,6 +323,46 @@ export function ChatThreadPanel({
               typeof message.body === "string" &&
               (message.body.startsWith("Order update:") ||
                 message.body.startsWith("Miximize Marketing shared new photos for your order "));
+            const isAutoQuoteUpdate =
+              typeof message.body === "string" && message.body.startsWith("Quote update:");
+            const autoUpdateLabel = isAutoQuoteUpdate
+              ? "Quote update"
+              : isAutoOrderUpdate
+                ? "Order update"
+                : null;
+
+            let displayBody = typeof message.body === "string" ? message.body : "";
+            let quoteActionLink: {
+              href: string;
+              quotationId: string;
+              token: string | null;
+            } | null = null;
+            if (isAutoQuoteUpdate && displayBody) {
+              const rawLines = displayBody.split("\n");
+              const keptLines: string[] = [];
+              for (const line of rawLines) {
+                const match = line.match(
+                  /^View quotation:\s*(\/quotations\/([^?\s]+)(?:\?([^\s]*))?)$/i
+                );
+                if (match && !quoteActionLink) {
+                  const href = match[1];
+                  const parsedQuotationId = decodeURIComponent(match[2]);
+                  const queryStr = match[3] || "";
+                  const parsedToken = queryStr
+                    ? new URLSearchParams(queryStr).get("access")
+                    : null;
+                  quoteActionLink = {
+                    href,
+                    quotationId: parsedQuotationId,
+                    token: parsedToken,
+                  };
+                } else {
+                  keptLines.push(line);
+                }
+              }
+              displayBody = keptLines.join("\n").trim();
+            }
+
             const bubbleClass = mine
               ? viewerRole === "admin"
                 ? "bg-neutral-900 text-white"
@@ -328,7 +372,7 @@ export function ChatThreadPanel({
             return (
               <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[85%] rounded-xl px-3 py-2 text-xs space-y-2 ${bubbleClass}`}>
-                  {isAutoOrderUpdate && (
+                  {autoUpdateLabel && (
                     <div className="flex items-center">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide uppercase ${
@@ -337,7 +381,7 @@ export function ChatThreadPanel({
                             : "bg-orange-50 text-accent"
                         }`}
                       >
-                        Order update
+                        {autoUpdateLabel}
                       </span>
                     </div>
                   )}
@@ -372,8 +416,44 @@ export function ChatThreadPanel({
                     </div>
                   )}
 
-                  {message.body && (
-                    <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                  {displayBody && (
+                    <p className="whitespace-pre-wrap break-words">{displayBody}</p>
+                  )}
+
+                  {quoteActionLink && (
+                    <div>
+                      {onOpenQuotation ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenQuotation(
+                              quoteActionLink!.quotationId,
+                              quoteActionLink!.token
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                            mine
+                              ? "bg-white/15 hover:bg-white/25 text-white"
+                              : "bg-orange-50 hover:bg-orange-100 text-accent border border-orange-200"
+                          }`}
+                        >
+                          <span>View Quotation</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <Link
+                          href={quoteActionLink.href}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                            mine
+                              ? "bg-white/15 hover:bg-white/25 text-white"
+                              : "bg-orange-50 hover:bg-orange-100 text-accent border border-orange-200"
+                          }`}
+                        >
+                          <span>View Quotation</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      )}
+                    </div>
                   )}
 
                   <p

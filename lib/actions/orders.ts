@@ -298,7 +298,11 @@ export async function getOrderMessagesAction(orderId: string, accessToken?: stri
   try {
     const { isStaff, hasAccess } = await resolveEntityAccess("order", orderId, accessToken);
     if (!hasAccess) {
-      return { success: false, unauthorized: true, error: "Access denied." };
+      return {
+        success: false,
+        unauthorized: true,
+        error: "Access denied.",
+      };
     }
 
     const order = await db.query.orders.findFirst({
@@ -365,7 +369,11 @@ export async function sendOrderMessageAction(
   try {
     const { user, isStaff, hasAccess } = await resolveEntityAccess("order", orderId, accessToken);
     if (!hasAccess) {
-      return { success: false, unauthorized: true, error: "Access denied." };
+      return {
+        success: false,
+        unauthorized: true,
+        error: "Access denied.",
+      };
     }
 
     const order = await db.query.orders.findFirst({

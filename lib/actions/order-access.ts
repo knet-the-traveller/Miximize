@@ -1,7 +1,7 @@
 "use server";
 
 import crypto from "crypto";
-import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { orders, quotations } from "@/lib/db/schema";
 import {
@@ -61,11 +61,11 @@ export async function requestAccessCodeAction(input: { email: string }) {
   try {
     const [matchedOrder, matchedQuote] = await Promise.all([
       db.query.orders.findFirst({
-        where: eq(orders.email, email),
+        where: sql`lower(trim(${orders.email})) = ${email}`,
         columns: { id: true },
       }),
       db.query.quotations.findFirst({
-        where: eq(quotations.email, email),
+        where: sql`lower(trim(${quotations.email})) = ${email}`,
         columns: { id: true },
       }),
     ]);
@@ -142,11 +142,11 @@ export async function verifyAccessCodeAction(input: { email: string; code: strin
 
   const [matchedOrders, matchedQuotes] = await Promise.all([
     db.query.orders.findMany({
-      where: eq(orders.email, email),
+      where: sql`lower(trim(${orders.email})) = ${email}`,
       columns: { id: true },
     }),
     db.query.quotations.findMany({
-      where: eq(quotations.email, email),
+      where: sql`lower(trim(${quotations.email})) = ${email}`,
       columns: { id: true },
     }),
   ]);

@@ -5,6 +5,10 @@ import { MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
 import { OrderNudgeButton } from "@/components/chat/OrderNudgeButton";
+import {
+  QuotationDetailModal,
+  type BuyerQuoteActionResult,
+} from "@/components/quotations/QuotationDetailModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import type { ChatAttachment } from "@/lib/db/schema";
@@ -60,6 +64,10 @@ export function EntityChat({
   const [referenceImages, setReferenceImages] = useState<ChatAttachment[]>([]);
   const [loading, setLoading] = useState(true);
   const [closedError, setClosedError] = useState<string | null>(null);
+  const [openQuoteModal, setOpenQuoteModal] = useState<{
+    quotationId: string;
+    token: string | null;
+  } | null>(null);
 
   const onEntityUpdatedRef = useRef(onEntityUpdated);
   const mountedRef = useRef(true);
@@ -177,6 +185,54 @@ export function EntityChat({
     return true;
   };
 
+  const handleBuyerQuoteActionSuccess = useCallback(
+    (result: BuyerQuoteActionResult) => {
+      const relevantMsg =
+        kind === "order" ? result.orderChatMessage : result.quotationChatMessage;
+      if (relevantMsg?.id) {
+        setMessages((current) =>
+          current.some((m) => m.id === relevantMsg.id) ? current : [...current, relevantMsg]
+        );
+      }
+
+      const quoteId = result.quotation?.id || openQuoteModal?.quotationId;
+      if (result.quotationChatMessage?.id && quoteId) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "quotation",
+          entityId: quoteId,
+          message: result.quotationChatMessage,
+        });
+      }
+      if (result.orderChatMessage?.id && (result.orderId || (kind === "order" ? entityId : null))) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "order",
+          entityId: result.orderId || entityId,
+          message: result.orderChatMessage,
+        });
+      }
+      if (quoteId) {
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "quotation",
+          entityId: quoteId,
+          action: result.action === "accepted" ? "quotation_accepted" : "revision_requested",
+        });
+      }
+      if (result.orderId) {
+        broadcastClientRealtime({
+          type: "entity_updated",
+          domain: "order",
+          entityId: result.orderId,
+          action: result.action === "accepted" ? "order_updated" : "order_updated",
+        });
+      }
+      onEntityUpdatedRef.current?.();
+    },
+    [kind, entityId, openQuoteModal?.quotationId]
+  );
+
   if (closedError) {
     return (
       <section className="bg-white rounded-2xl border border-accent border-l-4 p-6 text-xs text-neutral-900">
@@ -223,8 +279,24 @@ export function EntityChat({
         referenceImages={referenceImages}
         loading={loading}
         emptyText={emptyText}
+        onOpenQuotation={(qId, token) =>
+          setOpenQuoteModal({
+            quotationId: qId,
+            token: token || accessToken || null,
+          })
+        }
         onSendMessage={handleSend}
       />
+
+      {openQuoteModal && (
+        <QuotationDetailModal
+          role="customer"
+          quotationId={openQuoteModal.quotationId}
+          accessToken={openQuoteModal.token}
+          onClose={() => setOpenQuoteModal(null)}
+          onBuyerActionSuccess={handleBuyerQuoteActionSuccess}
+        />
+      )}
     </section>
   );
 }

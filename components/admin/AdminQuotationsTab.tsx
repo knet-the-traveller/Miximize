@@ -1,11 +1,18 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Download, Eye, Loader2, MoreHorizontal, Search, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate, formatRelativeDate, formatEventType } from "@/lib/utils";
-import { respondToQuotationAction } from "@/lib/actions/admin";
+import {
+  retryQuotationNotificationAction,
+} from "@/lib/actions/admin";
 import { declineQuotationAction } from "@/lib/actions/quotations";
+import {
+  QuotationDetailModal,
+  type AdminQuoteDeclinedResult,
+  type AdminQuotePricedResult,
+} from "@/components/quotations/QuotationDetailModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import { isQuotationNeedsAction } from "./types";
 import {
@@ -20,6 +27,8 @@ interface AdminQuotationsTabProps {
   quotationsList: any[];
   setQuotationsList: React.Dispatch<React.SetStateAction<any[]>>;
   setOrdersList: React.Dispatch<React.SetStateAction<any[]>>;
+  setOrderThreads?: React.Dispatch<React.SetStateAction<any[]>>;
+  setQuotationThreads?: React.Dispatch<React.SetStateAction<any[]>>;
   onLinkedOrdersCancelled?: (cancelledOrders: any[]) => void;
   onReload: () => Promise<void>;
 }
@@ -47,6 +56,8 @@ export function AdminQuotationsTab({
   quotationsList,
   setQuotationsList,
   setOrdersList,
+  setOrderThreads,
+  setQuotationThreads,
   onLinkedOrdersCancelled,
   onReload,
 }: AdminQuotationsTabProps) {
@@ -54,20 +65,155 @@ export function AdminQuotationsTab({
   const [activeTab, setActiveTab] = useState<QuoteTabId>("all");
   const [activeQuoteDialog, setActiveQuoteDialog] = useState<any | null>(null);
   const [quoteDialogMode, setQuoteDialogMode] = useState<"price" | "view">("price");
-  const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [decliningQuoteId, setDecliningQuoteId] = useState<string | null>(null);
   const [confirmDeclineQuoteId, setConfirmDeclineQuoteId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState("");
   const [openMenu, setOpenMenu] = useState<OverflowMenuPosition | null>(null);
 
-  const [quotePricingForm, setQuotePricingForm] = useState({
-    shippingFee: 150,
-    discount: 0,
-    validUntilDays: 15,
-    estimatedDelivery: "",
-    notes: "Special corporate volume package discount applied.",
-    itemPrices: {} as Record<string, number>,
-  });
+  const decliningQuoteRef = useRef(false);
+
+  const syncQuotationNotificationToThreads = (params: {
+    quote: any;
+    linkedOrderId?: string | null;
+    orderChatMessage?: any | null;
+    quotationChatMessage?: any | null;
+    nextStatus?: string;
+    grandTotal?: string | number;
+  }) => {
+    const {
+      quote,
+      linkedOrderId,
+      orderChatMessage,
+      quotationChatMessage,
+      nextStatus,
+      grandTotal,
+    } = params;
+
+    if (linkedOrderId && orderChatMessage?.id) {
+      setOrderThreads?.((prev) => {
+        let found = false;
+        const updated = prev.map((t) => {
+          if (t.id !== linkedOrderId) return t;
+          found = true;
+          const existing = Array.isArray(t.messages) ? t.messages : [];
+          if (existing.some((m: any) => m.id === orderChatMessage.id)) {
+            return nextStatus ? { ...t, status: nextStatus } : t;
+          }
+          return {
+            ...t,
+            ...(nextStatus ? { status: nextStatus } : {}),
+            ...(grandTotal !== undefined ? { grandTotal: String(grandTotal) } : {}),
+            messages: [...existing, orderChatMessage],
+            lastActivityAt: orderChatMessage.createdAt,
+          };
+        });
+        if (!found) return prev;
+        return updated.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
+      });
+      broadcastClientRealtime({
+        type: "chat_message",
+        kind: "order",
+        entityId: linkedOrderId,
+        message: orderChatMessage,
+      });
+      if (quotationChatMessage?.id) {
+        broadcastClientRealtime({
+          type: "chat_message",
+          kind: "quotation",
+          entityId: quote.id,
+          message: quotationChatMessage,
+        });
+      }
+      return;
+    }
+
+    if (quotationChatMessage?.id) {
+      setQuotationThreads?.((prev) => {
+        let found = false;
+        const updated = prev.map((t) => {
+          if (t.id !== quote.id) return t;
+          found = true;
+          const existing = Array.isArray(t.messages) ? t.messages : [];
+          if (existing.some((m: any) => m.id === quotationChatMessage.id)) {
+            return {
+              ...t,
+              ...(nextStatus ? { status: nextStatus } : {}),
+              ...(grandTotal !== undefined ? { grandTotal: String(grandTotal) } : {}),
+            };
+          }
+          return {
+            ...t,
+            ...(nextStatus ? { status: nextStatus } : {}),
+            ...(grandTotal !== undefined ? { grandTotal: String(grandTotal) } : {}),
+            messages: [...existing, quotationChatMessage],
+            lastActivityAt: quotationChatMessage.createdAt,
+          };
+        });
+
+        const nextList = found
+          ? updated
+          : [
+              ...updated,
+              {
+                kind: "quotation" as const,
+                id: quote.id,
+                customerName: quote.customerName,
+                company: quote.company,
+                email: quote.email,
+                status: nextStatus || quote.status,
+                grandTotal:
+                  grandTotal !== undefined
+                    ? String(grandTotal)
+                    : quote.adminGrandTotal || quote.estimatedTotal,
+                messages: [quotationChatMessage],
+                referenceImages: [],
+                lastActivityAt: quotationChatMessage.createdAt,
+              },
+            ];
+
+        return nextList.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+        );
+      });
+      broadcastClientRealtime({
+        type: "chat_message",
+        kind: "quotation",
+        entityId: quote.id,
+        message: quotationChatMessage,
+      });
+    }
+  };
+
+  const showQuotationNotificationRetryToast = (
+    retryPayload: { quotationId: string; orderId?: string | null; body: string },
+    warningMessage: string,
+    quote: any,
+    options?: { nextStatus?: string; grandTotal?: string | number }
+  ) => {
+    toast.warning(warningMessage, {
+      action: {
+        label: "Retry",
+        onClick: async () => {
+          const retryRes = await retryQuotationNotificationAction(retryPayload);
+          if (retryRes.success) {
+            syncQuotationNotificationToThreads({
+              quote,
+              linkedOrderId: retryRes.linkedOrderId,
+              orderChatMessage: retryRes.orderChatMessage,
+              quotationChatMessage: retryRes.quotationChatMessage,
+              nextStatus: options?.nextStatus,
+              grandTotal: options?.grandTotal,
+            });
+            toast.success("Customer notification sent.");
+          } else {
+            toast.error(retryRes.error || "Failed to send customer notification.");
+          }
+        },
+      },
+    });
+  };
 
   const handleToggleMenu = (event: React.MouseEvent<HTMLButtonElement>, quoteId: string) => {
     event.stopPropagation();
@@ -78,124 +224,124 @@ export function AdminQuotationsTab({
     setOpenMenu(computeOverflowMenuPosition(event.currentTarget, quoteId, 88));
   };
 
-  const populatePricingForm = (quote: any) => {
-    const initialItemPrices: Record<string, number> = {};
-    (quote.items || []).forEach((item: any) => {
-      initialItemPrices[item.id] = Number(
-        item.adminUnitPrice || item.estimatedUnitPrice || item.unitPrice || 0
-      );
-    });
-    setQuotePricingForm({
-      shippingFee: Number(quote.adminShippingFee ?? 150),
-      discount: Number(quote.adminDiscount ?? 0),
-      validUntilDays: 15,
-      estimatedDelivery: quote.estimatedDelivery || "",
-      notes: quote.adminNotes || "Special corporate volume package discount applied.",
-      itemPrices: initialItemPrices,
-    });
-  };
-
   const handleOpenQuoteDialog = (quote: any, mode: "price" | "view" = "price") => {
     setOpenMenu(null);
     setActiveQuoteDialog(quote);
     setQuoteDialogMode(mode);
-    populatePricingForm(quote);
   };
 
-  const handleSaveQuotePricing = async () => {
-    if (!activeQuoteDialog || quoteSubmitting) return;
-    setQuoteSubmitting(true);
-    try {
-      let subtotal = 0;
-      const itemPricings = (activeQuoteDialog.items || []).map((item: any) => {
-        const uPrice =
-          quotePricingForm.itemPrices[item.id] ||
-          Number(item.adminUnitPrice || item.estimatedUnitPrice || item.unitPrice || 0);
-        const itemSub = uPrice * item.quantity;
-        subtotal += itemSub;
-        return {
-          itemId: item.id,
-          adminUnitPrice: uPrice,
-          adminSubtotal: itemSub,
-        };
-      });
+  const handleModalQuotePriced = (result: AdminQuotePricedResult) => {
+    const q = result.quotation;
+    setQuotationsList((prev) => prev.map((item) => (item.id === q.id ? { ...item, ...q } : item)));
+    setOrdersList((prev) =>
+      prev.map((o) =>
+        o.quotationId === q.id || o.id === q.id
+          ? {
+              ...o,
+              subtotal: String(result.subtotal),
+              shippingFee: String(result.shippingFee),
+              grandTotal: String(result.grandTotal),
+              ...(result.estimatedDelivery ? { estimatedDelivery: result.estimatedDelivery } : {}),
+            }
+          : o
+      )
+    );
 
-      const grandTotal = Math.max(
-        0,
-        subtotal + quotePricingForm.shippingFee - quotePricingForm.discount
+    syncQuotationNotificationToThreads({
+      quote: q,
+      linkedOrderId: result.linkedOrderId,
+      orderChatMessage: result.orderChatMessage,
+      quotationChatMessage: result.quotationChatMessage,
+      nextStatus: q.status,
+      grandTotal: result.grandTotal,
+    });
+
+    if (result.notificationFailed && result.notificationRetryPayload) {
+      showQuotationNotificationRetryToast(
+        result.notificationRetryPayload,
+        "Quote sent, but the customer notification failed",
+        q,
+        { nextStatus: q.status, grandTotal: result.grandTotal }
       );
-
-      const res = await respondToQuotationAction({
-        quotationId: activeQuoteDialog.id,
-        adminSubtotal: subtotal,
-        adminShippingFee: quotePricingForm.shippingFee,
-        adminDiscount: quotePricingForm.discount,
-        adminGrandTotal: grandTotal,
-        adminNotes: quotePricingForm.notes,
-        estimatedDelivery: quotePricingForm.estimatedDelivery,
-        validUntilDays: quotePricingForm.validUntilDays,
-        itemPricings,
-      });
-
-      if (res.success) {
-        toast.success(`Quotation ${activeQuoteDialog.id} pricing submitted!`);
-        const nextStatus = activeQuoteDialog.status === "Accepted" ? "Accepted" : "Quoted";
-        const pricingMap = new Map(itemPricings.map((p: any) => [p.itemId, p]));
-        setQuotationsList((prev) =>
-          prev.map((q) =>
-            q.id === activeQuoteDialog.id
-              ? {
-                  ...q,
-                  status: nextStatus,
-                  items: (q.items || []).map((item: any) => {
-                    const match = pricingMap.get(item.id) as any;
-                    return match
-                      ? {
-                          ...item,
-                          adminUnitPrice: String(match.adminUnitPrice),
-                          adminSubtotal: String(match.adminSubtotal),
-                        }
-                      : item;
-                  }),
-                  adminSubtotal: String(subtotal),
-                  adminShippingFee: String(quotePricingForm.shippingFee),
-                  adminDiscount: String(quotePricingForm.discount),
-                  adminGrandTotal: String(grandTotal),
-                  adminNotes: quotePricingForm.notes,
-                  estimatedDelivery: quotePricingForm.estimatedDelivery || q.estimatedDelivery,
-                }
-              : q
-          )
-        );
-        setOrdersList((prev) =>
-          prev.map((o) =>
-            o.quotationId === activeQuoteDialog.id || o.id === activeQuoteDialog.id
-              ? {
-                  ...o,
-                  subtotal: String(subtotal),
-                  shippingFee: String(quotePricingForm.shippingFee),
-                  grandTotal: String(grandTotal),
-                  ...(quotePricingForm.estimatedDelivery
-                    ? { estimatedDelivery: quotePricingForm.estimatedDelivery }
-                    : {}),
-                }
-              : o
-          )
-        );
-        broadcastClientRealtime({
-          type: "entity_updated",
-          domain: "quotation",
-          entityId: activeQuoteDialog.id,
-          action: "quotation_priced",
-        });
-        setActiveQuoteDialog(null);
-        void onReload();
-      } else {
-        toast.error(res.error || "Failed to submit pricing response");
-      }
-    } finally {
-      setQuoteSubmitting(false);
+    } else {
+      toast.success(`Quotation ${q.id} pricing submitted!`);
     }
+
+    broadcastClientRealtime({
+      type: "entity_updated",
+      domain: "quotation",
+      entityId: q.id,
+      action: "quotation_priced",
+    });
+    setActiveQuoteDialog(null);
+    void onReload();
+  };
+
+  const handleModalQuoteDeclined = (result: AdminQuoteDeclinedResult) => {
+    const q = result.quotation;
+    setQuotationsList((prev) => prev.map((item) => (item.id === q.id ? { ...item, ...q } : item)));
+
+    if (result.cancelledOrders.length > 0) {
+      const cancelledById = new Map(result.cancelledOrders.map((o) => [o.id, o]));
+      setOrdersList((prev) =>
+        prev.map((o) => {
+          const matchedCancelled = cancelledById.get(o.id);
+          if (!matchedCancelled) return o;
+          return {
+            ...o,
+            status: matchedCancelled.status,
+            history: matchedCancelled.history ?? o.history,
+            updatedAt: matchedCancelled.updatedAt ?? o.updatedAt,
+          };
+        })
+      );
+      onLinkedOrdersCancelled?.(result.cancelledOrders);
+    }
+
+    if (result.orderChatMessages.length > 0) {
+      for (const entry of result.orderChatMessages) {
+        syncQuotationNotificationToThreads({
+          quote: q,
+          linkedOrderId: entry.orderId,
+          orderChatMessage: entry.message,
+          quotationChatMessage: result.quotationChatMessage,
+          nextStatus: "Cancelled",
+        });
+      }
+    } else if (result.quotationChatMessage) {
+      syncQuotationNotificationToThreads({
+        quote: q,
+        quotationChatMessage: result.quotationChatMessage,
+        nextStatus: "Declined",
+      });
+    }
+
+    if (result.notificationFailed && result.notificationRetryPayload) {
+      showQuotationNotificationRetryToast(
+        result.notificationRetryPayload,
+        "Quotation declined, but the customer notification failed",
+        q,
+        { nextStatus: "Declined" }
+      );
+    } else {
+      toast.success("Quotation declined.");
+    }
+
+    broadcastClientRealtime({
+      type: "entity_updated",
+      domain: "quotation",
+      entityId: q.id,
+      action: "quotation_declined",
+    });
+    for (const cancelled of result.cancelledOrders) {
+      broadcastClientRealtime({
+        type: "entity_updated",
+        domain: "order",
+        entityId: cancelled.id,
+        action: "order_cancelled",
+      });
+    }
+    void onReload();
   };
 
   const handleDeclineQuoteAdmin = (quotationId: string) => {
@@ -205,8 +351,13 @@ export function AdminQuotationsTab({
   };
 
   const executeDeclineQuoteAdmin = async (quotationId: string, reason: string) => {
+    if (decliningQuoteRef.current) return;
+    decliningQuoteRef.current = true;
     setDecliningQuoteId(quotationId);
     try {
+      const targetQuote =
+        quotationsList.find((q) => q.id === quotationId) ||
+        (activeQuoteDialog?.id === quotationId ? activeQuoteDialog : { id: quotationId });
       const trimmedReason = reason.trim();
       const res = await declineQuotationAction(quotationId, null, trimmedReason || null);
       const updatedQuote = (res as any)?.quotation;
@@ -216,6 +367,14 @@ export function AdminQuotationsTab({
         const cancelledOrders: any[] = Array.isArray((res as any).cancelledOrders)
           ? (res as any).cancelledOrders
           : [];
+        const orderChatMessages: Array<{ orderId: string; message: any }> = Array.isArray(
+          (res as any).orderChatMessages
+        )
+          ? (res as any).orderChatMessages
+          : [];
+        const quotationChatMessage = (res as any).quotationChatMessage || null;
+        const notificationFailed = Boolean((res as any).notificationFailed);
+        const retryPayload = (res as any).notificationRetryPayload || null;
 
         setQuotationsList((prev) =>
           prev.map((q) => (q.id === quotationId ? { ...q, ...updatedQuote } : q))
@@ -238,13 +397,42 @@ export function AdminQuotationsTab({
           onLinkedOrdersCancelled?.(cancelledOrders);
         }
 
+        if (orderChatMessages.length > 0) {
+          for (const entry of orderChatMessages) {
+            syncQuotationNotificationToThreads({
+              quote: { ...targetQuote, ...updatedQuote },
+              linkedOrderId: entry.orderId,
+              orderChatMessage: entry.message,
+              quotationChatMessage,
+              nextStatus: "Cancelled",
+            });
+          }
+        } else if (quotationChatMessage) {
+          syncQuotationNotificationToThreads({
+            quote: { ...targetQuote, ...updatedQuote },
+            quotationChatMessage,
+            nextStatus: "Declined",
+          });
+        }
+
         if (activeQuoteDialog?.id === quotationId) {
           setActiveQuoteDialog((prev: any) => (prev ? { ...prev, ...updatedQuote } : null));
           setQuoteDialogMode("view");
         }
         setConfirmDeclineQuoteId(null);
         setDeclineReason("");
-        toast.success("Quotation declined.");
+
+        if (notificationFailed && retryPayload) {
+          showQuotationNotificationRetryToast(
+            retryPayload,
+            "Quotation declined, but the customer notification failed",
+            { ...targetQuote, ...updatedQuote },
+            { nextStatus: "Declined" }
+          );
+        } else {
+          toast.success("Quotation declined.");
+        }
+
         broadcastClientRealtime({
           type: "entity_updated",
           domain: "quotation",
@@ -268,6 +456,7 @@ export function AdminQuotationsTab({
     } catch (err: any) {
       toast.error(err?.message || "Failed to decline quotation.");
     } finally {
+      decliningQuoteRef.current = false;
       setDecliningQuoteId(null);
     }
   };
@@ -551,391 +740,17 @@ export function AdminQuotationsTab({
         }
       />
 
-      {/* Modal: Price Quote / View Quotation */}
+      {/* Shared Role-Aware Modal: Price Quote / View Quotation */}
       {activeQuoteDialog && (
-        <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3 border-b pb-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-bold text-lg text-neutral-900">
-                    {quoteDialogMode === "view"
-                      ? `Quotation ${activeQuoteDialog.id}`
-                      : `Respond to Quotation ${activeQuoteDialog.id}`}
-                  </h3>
-                  <AdminStatusBadge status={activeQuoteDialog.status} compact />
-                </div>
-                <p className="text-xs text-neutral-500">
-                  Customer: {activeQuoteDialog.customerName || activeQuoteDialog.email} (
-                  {activeQuoteDialog.company || "Individual"})
-                  {activeQuoteDialog.email ? ` · ${activeQuoteDialog.email}` : ""}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={quoteSubmitting}
-                onClick={() => setActiveQuoteDialog(null)}
-                className="text-neutral-400 hover:text-neutral-600 font-bold text-lg disabled:opacity-40"
-              >
-                ✕
-              </button>
-            </div>
-
-            {quoteDialogMode === "view" ? (
-              <>
-                <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
-                    Line Items
-                  </h4>
-                  <div className="space-y-2">
-                    {(activeQuoteDialog.items || []).map((item: any) => {
-                      const unitPrice = Number(
-                        item.adminUnitPrice || item.estimatedUnitPrice || item.unitPrice || 0
-                      );
-                      const lineTotal = Number(
-                        item.adminSubtotal || unitPrice * (item.quantity || 1)
-                      );
-                      return (
-                        <div
-                          key={item.id}
-                          className="p-3 bg-neutral-50 rounded-lg border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="flex-1 min-w-0">
-                            <div className="font-bold text-neutral-900">{item.productName}</div>
-                            <div className="text-neutral-500">
-                              Qty:{" "}
-                              <span className="font-semibold text-neutral-800">
-                                {item.quantity}
-                              </span>{" "}
-                              | Event:{" "}
-                              <span className="font-semibold text-neutral-800">
-                                {formatEventType(item.eventType, item.eventTypeOther)}
-                              </span>
-                            </div>
-                            {item.printMethod && (
-                              <div className="text-[11px] text-neutral-400">
-                                Print: {item.printMethod} (
-                                {item.placement || item.printPlacement || "Chest"})
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-left sm:text-right shrink-0">
-                            <div className="font-semibold text-neutral-900 tabular-nums">
-                              {formatPHP(lineTotal)}
-                            </div>
-                            <div className="text-[11px] text-neutral-500 tabular-nums">
-                              {formatPHP(unitPrice)} / unit
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-neutral-50 p-3 rounded-lg border border-neutral-200">
-                  <div>
-                    <div className="text-neutral-500">Subtotal</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums mt-0.5">
-                      {formatPHP(
-                        activeQuoteDialog.adminSubtotal || activeQuoteDialog.estimatedTotal
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-neutral-500">Shipping Fee</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums mt-0.5">
-                      {formatPHP(activeQuoteDialog.adminShippingFee ?? 0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-neutral-500">Discount</div>
-                    <div className="font-semibold text-neutral-900 tabular-nums mt-0.5">
-                      {formatPHP(activeQuoteDialog.adminDiscount ?? 0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-neutral-500">
-                      {activeQuoteDialog.adminGrandTotal ? "Formal Quote" : "Estimated Total"}
-                    </div>
-                    <div className="font-bold text-neutral-900 tabular-nums mt-0.5">
-                      {formatPHP(
-                        activeQuoteDialog.adminGrandTotal || activeQuoteDialog.estimatedTotal
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {activeQuoteDialog.status === "Declined" &&
-                  (activeQuoteDialog.declinedAt ||
-                    activeQuoteDialog.declinedBy ||
-                    activeQuoteDialog.declineReason) && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-900 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 font-semibold">
-                        <span>Quotation Declined</span>
-                        {activeQuoteDialog.declinedAt && (
-                          <span className="font-normal text-red-700">
-                            on {formatDate(activeQuoteDialog.declinedAt)}
-                          </span>
-                        )}
-                        {activeQuoteDialog.declinedBy && (
-                          <span className="font-normal text-red-700">
-                            by {activeQuoteDialog.declinedBy}
-                          </span>
-                        )}
-                      </div>
-                      {activeQuoteDialog.declineReason && (
-                        <p className="text-red-800">
-                          <span className="font-semibold">Reason: </span>
-                          {activeQuoteDialog.declineReason}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                {(activeQuoteDialog.estimatedDelivery ||
-                  activeQuoteDialog.validUntil ||
-                  activeQuoteDialog.adminNotes ||
-                  activeQuoteDialog.revisionNotes) && (
-                  <div className="space-y-2 text-xs">
-                    <div className="flex flex-wrap gap-x-6 gap-y-1 text-neutral-600">
-                      {activeQuoteDialog.estimatedDelivery && (
-                        <span>
-                          Est. Delivery:{" "}
-                          <strong className="text-neutral-900">
-                            {activeQuoteDialog.estimatedDelivery}
-                          </strong>
-                        </span>
-                      )}
-                      {activeQuoteDialog.validUntil && (
-                        <span>
-                          Valid Until:{" "}
-                          <strong className="text-neutral-900">
-                            {formatDate(activeQuoteDialog.validUntil)}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-                    {activeQuoteDialog.adminNotes && (
-                      <div className="p-2.5 bg-neutral-50 border border-neutral-200 rounded text-neutral-700">
-                        <span className="font-semibold text-neutral-900">Admin Notes: </span>
-                        {activeQuoteDialog.adminNotes}
-                      </div>
-                    )}
-                    {activeQuoteDialog.revisionNotes && (
-                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-amber-900">
-                        <span className="font-semibold">Customer Revision Notes: </span>
-                        {activeQuoteDialog.revisionNotes}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-3 pt-3 border-t">
-                  <div>
-                    {activeQuoteDialog.status === "Quoted" && (
-                      <button
-                        type="button"
-                        disabled={decliningQuoteId === activeQuoteDialog.id}
-                        onClick={() => handleDeclineQuoteAdmin(activeQuoteDialog.id)}
-                        className="px-3 py-2 text-xs font-semibold text-destructive hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
-                      >
-                        Decline Quotation
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {activeQuoteDialog.status === "Quoted" && (
-                      <button
-                        type="button"
-                        onClick={() => setQuoteDialogMode("price")}
-                        className="px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm"
-                      >
-                        Edit Pricing
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setActiveQuoteDialog(null)}
-                      className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg"
-                    >
-                      Close
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                {quoteSubmitting && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span>Processing quotation update... Please wait.</span>
-                  </div>
-                )}
-
-                <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-neutral-700 uppercase tracking-wider">
-                    Line Items Pricing &amp; Customizations
-                  </h4>
-                  <div className="space-y-2">
-                    {(activeQuoteDialog.items || []).map((item: any) => (
-                      <div
-                        key={item.id}
-                        className="p-3 bg-neutral-50 rounded-lg border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="flex-1">
-                          <div className="font-bold text-neutral-900">{item.productName}</div>
-                          <div className="text-neutral-500">
-                            Qty:{" "}
-                            <span className="font-semibold text-neutral-800">
-                              {item.quantity}
-                            </span>{" "}
-                            | Event:{" "}
-                            <span className="font-semibold text-neutral-800">
-                              {formatEventType(item.eventType, item.eventTypeOther)}
-                            </span>
-                          </div>
-                          {item.printMethod && (
-                            <div className="text-[11px] text-neutral-400">
-                              Print: {item.printMethod} (
-                              {item.placement || item.printPlacement || "Chest"})
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <label className="text-neutral-600 font-medium">Unit Price (₱):</label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={
-                              quotePricingForm.itemPrices[item.id] ??
-                              item.adminUnitPrice ??
-                              item.estimatedUnitPrice ??
-                              item.unitPrice ??
-                              0
-                            }
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              setQuotePricingForm((prev) => ({
-                                ...prev,
-                                itemPrices: { ...prev.itemPrices, [item.id]: val },
-                              }));
-                            }}
-                            className="w-24 px-2 py-1 border border-neutral-300 rounded text-right font-mono font-semibold"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <label className="block text-neutral-600 font-medium mb-1">
-                      Shipping Fee (₱)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={quotePricingForm.shippingFee}
-                      onChange={(e) =>
-                        setQuotePricingForm((prev) => ({
-                          ...prev,
-                          shippingFee: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded text-sm font-semibold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-neutral-600 font-medium mb-1">Discount (₱)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={quotePricingForm.discount}
-                      onChange={(e) =>
-                        setQuotePricingForm((prev) => ({
-                          ...prev,
-                          discount: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded text-sm font-semibold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-neutral-600 font-medium mb-1">
-                      Quote Validity (Days)
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={quotePricingForm.validUntilDays}
-                      onChange={(e) =>
-                        setQuotePricingForm((prev) => ({
-                          ...prev,
-                          validUntilDays: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded text-sm font-semibold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-neutral-600 font-medium mb-1">Delivery Date</label>
-                    <input
-                      type="date"
-                      value={quotePricingForm.estimatedDelivery}
-                      onChange={(e) =>
-                        setQuotePricingForm((prev) => ({
-                          ...prev,
-                          estimatedDelivery: e.target.value,
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded text-sm font-semibold"
-                    />
-                  </div>
-                </div>
-
-                <div className="text-xs">
-                  <label className="block text-neutral-600 font-medium mb-1">
-                    Notes for Customer
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={quotePricingForm.notes}
-                    onChange={(e) =>
-                      setQuotePricingForm((prev) => ({ ...prev, notes: e.target.value }))
-                    }
-                    className="w-full p-2 border border-neutral-300 rounded text-xs focus:ring-2 focus:ring-neutral-900"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-3 border-t">
-                  <button
-                    type="button"
-                    disabled={quoteSubmitting}
-                    onClick={() => setActiveQuoteDialog(null)}
-                    className="px-4 py-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-100 rounded-lg disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={quoteSubmitting}
-                    onClick={handleSaveQuotePricing}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-lg shadow-sm disabled:opacity-60"
-                  >
-                    {quoteSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    {quoteSubmitting ? "Processing..." : "Send Formal Price Quote"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <QuotationDetailModal
+          role="admin"
+          quotationId={activeQuoteDialog.id}
+          initialQuote={activeQuoteDialog}
+          initialMode={quoteDialogMode}
+          onClose={() => setActiveQuoteDialog(null)}
+          onAdminQuotePriced={handleModalQuotePriced}
+          onAdminQuoteDeclined={handleModalQuoteDeclined}
+        />
       )}
 
       {/* Modal: Confirm Decline Quotation */}
