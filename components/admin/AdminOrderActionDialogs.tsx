@@ -116,7 +116,7 @@ export function AdminPaymentVerifyDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl w-[92vw] max-w-[800px] p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto overflow-x-hidden">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h3 className="font-bold text-lg text-neutral-900">Verify Payment — {order.id}</h3>
@@ -475,7 +475,7 @@ export function AdminOrderTimelineDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl w-[92vw] max-w-[800px] p-4 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto overflow-x-hidden">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h3 className="font-bold text-lg text-neutral-900">Update Order {order.id}</h3>
@@ -498,7 +498,7 @@ export function AdminOrderTimelineDialog({
           </div>
         )}
 
-        <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 px-3 py-2">
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50/60 px-3 py-2 overflow-hidden">
           <StatusStepper
             currentStatus={form.status || order.status}
             entityKind="order"

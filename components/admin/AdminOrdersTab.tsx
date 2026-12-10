@@ -1167,7 +1167,7 @@ export function AdminOrdersTab({
                       {isExpanded && (
                         <tr className="bg-neutral-50/70">
                           <td colSpan={5} className="px-5 py-4 space-y-4">
-                            <div className="rounded-lg border border-neutral-200 bg-white px-4 py-2">
+                            <div className="rounded-lg border border-neutral-200 bg-white px-4 py-2 overflow-hidden">
                               <StatusStepper
                                 currentStatus={o.status}
                                 entityKind="order"
