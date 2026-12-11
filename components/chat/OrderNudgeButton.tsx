@@ -12,6 +12,8 @@ interface OrderNudgeButtonProps {
   messages: Array<{ senderRole: string; body: string; createdAt: string | Date }>;
   otherPartyLabel?: string;
   onNudged?: (message: any) => void;
+  /** Extra classes, e.g. to enlarge the tap target. */
+  className?: string;
 }
 
 export function OrderNudgeButton({
@@ -21,6 +23,7 @@ export function OrderNudgeButton({
   messages,
   otherPartyLabel,
   onNudged,
+  className = "",
 }: OrderNudgeButtonProps) {
   const [nudging, setNudging] = useState(false);
 
@@ -69,7 +72,7 @@ export function OrderNudgeButton({
           : "Nudge limit reached (3 every 3 hours)"
       }
       aria-label="Send nudge reminder"
-      className="p-2 rounded-lg text-neutral-900 hover:bg-neutral-100 disabled:opacity-35 transition-colors shrink-0"
+      className={`p-2 rounded-lg text-neutral-900 hover:bg-neutral-100 disabled:opacity-35 transition-colors shrink-0 ${className}`}
     >
       {nudging ? (
         <Loader2 className="w-4 h-4 animate-spin text-neutral-900" />

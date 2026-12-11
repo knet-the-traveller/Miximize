@@ -1,8 +1,9 @@
 "use client";
 
 import { getQuotationMessagesAction, sendQuotationMessageAction } from "@/lib/actions/quotations";
-import { EntityChat } from "@/components/chat/EntityChat";
+import { FloatingChat } from "@/components/chat/FloatingChat";
 
+/** Chat for a quotation, shown as a floating button that opens a slide-out panel. */
 export function QuotationChat({
   quotationId,
   accessToken,
@@ -13,14 +14,13 @@ export function QuotationChat({
   onQuotationUpdated?: () => void;
 }) {
   return (
-    <EntityChat
+    <FloatingChat
       kind="quotation"
       entityId={quotationId}
       accessToken={accessToken}
-      title="Chat with Miximize Marketing"
-      subtitle="Ask about pricing, artwork, or delivery. You can send images here and our team will reply."
-      emptyText="No messages yet. Start the conversation or send an image below."
-      sectionClassName="mb-8 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-6 shadow-sm space-y-4"
+      title="Miximize Marketing"
+      subtitle={`Quotation ${quotationId}`}
+      emptyText="No messages yet. Ask about pricing, artwork, or delivery, or send an image, and our team will reply here."
       logLabel="QuotationChat"
       loadMessages={getQuotationMessagesAction}
       sendMessage={sendQuotationMessageAction}

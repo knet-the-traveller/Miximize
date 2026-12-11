@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { BodyPortal } from "@/components/chat/BodyPortal";
 import type { ChatAttachment } from "@/lib/db/schema";
 
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -56,6 +57,14 @@ interface ChatThreadPanelProps {
   emptyText?: string;
   placeholder?: string;
   maxListHeightClass?: string;
+  /**
+   * "inline" (default): a stacked block with a height-limited message list.
+   * "fill": fills its parent's height. The message list scrolls on its own and the composer
+   * stays pinned at the bottom. Used by the chat drawer.
+   */
+  layout?: "inline" | "fill";
+  /** Changing this value scrolls the message list to the newest message (e.g. when the drawer opens). */
+  scrollKey?: unknown;
   onOpenQuotation?: (quotationId: string, accessToken?: string | null) => void;
   onSendMessage: (
     body: string,
@@ -79,9 +88,14 @@ export function ChatThreadPanel({
   emptyText = "No messages yet. Send a message or image below.",
   placeholder = "Write a message…",
   maxListHeightClass = "max-h-72",
+  layout = "inline",
+  scrollKey,
   onOpenQuotation,
   onSendMessage,
 }: ChatThreadPanelProps) {
+  const fill = layout === "fill";
+  const [composerFocused, setComposerFocused] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [body, setBody] = useState("");
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [sending, setSending] = useState(false);
@@ -107,7 +121,15 @@ export function ChatThreadPanel({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages.length, entityId]);
+  }, [messages.length, entityId, scrollKey, loading]);
+
+  // In the drawer the text box grows with what is typed (up to a limit), then scrolls.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!fill || !el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [body, fill]);
 
   useEffect(() => {
     if (!lightboxUrl) return;
@@ -253,10 +275,15 @@ export function ChatThreadPanel({
   };
 
   return (
-    <div className="space-y-3">
+    <div className={fill ? "flex h-full min-h-0 flex-col" : "space-y-3"}>
       {/* Pinned Reference Images Bar */}
       {referenceImages.length > 0 && (
-        <div className="rounded-xl border border-neutral-900 bg-white p-2.5">
+        <div
+          className={`rounded-xl border border-neutral-900 bg-white p-2.5 ${
+            // In the drawer, hide it on phones while typing so the keyboard leaves room for messages.
+            fill ? `mx-3 mt-3 mb-1 shrink-0 ${composerFocused ? "max-sm:hidden" : ""}` : ""
+          }`}
+        >
           <button
             type="button"
             onClick={() => setRefsExpanded((v) => !v)}
@@ -276,7 +303,7 @@ export function ChatThreadPanel({
           </button>
 
           {refsExpanded && (
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className={`mt-2 flex gap-2 ${fill ? "overflow-x-auto pb-1" : "flex-wrap"}`}>
               {referenceImages.map((img, idx) => (
                 <button
                   key={`${img.url}-${idx}`}
@@ -308,7 +335,11 @@ export function ChatThreadPanel({
       {/* Messages Feed */}
       <div
         ref={scrollRef}
-        className={`min-h-28 ${maxListHeightClass} overflow-y-auto p-3 space-y-3`}
+        className={
+          fill
+            ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 space-y-3"
+            : `min-h-28 ${maxListHeightClass} overflow-y-auto p-3 space-y-3`
+        }
       >
         {loading ? (
           <p className="text-xs text-neutral-400 text-center py-6">Loading conversation…</p>
@@ -479,6 +510,14 @@ export function ChatThreadPanel({
         )}
       </div>
 
+      {/* Previews + composer. In the drawer this block is pinned to the bottom edge. */}
+      <div
+        className={
+          fill
+            ? "shrink-0 space-y-2 border-t border-neutral-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            : "space-y-3"
+        }
+      >
       {/* Pending Upload Previews */}
       {pending.length > 0 && (
         <div className="flex flex-wrap gap-2 px-1">
@@ -511,7 +550,10 @@ export function ChatThreadPanel({
       )}
 
       {/* Composer */}
-      <form onSubmit={handleFormSubmit} className="flex gap-2 items-center">
+      <form
+        onSubmit={handleFormSubmit}
+        className={fill ? "flex items-end gap-2" : "flex gap-2 items-center"}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -526,14 +568,19 @@ export function ChatThreadPanel({
           disabled={sending || pending.length >= MAX_ATTACHMENTS_PER_MSG}
           title="Attach image (PNG, JPG, WEBP, GIF · max 5 MB)"
           aria-label="Attach image"
-          className="h-10 w-10 shrink-0 rounded-lg hover:bg-neutral-100 disabled:opacity-50 text-neutral-600 flex items-center justify-center transition"
+          className={`${
+            fill ? "h-11 w-11" : "h-10 w-10"
+          } shrink-0 rounded-lg hover:bg-neutral-100 disabled:opacity-50 text-neutral-600 flex items-center justify-center transition`}
         >
           <ImagePlus className="w-6 h-6" />
         </button>
 
         <textarea
+          ref={textareaRef}
           value={body}
           onChange={(e) => setBody(e.target.value)}
+          onFocus={() => setComposerFocused(true)}
+          onBlur={() => setComposerFocused(false)}
           onPaste={handlePaste}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -544,23 +591,35 @@ export function ChatThreadPanel({
           rows={1}
           maxLength={2000}
           placeholder={placeholder}
-          className="flex-1 h-10 min-h-10 max-h-28 resize-y rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900"
+          className={
+            fill
+              ? // 16px text on phones stops iOS from zooming the page when the box is focused.
+                "min-w-0 flex-1 h-11 min-h-11 max-h-32 resize-none rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base leading-snug sm:text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+              : "flex-1 h-10 min-h-10 max-h-28 resize-y rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900"
+          }
         />
 
         <button
           type="submit"
           disabled={!canSend}
           aria-label="Send message"
-          className="h-10 w-10 shrink-0 rounded-lg hover:bg-neutral-100 text-neutral-700 inline-flex items-center justify-center disabled:opacity-40 transition"
+          className={
+            fill
+              ? "h-11 w-11 shrink-0 rounded-lg bg-neutral-900 text-white inline-flex items-center justify-center transition-colors hover:bg-accent disabled:bg-neutral-200 disabled:text-neutral-400"
+              : "h-10 w-10 shrink-0 rounded-lg hover:bg-neutral-100 text-neutral-700 inline-flex items-center justify-center disabled:opacity-40 transition"
+          }
         >
-          <Send className="w-6 h-6" />
+          <Send className={fill ? "w-5 h-5" : "w-6 h-6"} />
         </button>
       </form>
+      </div>
 
-      {/* Lightbox Modal */}
+      {/* Lightbox Modal (rendered under <body> so it fills the screen even inside the drawer) */}
       {lightboxUrl && (
+        <BodyPortal>
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          data-chat-lightbox
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setLightboxUrl(null)}
         >
           <div
@@ -585,6 +644,7 @@ export function ChatThreadPanel({
             )}
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

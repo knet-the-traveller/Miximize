@@ -84,11 +84,11 @@ interface LinkedQuotationSummary {
 const QUOTATION_STATUS_BANNERS: Record<string, { title: string; body: string }> = {
   Submitted: {
     title: "Quotation Review",
-    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat below as soon as it's ready. Feel free to negotiate specs or share reference files in the chat below.",
+    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat as soon as it's ready. Feel free to negotiate specs or share reference files in the chat (the orange button at the bottom right).",
   },
   "Under Review": {
     title: "Quotation Review",
-    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat below as soon as it's ready. Feel free to negotiate specs or share reference files in the chat below.",
+    body: "Our team is reviewing your quotation request and specifications. Your formal price quote will appear here and in the chat as soon as it's ready. Feel free to negotiate specs or share reference files in the chat (the orange button at the bottom right).",
   },
   Quoted: {
     title: "Your Price Quote Is Ready",
@@ -96,11 +96,11 @@ const QUOTATION_STATUS_BANNERS: Record<string, { title: string; body: string }> 
   },
   "Revision Requested": {
     title: "Revision in Progress",
-    body: "We received your revision request and our team is preparing an updated price quote. Feel free to share any additional details in the chat below.",
+    body: "We received your revision request and our team is preparing an updated price quote. Feel free to share any additional details in the chat (the orange button at the bottom right).",
   },
   Expired: {
     title: "Your Price Quote Has Expired",
-    body: "This formal price quote has expired. Click View Quotation below to view it or message us in the chat below to request a refreshed quote.",
+    body: "This formal price quote has expired. Click View Quotation below to view it or message us in the chat (the orange button at the bottom right) to request a refreshed quote.",
   },
 };
 
@@ -503,10 +503,10 @@ export default function OrderDetailPage() {
         title: "Agreement & Purchase Order Review",
         body:
           (order.payments || []).length > 0
-            ? "Our team is reviewing your order details and verifying your uploaded payment receipt. Feel free to send any questions or mockup notes in the chat below."
+            ? "Our team is reviewing your order details and verifying your uploaded payment receipt. Feel free to send any questions or mockup notes in the chat (the orange button at the bottom right)."
             : order.paymentArrangement?.method === "Cash on Delivery"
             ? "Our team is reviewing your Cash on Delivery order before queuing production. Feel free to chat with us below."
-            : "Our team is reviewing your order details and specifications. QR payment instructions will unlock here as soon as your order is approved. Feel free to negotiate specs or share reference files in the chat below.",
+            : "Our team is reviewing your order details and specifications. QR payment instructions will unlock here as soon as your order is approved. Feel free to negotiate specs or share reference files in the chat (the orange button at the bottom right).",
       }
     : null;
   const canConfirmAndReview = order.status === "Delivery" && !submittedReview;
@@ -850,17 +850,15 @@ export default function OrderDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-8">
-        {/* Order Chat (7 cols — left on desktop, top on mobile) */}
-        <div className="lg:col-span-7">
-          <OrderChat
-            orderId={order.id}
-            accessToken={accessToken || order.accessToken}
-            onOrderUpdated={scheduleSilentOrderRefresh}
-          />
-        </div>
+        {/* Order chat: a floating button that opens a slide-out panel (rendered into <body>) */}
+        <OrderChat
+          orderId={order.id}
+          accessToken={accessToken || order.accessToken}
+          onOrderUpdated={scheduleSilentOrderRefresh}
+        />
 
-        {/* Production Status History Log (5 cols — right on desktop, below chat on mobile) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm space-y-4">
+        {/* Production status history log */}
+        <div className="lg:col-span-12 bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-neutral-900 uppercase tracking-wider flex items-center gap-2">
             <Clock className="w-4 h-4 text-primary" />
             Timeline History

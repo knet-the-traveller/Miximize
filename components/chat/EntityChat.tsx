@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MessageCircle } from "lucide-react";
 import { toast } from "sonner";
+import { BodyPortal } from "@/components/chat/BodyPortal";
 import { ChatThreadPanel } from "@/components/chat/ChatThreadPanel";
 import { OrderNudgeButton } from "@/components/chat/OrderNudgeButton";
 import {
@@ -10,6 +11,7 @@ import {
   type BuyerQuoteActionResult,
 } from "@/components/quotations/QuotationDetailModal";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
+import { brandMark } from "@/lib/constants/catalog";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import type { ChatAttachment } from "@/lib/db/schema";
 
@@ -45,6 +47,16 @@ export interface EntityChatProps {
     error?: string;
   }>;
   onEntityUpdated?: () => void;
+  /** "section" (default) is the original embedded card. "drawer" fills the chat drawer. */
+  variant?: "section" | "drawer";
+  /** Drawer only: control shown before the title (the back arrow on phones). */
+  headerLeading?: ReactNode;
+  /** Drawer only: control shown at the end of the header (the close button). */
+  headerAction?: ReactNode;
+  /** Drawer only: change this to scroll to the newest message (e.g. when the drawer opens). */
+  scrollKey?: unknown;
+  /** Called whenever the message list or its loading state changes. */
+  onMessagesChange?: (messages: any[], loading: boolean) => void;
 }
 
 export function EntityChat({
@@ -59,6 +71,11 @@ export function EntityChat({
   loadMessages,
   sendMessage,
   onEntityUpdated,
+  variant = "section",
+  headerLeading,
+  headerAction,
+  scrollKey,
+  onMessagesChange,
 }: EntityChatProps) {
   const [messages, setMessages] = useState<any[]>([]);
   const [referenceImages, setReferenceImages] = useState<ChatAttachment[]>([]);
@@ -75,6 +92,14 @@ export function EntityChat({
   useEffect(() => {
     onEntityUpdatedRef.current = onEntityUpdated;
   }, [onEntityUpdated]);
+
+  const onMessagesChangeRef = useRef(onMessagesChange);
+  useEffect(() => {
+    onMessagesChangeRef.current = onMessagesChange;
+  }, [onMessagesChange]);
+  useEffect(() => {
+    onMessagesChangeRef.current?.(messages, loading);
+  }, [messages, loading]);
 
   const loadInitial = useCallback(async () => {
     const result = await loadMessages(entityId, accessToken);
@@ -233,6 +258,94 @@ export function EntityChat({
     [kind, entityId, openQuoteModal?.quotationId]
   );
 
+  const handleOpenQuotation = (qId: string, token?: string | null) =>
+    setOpenQuoteModal({
+      quotationId: qId,
+      token: token || accessToken || null,
+    });
+
+  const nudgeButton =
+    kind === "order" ? (
+      <OrderNudgeButton
+        orderId={entityId}
+        viewerRole="customer"
+        accessToken={accessToken}
+        messages={messages}
+        otherPartyLabel="Miximize Marketing team"
+        className={
+          variant === "drawer" ? "flex h-11 w-11 items-center justify-center sm:h-10 sm:w-10" : ""
+        }
+        onNudged={(created) =>
+          setMessages((current) =>
+            current.some((m) => m.id === created.id) ? current : [...current, created]
+          )
+        }
+      />
+    ) : null;
+
+  // The quotation viewer is portaled to <body> so it covers the whole screen, even when this
+  // chat is inside the sliding drawer.
+  const quotationModal = openQuoteModal ? (
+    <BodyPortal>
+      <QuotationDetailModal
+        role="customer"
+        quotationId={openQuoteModal.quotationId}
+        accessToken={openQuoteModal.token}
+        onClose={() => setOpenQuoteModal(null)}
+        onBuyerActionSuccess={handleBuyerQuoteActionSuccess}
+      />
+    </BodyPortal>
+  ) : null;
+
+  if (variant === "drawer") {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-white">
+        <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-4">
+          {headerLeading}
+          <img
+            src={brandMark(80)}
+            alt=""
+            width={40}
+            height={40}
+            className="h-10 w-10 shrink-0 object-cover"
+          />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-serif text-lg font-semibold leading-tight text-neutral-900">
+              {title}
+            </h2>
+            <p className="truncate text-[11px] text-neutral-500">{subtitle}</p>
+          </div>
+          {nudgeButton}
+          {headerAction}
+        </header>
+
+        {closedError ? (
+          <p className="m-4 border border-accent border-l-4 bg-white p-4 text-xs text-neutral-900">
+            {closedError}
+          </p>
+        ) : (
+          <ChatThreadPanel
+            kind={kind}
+            entityId={entityId}
+            accessToken={accessToken}
+            viewerRole="customer"
+            otherPartyLabel="Miximize Marketing team"
+            messages={messages}
+            referenceImages={referenceImages}
+            loading={loading}
+            emptyText={emptyText}
+            layout="fill"
+            scrollKey={scrollKey}
+            onOpenQuotation={handleOpenQuotation}
+            onSendMessage={handleSend}
+          />
+        )}
+
+        {quotationModal}
+      </div>
+    );
+  }
+
   if (closedError) {
     return (
       <section className="bg-white rounded-2xl border border-accent border-l-4 p-6 text-xs text-neutral-900">
@@ -253,20 +366,7 @@ export function EntityChat({
             <p className="text-xs text-neutral-500 mt-0.5">{subtitle}</p>
           </div>
         </div>
-        {kind === "order" && (
-          <OrderNudgeButton
-            orderId={entityId}
-            viewerRole="customer"
-            accessToken={accessToken}
-            messages={messages}
-            otherPartyLabel="Miximize Marketing team"
-            onNudged={(created) =>
-              setMessages((current) =>
-                current.some((m) => m.id === created.id) ? current : [...current, created]
-              )
-            }
-          />
-        )}
+        {nudgeButton}
       </div>
 
       <ChatThreadPanel
@@ -279,24 +379,11 @@ export function EntityChat({
         referenceImages={referenceImages}
         loading={loading}
         emptyText={emptyText}
-        onOpenQuotation={(qId, token) =>
-          setOpenQuoteModal({
-            quotationId: qId,
-            token: token || accessToken || null,
-          })
-        }
+        onOpenQuotation={handleOpenQuotation}
         onSendMessage={handleSend}
       />
 
-      {openQuoteModal && (
-        <QuotationDetailModal
-          role="customer"
-          quotationId={openQuoteModal.quotationId}
-          accessToken={openQuoteModal.token}
-          onClose={() => setOpenQuoteModal(null)}
-          onBuyerActionSuccess={handleBuyerQuoteActionSuccess}
-        />
-      )}
+      {quotationModal}
     </section>
   );
 }
