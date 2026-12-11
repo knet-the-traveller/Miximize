@@ -117,7 +117,7 @@ export function AssistantWidget() {
                       : "bg-white text-neutral-800 border shadow-sm rounded-bl-none"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  <p className="whitespace-pre-wrap">{m.text.replace(/\*\*/g, "")}</p>
                 </div>
 
                 {/* Product recommendations cards if any */}

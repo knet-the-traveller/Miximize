@@ -210,7 +210,9 @@ export function findBestFaqMatch(message: string, faqsList: any[]): { faq: any; 
         matchCount += 1.5;
       } else {
         for (const ft of allFaqTokens) {
-          if (ft.includes(token) || token.includes(ft)) {
+          // Partial matches only for words of 4+ letters, so short words
+          // like "hi" don't match inside "shipping".
+          if (token.length >= 4 && ft.length >= 4 && (ft.includes(token) || token.includes(ft))) {
             matchCount += 0.8;
             break;
           }

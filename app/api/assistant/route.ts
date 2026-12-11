@@ -20,6 +20,15 @@ export async function POST(req: Request) {
 
     const trimmed = message.trim().slice(0, 500);
 
+    // 0. Greetings: reply with a friendly intro instead of a random FAQ
+    if (/^(hi|hello|hey|yo|good (morning|afternoon|evening)|kumusta|musta|hola)\b[\s!.?]*$/i.test(trimmed)) {
+      return NextResponse.json({
+        reply:
+          "Hi! I'm the Miximize Marketing Assistant. I can recommend giveaways for your budget and event, or answer questions about MOQ, logo printing, payment, lead times and shipping. What do you need?",
+        recommendations: [],
+      });
+    }
+
     // 1. Check if user is asking for recommendations (mentions quantity, budget, or event)
     const parsed = parseUserQuery(trimmed);
 
@@ -69,9 +78,9 @@ export async function POST(req: Request) {
         reply += `:\n\n`;
 
         recommendations.forEach((rec, idx) => {
-          reply += `${idx + 1}. **${rec.name}** — ₱${rec.unitPrice}/pc (Est. ₱${rec.subtotal.toLocaleString()})\n`;
+          reply += `${idx + 1}. ${rec.name} — ₱${rec.unitPrice}/pc (Est. ₱${rec.subtotal.toLocaleString()})\n`;
           if (rec.reasons?.length > 0) {
-            reply += `   • ${rec.reasons.join(" • ")}\n`;
+            reply += rec.reasons.map((r: string) => `   • ${r}\n`).join("");
           }
         });
 
