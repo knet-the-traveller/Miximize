@@ -140,9 +140,10 @@ export default function RequestsPage() {
   return (
     <main className="container mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-8">
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end">
+      <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-5 sm:flex-row sm:items-end">
         <div>
-          <p className="mt-2 text-sm text-neutral-600">
+          <h1 className="type-h2 text-neutral-900">My Requests</h1>
+          <p className="type-body text-neutral-600 mt-2 max-w-2xl">
             Requests placed from this browser appear below automatically. On another device, unlock with your Email Access Code.
           </p>
         </div>
@@ -159,8 +160,14 @@ export default function RequestsPage() {
           <span>Unlock Request via Email Access Code</span>
         </div>
         <p className="text-xs text-neutral-600">
-          Enter the email address used at checkout to receive a 6-digit verification code and unlock your orders.
+          Enter the email address you used when placing your order to receive a 6-digit verification code and access your requests.
         </p>
+        <div className="flex items-start gap-2.5 border border-neutral-200 border-l-4 border-l-accent bg-neutral-50 px-3.5 py-3">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          <p className="text-xs font-semibold leading-relaxed text-neutral-900">
+            Only email addresses associated with an existing order or request can be used.
+          </p>
+        </div>
 
         {otpStep === "request" ? (
           <form onSubmit={handleSendOtp} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
