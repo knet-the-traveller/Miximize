@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { Upload, X } from "lucide-react";
 import { toast } from "sonner";
-import { Label } from "@/components/ui/label";
+import { FieldLabel } from "@/components/products/FieldLabel";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 
 export interface ReferenceImageItem {
@@ -118,18 +118,18 @@ export function ReferenceImagesUploader({
   };
 
   return (
-    <div className="space-y-2.5 pt-1">
-      <div className="flex items-center justify-between">
-        <Label
-          htmlFor="refUpload"
-          className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-        >
-          Reference Images / Logo (Up to 3 images) *
-        </Label>
-        <span className="text-[11px] text-neutral-500">
+    <div className="space-y-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <FieldLabel htmlFor="refUpload" required>
+          Logo / Reference Images
+        </FieldLabel>
+        <span className="shrink-0 text-[11px] text-neutral-500">
           {images.filter((img) => !img.uploading).length} / 3 uploaded
         </span>
       </div>
+      <p className="text-[11px] text-neutral-500">
+        Upload your logo or design inspiration. At least 1 image is needed, up to 3.
+      </p>
 
       {images.length > 0 && (
         <div className="grid grid-cols-3 gap-3">

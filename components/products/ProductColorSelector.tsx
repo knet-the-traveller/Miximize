@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Palette } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FieldLabel } from "@/components/products/FieldLabel";
 
 export interface ProductColorOption {
   name: string;
@@ -70,9 +70,12 @@ export function ProductColorSelector({
 
   return (
     <div className="space-y-2.5">
-      <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
-        Color: <span className="text-accent">{selectedColor || "Not specified"}</span>
-      </Label>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <FieldLabel required>Color</FieldLabel>
+        <span className="text-xs font-semibold text-accent" aria-live="polite">
+          {selectedColor || "Not specified"}
+        </span>
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {colors.map((c) => {
@@ -137,13 +140,14 @@ export function ProductColorSelector({
               type="text"
               value={customName}
               onChange={(e) => handleCustomNameChange(e.target.value)}
-              placeholder="Type color name or Pantone/PMS code (e.g. Sage Green, PMS 286)"
+              placeholder="Color name or Pantone code (optional)"
+              aria-label="Color name or Pantone code (optional)"
               maxLength={60}
               className="text-xs h-9 bg-white border-neutral-300 flex-1"
             />
           </div>
           <p className="text-[11px] text-neutral-500">
-            Pick a shade or type your preferred color name / Pantone code.
+            Pick a shade. Adding a color name or Pantone code is optional but helps us match it.
           </p>
         </div>
       )}

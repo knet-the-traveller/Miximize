@@ -41,8 +41,8 @@ export function Navbar() {
   const navLinks = [
     { href: "/", label: "Home", icon: Home },
     { href: "/products", label: "Products", icon: Package },
-    { href: "/requests", label: "My Requests", icon: Boxes },
     { href: "/faq", label: "FAQs", icon: CircleHelp },
+    { href: "/requests", label: "My Requests", icon: Boxes },
   ];
 
   return (

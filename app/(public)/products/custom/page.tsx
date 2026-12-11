@@ -8,14 +8,15 @@ import { toast } from "sonner";
 import { useBasket } from "@/context/basket-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ReferenceImagesUploader,
   type ReferenceImageItem,
 } from "@/components/products/ReferenceImagesUploader";
 import { ProductColorSelector } from "@/components/products/ProductColorSelector";
-import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
+import { QuantityField } from "@/components/products/QuantityField";
+import { FieldLabel } from "@/components/products/FieldLabel";
+import { FormSection } from "@/components/products/FormSection";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 import {
   EVENT_OPTIONS,
@@ -257,23 +258,30 @@ function CustomProductContent() {
             </p>
           </div>
 
-          <form onSubmit={handleAddToBasket} className="space-y-6">
+          <form onSubmit={handleAddToBasket} className="space-y-5">
+            <p className="text-[11px] text-neutral-500">
+              <span aria-hidden="true" className="font-bold text-destructive">
+                *
+              </span>{" "}
+              Required field
+            </p>
+
             {formError && (
-              <div className="p-3 text-xs bg-white text-destructive border border-destructive rounded-md flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3 text-xs bg-white text-destructive border border-destructive rounded-md flex items-start gap-2"
+              >
                 <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
                 <span>{formError}</span>
               </div>
             )}
 
-            {/* 1. Product Description (First field!) */}
-            <div className="p-5 bg-white border border-neutral-200 space-y-4">
+            {/* Step 1: what the customer wants */}
+            <FormSection step={1} title="Describe your product">
               <div className="space-y-1.5">
-                <Label
-                  htmlFor="customDescription"
-                  className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-                >
-                  Product Description / Item Name *
-                </Label>
+                <FieldLabel htmlFor="customDescription" required>
+                  Product Description / Item Name
+                </FieldLabel>
                 <Input
                   id="customDescription"
                   placeholder="e.g., 1L insulated water bottle, Laptop sleeve 14-inch, Custom gift box"
@@ -289,12 +297,9 @@ function CustomProductContent() {
               </div>
 
               <div className="space-y-1.5">
-                <Label
-                  htmlFor="customSpecs"
-                  className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-700"
-                >
-                  Material / Dimensions / Print Preferences (Optional)
-                </Label>
+                <FieldLabel htmlFor="customSpecs" optional>
+                  Material / Dimensions / Print Preferences
+                </FieldLabel>
                 <Input
                   id="customSpecs"
                   placeholder="e.g., Matte stainless steel, laser engraved logo on front, gift box packaging"
@@ -304,100 +309,89 @@ function CustomProductContent() {
                   className="text-xs h-9 bg-white border-neutral-200"
                 />
               </div>
-            </div>
 
-            {/* 2. Quantity */}
-            <div className="p-5 bg-white border border-neutral-200 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="customQuantity"
-                    className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-                  >
-                    Order Quantity (Min: 1 – Max: {MAX_ORDER_QUANTITY.toLocaleString()} pcs) *
-                  </Label>
-                  <p className="text-[11px] text-neutral-600">
-                    Pricing is quoted by our team based on your specs and volume.
-                  </p>
-                </div>
-                <div className="w-32">
-                  <ProductQuantityInput
-                    id="customQuantity"
-                    value={quantity}
-                    minQty={1}
-                    onChange={setQuantity}
-                  />
-                </div>
+              <div className="border-t border-neutral-200 pt-5">
+                <QuantityField
+                  id="customQuantity"
+                  value={quantity}
+                  minQty={1}
+                  maxQty={MAX_ORDER_QUANTITY}
+                  onChange={setQuantity}
+                />
               </div>
 
-              <div className="pt-3 border-t border-neutral-200 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
-                    Unit Price
-                  </span>
-                  <span className="text-sm font-bold text-neutral-900">
-                    For Admin Quote
-                  </span>
+              <div className="border-t border-neutral-200 pt-4 space-y-2">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
+                      Unit Price
+                    </span>
+                    <span className="text-sm font-bold text-neutral-900">For Admin Quote</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
+                      Estimated Subtotal
+                    </span>
+                    <span className="font-serif text-xl font-semibold text-accent">
+                      Quoted Upon Review
+                    </span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
-                    Estimated Subtotal
-                  </span>
-                  <span className="font-serif text-xl font-semibold text-accent">
-                    Quoted Upon Review
-                  </span>
-                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Pricing is quoted by our team based on your specs and volume.
+                </p>
               </div>
-            </div>
 
-            {/* 3. Color Selection (with Text Input + Color Picker) */}
-            <ProductColorSelector
-              selectedColor={selectedColor}
-              selectedColorHex={selectedColorHex}
-              defaultCustomOpen={true}
-              onSelectColor={(name, hex) => {
-                setSelectedColor(name);
-                setSelectedColorHex(hex);
-              }}
-            />
+              <div className="border-t border-neutral-200 pt-5">
+                <ProductColorSelector
+                  selectedColor={selectedColor}
+                  selectedColorHex={selectedColorHex}
+                  defaultCustomOpen={true}
+                  onSelectColor={(name, hex) => {
+                    setSelectedColor(name);
+                    setSelectedColorHex(hex);
+                  }}
+                />
+              </div>
+            </FormSection>
 
-            {/* 4. Reference Images & Logo Upload */}
-            <ReferenceImagesUploader
-              images={referenceImages}
-              setImages={setReferenceImages}
-              uploadError={uploadError}
-              setUploadError={setUploadError}
-            />
-
-            {/* 5. Intended Corporate Event */}
-            <ProductEventFields
-              eventType={eventType}
-              eventTypeOther={eventTypeOther}
-              eventTypeOtherError={eventTypeOtherError}
-              otherInputRef={otherInputRef}
-              onEventTypeChange={handleEventTypeChange}
-              onEventTypeOtherChange={(val) => {
-                setEventTypeOther(val);
-                if (eventTypeOtherError) setEventTypeOtherError(null);
-              }}
-            />
-
-            {/* 6. Design Notes */}
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="designNotes"
-                className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-              >
-                Design Notes / Instructions
-              </Label>
-              <Textarea
-                id="designNotes"
-                placeholder="e.g., Centered logo on front, target delivery date, or packaging instructions"
-                value={designNotes}
-                onChange={(e) => setDesignNotes(e.target.value)}
-                className="text-xs min-h-[80px] bg-white border-neutral-200"
+            {/* Step 2: logo / reference images */}
+            <FormSection step={2} title="Add your logo or design">
+              <ReferenceImagesUploader
+                images={referenceImages}
+                setImages={setReferenceImages}
+                uploadError={uploadError}
+                setUploadError={setUploadError}
               />
-            </div>
+            </FormSection>
+
+            {/* Step 3: event and instructions */}
+            <FormSection step={3} title="Event & instructions">
+              <ProductEventFields
+                eventType={eventType}
+                eventTypeOther={eventTypeOther}
+                eventTypeOtherError={eventTypeOtherError}
+                otherInputRef={otherInputRef}
+                onEventTypeChange={handleEventTypeChange}
+                onEventTypeOtherChange={(val) => {
+                  setEventTypeOther(val);
+                  if (eventTypeOtherError) setEventTypeOtherError(null);
+                }}
+              />
+
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="designNotes" optional>
+                  Design Notes / Instructions
+                </FieldLabel>
+                <Textarea
+                  id="designNotes"
+                  placeholder="e.g., Centered logo on front, target delivery date, or packaging instructions"
+                  value={designNotes}
+                  onChange={(e) => setDesignNotes(e.target.value)}
+                  className="text-xs min-h-[72px] bg-white border-neutral-200"
+                />
+              </div>
+            </FormSection>
 
             {editingItem && (
               <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">

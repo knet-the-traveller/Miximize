@@ -6,7 +6,6 @@ import { AlertCircle, Pencil, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import { useBasket } from "@/context/basket-context";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ProductImageGallery } from "@/components/products/ProductImageGallery";
 import {
@@ -14,7 +13,9 @@ import {
   type ReferenceImageItem,
 } from "@/components/products/ReferenceImagesUploader";
 import { ProductColorSelector } from "@/components/products/ProductColorSelector";
-import { ProductQuantityInput } from "@/components/products/ProductQuantityInput";
+import { QuantityField } from "@/components/products/QuantityField";
+import { FieldLabel } from "@/components/products/FieldLabel";
+import { FormSection } from "@/components/products/FormSection";
 import {
   EVENT_OPTIONS,
   ProductEventFields,
@@ -255,133 +256,131 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
             </p>
           </div>
 
-          <form onSubmit={handleAddToBasket} className="space-y-6">
+          <form onSubmit={handleAddToBasket} className="space-y-5">
+            <p className="text-[11px] text-neutral-500">
+              <span aria-hidden="true" className="font-bold text-destructive">
+                *
+              </span>{" "}
+              Required field
+            </p>
+
             {formError && (
-              <div className="p-3 text-xs bg-white text-destructive border border-destructive rounded-md flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3 text-xs bg-white text-destructive border border-destructive rounded-md flex items-start gap-2"
+              >
                 <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
                 <span>{formError}</span>
               </div>
             )}
 
-            {/* 1. Quantity & Live Price Summary */}
-            <div className="p-5 bg-white border border-neutral-200 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <Label
-                    htmlFor="quantity"
-                    className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-                  >
-                    Order Quantity (Min: {product.minQty} – Max:{" "}
-                    {MAX_ORDER_QUANTITY.toLocaleString()} pcs) *
-                  </Label>
-                  <p className="text-[11px] text-neutral-600">
-                    Discounts and final bulk pricing may be applied by our team upon review.
-                  </p>
-                </div>
-                <div className="w-32">
-                  <ProductQuantityInput
-                    id="quantity"
-                    value={quantity}
-                    minQty={product.minQty}
-                    maxQty={MAX_ORDER_QUANTITY}
-                    onChange={setQuantity}
-                  />
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-neutral-200 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
-                    Estimated Unit Price
-                  </span>
-                  <span className="text-base font-bold text-neutral-900">
-                    {formatPHP(priceCalculation?.unitPrice || product.basePrice)} / pc
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
-                    Estimated Subtotal
-                  </span>
-                  <span className="font-serif text-2xl font-semibold text-neutral-900">
-                    {formatPHP(priceCalculation?.subtotal || product.basePrice * quantity)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Color Selection */}
-            <ProductColorSelector
-              colors={product.options?.colors || []}
-              selectedColor={selectedColor}
-              selectedColorHex={selectedColorHex}
-              onSelectColor={(name, hex) => {
-                setSelectedColor(name);
-                setSelectedColorHex(hex);
-              }}
-            />
-
-            {/* Size Selection (If Apparel) */}
-            {product.options.sizes && (
-              <div className="space-y-2.5">
-                <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900">
-                  Size *
-                </Label>
-                <div className="flex flex-wrap gap-2">
-                  {product.options.sizes.map((sz: string) => (
-                    <button
-                      type="button"
-                      key={sz}
-                      onClick={() => setSelectedSize(sz)}
-                      className={`min-w-[44px] px-3 h-9 border text-xs font-semibold transition-colors ${
-                        selectedSize === sz
-                          ? "border-neutral-900 bg-neutral-900 text-white"
-                          : "border-neutral-200 bg-white text-neutral-900 hover:border-neutral-900"
-                      }`}
-                    >
-                      {sz}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 3. Reference Images Upload */}
-            <ReferenceImagesUploader
-              images={referenceImages}
-              setImages={setReferenceImages}
-              uploadError={uploadError}
-              setUploadError={setUploadError}
-            />
-
-            {/* 4. Intended Corporate Event */}
-            <ProductEventFields
-              eventType={eventType}
-              eventTypeOther={eventTypeOther}
-              eventTypeOtherError={eventTypeOtherError}
-              otherInputRef={otherInputRef}
-              onEventTypeChange={handleEventTypeChange}
-              onEventTypeOtherChange={(val) => {
-                setEventTypeOther(val);
-                if (eventTypeOtherError) setEventTypeOtherError(null);
-              }}
-            />
-
-            {/* 5. Design Notes */}
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="designNotes"
-                className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-              >
-                Design Notes / Instructions
-              </Label>
-              <Textarea
-                id="designNotes"
-                placeholder="e.g. Centered logo on front, PMS 286 Blue color matching"
-                value={designNotes}
-                onChange={(e) => setDesignNotes(e.target.value)}
-                className="text-xs min-h-[80px] bg-white border-neutral-200"
+            {/* Step 1: quantity, price estimate, color, size */}
+            <FormSection step={1} title="Choose your options">
+              <QuantityField
+                id="quantity"
+                value={quantity}
+                minQty={product.minQty}
+                maxQty={MAX_ORDER_QUANTITY}
+                onChange={setQuantity}
               />
-            </div>
+
+              <div className="border-t border-neutral-200 pt-4 space-y-2">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
+                      Estimated Unit Price
+                    </span>
+                    <span className="text-base font-bold text-neutral-900">
+                      {formatPHP(priceCalculation?.unitPrice || product.basePrice)} / pc
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase tracking-[0.14em] text-neutral-500 block">
+                      Estimated Subtotal
+                    </span>
+                    <span className="font-serif text-2xl font-semibold text-neutral-900">
+                      {formatPHP(priceCalculation?.subtotal || product.basePrice * quantity)}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Discounts and final bulk pricing may be applied by our team upon review.
+                </p>
+              </div>
+
+              <div className="border-t border-neutral-200 pt-5">
+                <ProductColorSelector
+                  colors={product.options?.colors || []}
+                  selectedColor={selectedColor}
+                  selectedColorHex={selectedColorHex}
+                  onSelectColor={(name, hex) => {
+                    setSelectedColor(name);
+                    setSelectedColorHex(hex);
+                  }}
+                />
+              </div>
+
+              {product.options.sizes && (
+                <div className="space-y-2.5">
+                  <FieldLabel required>Size</FieldLabel>
+                  <div className="flex flex-wrap gap-2">
+                    {product.options.sizes.map((sz: string) => (
+                      <button
+                        type="button"
+                        key={sz}
+                        onClick={() => setSelectedSize(sz)}
+                        aria-pressed={selectedSize === sz}
+                        className={`min-w-[44px] px-3 h-9 border text-xs font-semibold transition-colors ${
+                          selectedSize === sz
+                            ? "border-neutral-900 bg-neutral-900 text-white"
+                            : "border-neutral-200 bg-white text-neutral-900 hover:border-neutral-900"
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </FormSection>
+
+            {/* Step 2: logo / reference images */}
+            <FormSection step={2} title="Add your logo or design">
+              <ReferenceImagesUploader
+                images={referenceImages}
+                setImages={setReferenceImages}
+                uploadError={uploadError}
+                setUploadError={setUploadError}
+              />
+            </FormSection>
+
+            {/* Step 3: event and instructions */}
+            <FormSection step={3} title="Event & instructions">
+              <ProductEventFields
+                eventType={eventType}
+                eventTypeOther={eventTypeOther}
+                eventTypeOtherError={eventTypeOtherError}
+                otherInputRef={otherInputRef}
+                onEventTypeChange={handleEventTypeChange}
+                onEventTypeOtherChange={(val) => {
+                  setEventTypeOther(val);
+                  if (eventTypeOtherError) setEventTypeOtherError(null);
+                }}
+              />
+
+              <div className="space-y-1.5">
+                <FieldLabel htmlFor="designNotes" optional>
+                  Design Notes / Instructions
+                </FieldLabel>
+                <Textarea
+                  id="designNotes"
+                  placeholder="e.g. Centered logo on front, PMS 286 Blue color matching"
+                  value={designNotes}
+                  onChange={(e) => setDesignNotes(e.target.value)}
+                  className="text-xs min-h-[72px] bg-white border-neutral-200"
+                />
+              </div>
+            </FormSection>
 
             {editingItem && (
               <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
@@ -392,7 +391,7 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
 
             <Button
               type="submit"
-              className="w-full bg-neutral-900 hover:bg-accent transition-colors text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
+              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" />
               {editingItem ? "Save Changes" : "Add to Quotation Basket"}

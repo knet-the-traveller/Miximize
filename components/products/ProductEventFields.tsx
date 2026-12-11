@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { FieldLabel } from "@/components/products/FieldLabel";
 import {
   Select,
   SelectContent,
@@ -41,14 +41,11 @@ export function ProductEventFields({
   onEventTypeOtherChange,
 }: ProductEventFieldsProps) {
   return (
-    <div className="space-y-3 pt-1">
+    <div className="space-y-3">
       <div className="space-y-1.5">
-        <Label
-          htmlFor="eventType"
-          className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-900"
-        >
-          Intended Corporate Event *
-        </Label>
+        <FieldLabel htmlFor="eventType" required>
+          Intended Corporate Event
+        </FieldLabel>
         <Select value={eventType} onValueChange={onEventTypeChange}>
           <SelectTrigger id="eventType" className="text-xs h-10 bg-white border-neutral-200">
             <SelectValue placeholder="Select your event" />
@@ -64,10 +61,14 @@ export function ProductEventFields({
       </div>
 
       {eventType === "Others" && (
-        <div className="space-y-1.5 p-3.5 bg-white border border-neutral-200">
-          <Label htmlFor="eventTypeOther" className="text-xs font-semibold text-neutral-900">
-            Please specify your event *
-          </Label>
+        <div className="space-y-1.5 p-3.5 bg-neutral-50 border border-neutral-200">
+          <FieldLabel
+            htmlFor="eventTypeOther"
+            required
+            className="normal-case tracking-normal text-xs"
+          >
+            Please specify your event
+          </FieldLabel>
           <Input
             ref={otherInputRef}
             id="eventTypeOther"
