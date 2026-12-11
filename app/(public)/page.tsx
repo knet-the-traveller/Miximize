@@ -2,8 +2,10 @@ import React from "react";
 import Link from "next/link";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { HeroSection } from "@/components/home/HeroSection";
+import { AboutSection } from "@/components/home/AboutSection";
 import { CampaignShowcase } from "@/components/home/CampaignShowcase";
 import { VerifiedReviewsSection } from "@/components/home/VerifiedReviewsSection";
+import { FaqSection } from "@/components/home/FaqSection";
 import { getProductsAction } from "@/lib/actions/products";
 import { getPublicVerifiedReviews } from "@/lib/reviews";
 import { BRAND_ASSETS } from "@/lib/constants/catalog";
@@ -34,6 +36,9 @@ export default async function HomePage() {
   return (
     <div className="flex flex-col min-h-screen bg-white text-neutral-900">
       <HeroSection />
+
+      {/* About */}
+      <AboutSection />
 
       {/* Featured Corporate Giveaways */}
       <section className="py-12 sm:py-16 bg-white">
@@ -158,6 +163,9 @@ export default async function HomePage() {
 
       {/* Verified Customer Reviews */}
       <VerifiedReviewsSection summary={reviewsSummary} />
+
+      {/* Frequently Asked Questions */}
+      <FaqSection />
     </div>
   );
 }

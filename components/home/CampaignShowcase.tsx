@@ -8,13 +8,6 @@ interface CampaignShowcaseProps {
   ads: string[];
 }
 
-const SERVICE_HIGHLIGHTS = [
-  "Customized Corporate Essentials",
-  "Personalized Gifts & Merchandise",
-  "High-Quality Printing",
-  "Bulk Orders with Competitive Pricing",
-];
-
 // Order matches BRAND_ASSETS.ads. `category` must match a catalog category name.
 const POSTER_CATEGORIES = [
   { label: "T-Shirts, Jackets & Polo", category: "Apparel" },
@@ -70,40 +63,19 @@ export function CampaignShowcase({ ads }: CampaignShowcaseProps) {
       <div className="container mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Left Editorial Column */}
-          <div className="lg:col-span-4 flex flex-col justify-between">
+          <div className="lg:col-span-4 flex flex-col justify-center">
             <div>
-              <h2 className="type-h2 sm:text-3xl text-neutral-900 mt-2">
+              <h2 className="type-h2 text-neutral-900">
                 Elevate Your Brand with{" "}
                 <span className="text-accent">Premium Corporate Giveaways</span>
               </h2>
               <p className="type-small text-neutral-600 mt-3">
-                What we offer for conferences, onboarding kits, and events:
+                Giveaways for conferences, onboarding kits, and events.
               </p>
-
-              <ul className="mt-5 space-y-2.5">
-                {SERVICE_HIGHLIGHTS.map((label) => (
-                  <li key={label} className="flex items-center gap-3">
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                    <span className="type-small font-medium text-neutral-900">
-                      {label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
 
               <p className="type-small font-medium text-accent mt-6 pl-3 border-l-2 border-accent">
                 Not sure what to give? Tap a category to see products →
               </p>
-            </div>
-
-            <div className="mt-6">
-              <Link
-                href="/products"
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-neutral-900 hover:bg-accent text-white type-label transition-colors"
-              >
-                Browse Catalog
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
             </div>
           </div>
 

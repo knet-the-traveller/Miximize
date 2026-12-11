@@ -46,6 +46,11 @@ export function Footer() {
                   Quotation Basket
                 </Link>
               </li>
+              <li>
+                <Link href="/faq" className="hover:text-white transition-colors">
+                  FAQs
+                </Link>
+              </li>
             </ul>
           </div>
 
