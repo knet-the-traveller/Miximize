@@ -313,14 +313,17 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
   },
 ];
 
-/** Questions previewed on the home page, in display order. All IDs must exist above. */
+/**
+ * Questions previewed on the home page, in display order. All IDs must exist above.
+ * Keep this to the five things a new customer needs first: what we offer, MOQ and price
+ * (the client's most common questions), then lead time, then how payment works.
+ */
 export const HOME_FAQ_IDS = [
   "what-we-offer",
-  "need-account",
   "moq",
   "how-pricing-works",
+  "lead-time",
   "payment-methods",
-  "track-order",
 ] as const;
 
 export function getHomeFaqs(): FaqItem[] {

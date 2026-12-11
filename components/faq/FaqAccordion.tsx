@@ -72,7 +72,7 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
             >
               <div className="overflow-hidden">
                 <div className="space-y-3 px-4 pb-5 pt-1 sm:px-6">
-                  <div className="max-w-3xl space-y-3">
+                  <div className="space-y-3">
                     {item.answer.map((paragraph, idx) => (
                       <p key={idx} className="type-body text-neutral-600">
                         {paragraph}
