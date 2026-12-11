@@ -65,7 +65,18 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
     if (!editingItem || hydratedEditIdRef.current === editingItem.id) return;
     hydratedEditIdRef.current = editingItem.id;
     setQuantity(editingItem.quantity);
-    if (editingItem.color) setSelectedColor(editingItem.color);
+    if (editingItem.color) {
+      const isListed = (product?.options?.colors || []).some(
+        (c: any) => c.name === editingItem.color
+      );
+      if (isListed) {
+        setSelectedColor(editingItem.color);
+      } else {
+        // Older items stored "Name (#HEX)" or "Custom (#HEX)"; keep only the name the customer typed.
+        const cleaned = editingItem.color.replace(/\s*\(#[0-9a-fA-F]{3,8}\)\s*$/, "").trim();
+        setSelectedColor(/^(custom|not specified)$/i.test(cleaned) ? "" : cleaned);
+      }
+    }
     if (editingItem.size) setSelectedSize(editingItem.size);
     setDesignNotes(editingItem.designNotes || "");
     setEventType(editingItem.eventType || EVENT_OPTIONS[0]);
@@ -145,6 +156,13 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
       return;
     }
 
+    if ((product.options?.colors?.length ?? 0) > 0 && !selectedColor.trim()) {
+      setFormError(
+        "Please choose a color. If yours isn't listed, select Other color and type a color name or Pantone code."
+      );
+      return;
+    }
+
     if (eventType === "Others") {
       const trimmed = eventTypeOther.trim();
       if (!trimmed || trimmed.length < 3 || trimmed.length > 60) {
@@ -187,7 +205,7 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
       productName: product.name,
       minQty: product.minQty,
       quantity,
-      color: selectedColor,
+      color: selectedColor.trim() || "Not specified",
       size: product.options.sizes ? selectedSize : null,
       printMethod: printMethod || "Standard",
       placement: placement || "Standard",

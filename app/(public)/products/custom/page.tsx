@@ -34,7 +34,7 @@ function CustomProductContent() {
   const [productDescription, setProductDescription] = useState<string>(initialName);
   const [customSpecs, setCustomSpecs] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
-  const [selectedColor, setSelectedColor] = useState<string>("Custom (#1E3A8A)");
+  const [selectedColor, setSelectedColor] = useState<string>("");
   const [selectedColorHex, setSelectedColorHex] = useState<string>("#1E3A8A");
 
   const [referenceImages, setReferenceImages] = useState<ReferenceImageItem[]>([]);
@@ -54,9 +54,10 @@ function CustomProductContent() {
     setProductDescription(editingItem.customDescription || editingItem.productName || "");
     setQuantity(editingItem.quantity);
     if (editingItem.color) {
-      setSelectedColor(editingItem.color);
-      const hexMatch = editingItem.color.match(/#[0-9a-fA-F]{3,8}/);
-      if (hexMatch) setSelectedColorHex(hexMatch[0]);
+      // Older items stored "Name (#HEX)" or "Custom (#HEX)"; keep only the name the customer typed.
+      const cleaned = editingItem.color.replace(/\s*\(#[0-9a-fA-F]{3,8}\)\s*$/, "").trim();
+      const isPlaceholder = !cleaned || /^(custom|not specified)$/i.test(cleaned);
+      setSelectedColor(isPlaceholder ? "" : cleaned);
     }
     setDesignNotes(editingItem.designNotes || "");
     setEventType(editingItem.eventType || EVENT_OPTIONS[0]);
@@ -158,7 +159,7 @@ function CustomProductContent() {
       customDescription: trimmedDesc,
       minQty: 1,
       quantity,
-      color: selectedColor || `Custom (${selectedColorHex})`,
+      color: selectedColor.trim() || "Not specified",
       size: null,
       printMethod: "Custom Specification",
       placement: "Per Reference / Notes",
@@ -346,7 +347,6 @@ function CustomProductContent() {
                 <ProductColorSelector
                   selectedColor={selectedColor}
                   selectedColorHex={selectedColorHex}
-                  defaultCustomOpen={true}
                   onSelectColor={(name, hex) => {
                     setSelectedColor(name);
                     setSelectedColorHex(hex);

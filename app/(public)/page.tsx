@@ -5,6 +5,7 @@ import { HeroSection } from "@/components/home/HeroSection";
 import { AboutSection } from "@/components/home/AboutSection";
 import { CampaignShowcase } from "@/components/home/CampaignShowcase";
 import { VerifiedReviewsSection } from "@/components/home/VerifiedReviewsSection";
+import { Reveal } from "@/components/home/Reveal";
 import { FaqSection } from "@/components/home/FaqSection";
 import { getProductsAction } from "@/lib/actions/products";
 import { getPublicVerifiedReviews } from "@/lib/reviews";
@@ -38,9 +39,12 @@ export default async function HomePage() {
       <HeroSection />
 
       {/* About */}
-      <AboutSection />
+      <Reveal>
+        <AboutSection />
+      </Reveal>
 
       {/* How Miximize Marketing Works */}
+      <Reveal>
       <section className="py-12 sm:py-16 bg-white">
         <div className="container mx-auto px-4 sm:px-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-12 pb-4 border-b border-neutral-200">
@@ -97,11 +101,15 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
 
       {/* Featured Campaigns & Services */}
-      <CampaignShowcase ads={BRAND_ASSETS.ads} />
+      <Reveal>
+        <CampaignShowcase ads={BRAND_ASSETS.ads} />
+      </Reveal>
 
       {/* Featured Corporate Giveaways */}
+      <Reveal>
       <section className="py-12 sm:py-16 bg-white">
         <div className="container mx-auto px-4 sm:px-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 pb-4 border-b border-neutral-200">
@@ -166,12 +174,17 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
+      </Reveal>
 
       {/* Verified Customer Reviews */}
-      <VerifiedReviewsSection summary={reviewsSummary} />
+      <Reveal>
+        <VerifiedReviewsSection summary={reviewsSummary} />
+      </Reveal>
 
       {/* Frequently Asked Questions */}
-      <FaqSection />
+      <Reveal>
+        <FaqSection />
+      </Reveal>
     </div>
   );
 }
