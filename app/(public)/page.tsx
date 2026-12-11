@@ -40,6 +40,67 @@ export default async function HomePage() {
       {/* About */}
       <AboutSection />
 
+      {/* How Miximize Marketing Works */}
+      <section className="py-12 sm:py-16 bg-white">
+        <div className="container mx-auto px-4 sm:px-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-12 pb-4 border-b border-neutral-200">
+            <h2 className="type-h2 text-neutral-900 mt-1">
+              How Miximize Marketing Works
+            </h2>
+            <Link
+              href="/products/custom"
+              className="mt-4 sm:mt-0 type-label text-neutral-900 hover:text-accent inline-flex items-center gap-1.5 transition-colors"
+            >
+              Start your request <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            {[
+              {
+                step: "1",
+                title: "Select & Customize",
+                desc: "Choose colors, print methods, placements, upload your logo, and add items to your basket.",
+              },
+              {
+                step: "2",
+                title: "Receive Price Quote",
+                desc: "Our team reviews your request, does the sourcing and costing, and sends a formal quotation.",
+              },
+              {
+                step: "3",
+                title: "Confirm & Pay",
+                desc: "Accept your quote to generate an official order, pay via Bank Transfer or GCash, and upload proof.",
+              },
+              {
+                step: "4",
+                title: "Track Production",
+                desc: "Follow your order's production progress and delivery status from your account.",
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="p-6 bg-white border border-neutral-200 flex flex-col justify-between"
+              >
+                <div>
+                  <span className="type-h3 text-3xl sm:text-3xl text-accent block mb-4">
+                    {item.step}
+                  </span>
+                  <h3 className="type-h3 text-neutral-900 mb-2">
+                    {item.title}
+                  </h3>
+                  <p className="type-small text-neutral-600">{item.desc}</p>
+                </div>
+             
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Featured Campaigns & Services */}
+      <CampaignShowcase ads={BRAND_ASSETS.ads} />
+
       {/* Featured Corporate Giveaways */}
       <section className="py-12 sm:py-16 bg-white">
         <div className="container mx-auto px-4 sm:px-6">
@@ -100,61 +161,6 @@ export default async function HomePage() {
                     </Link>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Featured Campaigns & Services */}
-      <CampaignShowcase ads={BRAND_ASSETS.ads} />
-
-      {/* How Miximize Marketing Works */}
-      <section className="py-12 sm:py-16 bg-white">
-        <div className="container mx-auto px-4 sm:px-6">
-          <div className="mb-12 pb-4 border-b border-neutral-200">
-            <h2 className="type-h2 text-neutral-900 mt-1">
-              How Miximize Marketing Works
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            {[
-              {
-                step: "1",
-                title: "Select & Customize",
-                desc: "Choose colors, print methods, placements, upload your logo, and add items to your basket.",
-              },
-              {
-                step: "2",
-                title: "Receive Price Quote",
-                desc: "Our team reviews your request, does the sourcing and costing, and sends a formal quotation.",
-              },
-              {
-                step: "3",
-                title: "Confirm & Pay",
-                desc: "Accept your quote to generate an official order, pay via Bank Transfer or GCash, and upload proof.",
-              },
-              {
-                step: "4",
-                title: "Track Production",
-                desc: "Follow your order's production progress and delivery status from your account.",
-              },
-            ].map((item) => (
-              <div
-                key={item.step}
-                className="p-6 bg-white border border-neutral-200 flex flex-col justify-between"
-              >
-                <div>
-                  <span className="type-h3 text-3xl sm:text-3xl text-accent block mb-4">
-                    {item.step}
-                  </span>
-                  <h3 className="type-h3 text-neutral-900 mb-2">
-                    {item.title}
-                  </h3>
-                  <p className="type-small text-neutral-600">{item.desc}</p>
-                </div>
-             
               </div>
             ))}
           </div>

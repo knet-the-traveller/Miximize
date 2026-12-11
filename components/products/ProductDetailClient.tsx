@@ -392,7 +392,7 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
 
             <Button
               type="submit"
-              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
+              className="w-full bg-neutral-900 hover:bg-accent transition-colors text-white text-xs uppercase tracking-[0.16em] font-semibold h-12 flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" />
               {editingItem ? "Save Changes" : "Add to Quotation Basket"}
