@@ -15,22 +15,10 @@ export default function FaqPage() {
   return (
     <div className="bg-white text-neutral-900">
       <div className="container mx-auto px-4 sm:px-6 pt-8">
-        {/* Breadcrumb */}
-        <nav
-          aria-label="Breadcrumb"
-          className="flex items-center gap-2 text-xs text-muted-foreground"
-        >
-          <Link href="/" className="hover:text-primary transition-colors">
-            Home
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span className="text-neutral-900 font-semibold">FAQs</span>
-        </nav>
-
-        {/* Page header */}
-        <header className="mt-6 pb-6 border-b border-neutral-200">
-          <h1 className="type-h2 sm:text-5xl text-neutral-900">Frequently Asked Questions</h1>
-          <p className="type-body-lg text-neutral-600 mt-3 max-w-2xl">
+        {/* Page header (matches the Products page) */}
+        <header className="pb-5 border-b border-neutral-200">
+          <h1 className="type-h2 text-neutral-900">Frequently Asked Questions</h1>
+          <p className="type-body text-neutral-600 mt-2 max-w-2xl">
             Answers about our products, quotations, payment, delivery, and how to track your order.
           </p>
         </header>
@@ -55,7 +43,7 @@ export default function FaqPage() {
         </ul>
       </nav>
 
-      <div className="container mx-auto px-4 sm:px-6 py-10 sm:py-14">
+      <div className="container mx-auto px-4 sm:px-6 pt-8 pb-10 sm:pb-14">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
           {/* Category list (desktop) */}
           <aside className="hidden lg:block lg:col-span-3">

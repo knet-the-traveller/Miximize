@@ -16,8 +16,9 @@ import {
 import { isMailerConfigured, sendAccessCodeEmail } from "@/lib/email/mailer";
 
 /**
- * Sends a 6-digit access code via Nodemailer if the email matches an existing order.
- * Enforces a 60-second cooldown and non-enumerating response.
+ * Sends a 6-digit access code via Nodemailer if the email matches an existing order or quotation.
+ * Returns `found: false` when nothing is linked to the email, so the page can say so.
+ * Enforces a 60-second cooldown between codes and an hourly request limit.
  */
 export async function requestAccessCodeAction(input: { email: string }) {
   const email = (input.email || "").trim().toLowerCase();
@@ -47,17 +48,6 @@ export async function requestAccessCodeAction(input: { email: string }) {
     };
   }
 
-  if (!isMailerConfigured()) {
-    return {
-      success: false,
-      error:
-        "Email delivery is not configured on this server yet. Please use your secret tracking link.",
-    };
-  }
-
-  const genericMessage =
-    "If that email matches our records, a 6-digit access code has been sent to your inbox.";
-
   try {
     const [matchedOrder, matchedQuote] = await Promise.all([
       db.query.orders.findFirst({
@@ -70,25 +60,43 @@ export async function requestAccessCodeAction(input: { email: string }) {
       }),
     ]);
 
-    if (matchedOrder || matchedQuote) {
-      const code = String(crypto.randomInt(100000, 1000000));
-      const now = Date.now();
-      await setOtpChallengeCookie({
-        email,
-        codeHash: hashOtpCode(email, code),
-        sentAt: now,
-        expiresAt: now + 15 * 60 * 1000,
-        attempts: 0,
-      });
-
-      await sendAccessCodeEmail({ to: email, code });
+    // No request is linked to this email: tell the customer instead of leaving them waiting
+    // for an email that will never arrive. No code is generated or sent.
+    if (!matchedOrder && !matchedQuote) {
+      return { success: true as const, found: false as const };
     }
 
-    return { success: true, message: genericMessage };
-  } catch (err: any) {
+    if (!isMailerConfigured()) {
+      return {
+        success: false as const,
+        error:
+          "Email delivery is not configured on this server yet. Please use your secret tracking link.",
+      };
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const now = Date.now();
+
+    // Send first, then start the 60-second cooldown, so a failed send doesn't lock the customer out.
+    await sendAccessCodeEmail({ to: email, code });
+    await setOtpChallengeCookie({
+      email,
+      codeHash: hashOtpCode(email, code),
+      sentAt: now,
+      expiresAt: now + 15 * 60 * 1000,
+      attempts: 0,
+    });
+
     return {
-      success: false,
-      error: err?.message || "Unable to send access code right now.",
+      success: true as const,
+      found: true as const,
+      message: `We sent a 6-digit access code to ${email}. It expires in 15 minutes.`,
+    };
+  } catch (err) {
+    console.error("requestAccessCodeAction failed", err);
+    return {
+      success: false as const,
+      error: "We couldn't send the access code right now. Please try again in a few minutes.",
     };
   }
 }

@@ -9,6 +9,7 @@ import {
   Boxes,
   CheckCircle2,
   FileText,
+  Info,
   Mail,
   Plus,
   ShieldCheck,
@@ -39,6 +40,8 @@ export default function RequestsPage() {
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [otpMessage, setOtpMessage] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
+  // Set when the email is valid but has no requests linked to it (not an error).
+  const [otpNotFoundEmail, setOtpNotFoundEmail] = useState<string | null>(null);
 
   const loadRequests = async () => {
     setLoading(true);
@@ -62,6 +65,7 @@ export default function RequestsPage() {
     setOtpSending(true);
     setOtpError(null);
     setOtpMessage(null);
+    setOtpNotFoundEmail(null);
 
     try {
       const res = await requestAccessCodeAction({
@@ -71,9 +75,13 @@ export default function RequestsPage() {
         setOtpError(res.error || "Unable to send access code.");
         return;
       }
+      if (!res.found) {
+        setOtpNotFoundEmail(otpEmail.trim());
+        return;
+      }
       setOtpMessage(res.message || "Check your email for the 6-digit access code.");
       setOtpStep("verify");
-      toast.success("Access code requested.");
+      toast.success("Access code sent.");
     } catch {
       setOtpError("Unable to send access code right now.");
     } finally {
@@ -95,14 +103,17 @@ export default function RequestsPage() {
         setOtpError(res.error || "Invalid verification code.");
         return;
       }
-      toast.success(
-        res.unlockedCount && res.unlockedCount > 0
-          ? `Unlocked ${res.unlockedCount} request${res.unlockedCount === 1 ? "" : "s"}!`
-          : "Access verified!"
-      );
+      const unlocked = res.unlockedCount ?? 0;
+      const unlockedText =
+        unlocked > 0
+          ? `Unlocked ${unlocked} request${unlocked === 1 ? "" : "s"}. You can see ${
+              unlocked === 1 ? "it" : "them"
+            } in the list below.`
+          : "Access verified.";
+      toast.success(unlockedText);
       setOtpStep("request");
       setOtpCode("");
-      setOtpMessage(null);
+      setOtpMessage(unlockedText);
       await loadRequests();
     } catch {
       setOtpError("Unable to verify access code right now.");
@@ -157,7 +168,13 @@ export default function RequestsPage() {
               type="email"
               placeholder="Checkout Email Address"
               value={otpEmail}
-              onChange={(e) => setOtpEmail(e.target.value)}
+              onChange={(e) => {
+                setOtpEmail(e.target.value);
+                // Old results no longer apply once the email changes.
+                if (otpNotFoundEmail) setOtpNotFoundEmail(null);
+                if (otpError) setOtpError(null);
+              }}
+              aria-label="Checkout email address"
               className="sm:col-span-2 text-xs h-10 bg-white border-neutral-200"
               required
             />
@@ -194,6 +211,7 @@ export default function RequestsPage() {
                 setOtpStep("request");
                 setOtpCode("");
                 setOtpError(null);
+                setOtpMessage(null);
               }}
               className="text-xs text-neutral-600 hover:text-neutral-900 underline text-left sm:text-center"
             >
@@ -203,14 +221,46 @@ export default function RequestsPage() {
         )}
 
         {otpMessage && (
-          <div className="flex items-center gap-2 text-xs text-neutral-900 bg-white border border-neutral-200 p-3">
+          <div
+            role="status"
+            className="flex items-start gap-2 text-xs text-neutral-900 bg-white border border-neutral-200 p-3"
+          >
             <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
             <span>{otpMessage}</span>
           </div>
         )}
 
+        {otpNotFoundEmail && (
+          <div
+            role="status"
+            className="flex items-start gap-3 border border-neutral-200 bg-neutral-50 p-4"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <div className="space-y-1.5 text-xs">
+              <p className="font-semibold text-neutral-900">
+                No requests found for this email address yet.
+              </p>
+              <p className="leading-relaxed text-neutral-600">
+                You haven&apos;t submitted any requests using{" "}
+                <span className="break-all font-medium text-neutral-900">{otpNotFoundEmail}</span>.
+                Once you place a request, you can track its status here. If you expected to see
+                one, check the spelling or try the email you used at checkout.
+              </p>
+              <Link
+                href="/products"
+                className="inline-flex items-center gap-1.5 type-label text-neutral-900 transition-colors hover:text-accent"
+              >
+                Start a request <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        )}
+
         {otpError && (
-          <div className="flex items-center gap-2 text-xs text-destructive bg-white border border-destructive p-3">
+          <div
+            role="alert"
+            className="flex items-start gap-2 text-xs text-destructive bg-white border border-destructive p-3"
+          >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{otpError}</span>
           </div>
