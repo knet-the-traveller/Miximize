@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/neon-http";
 import { eq } from "drizzle-orm";
 import * as schema from "./schema";
 
-import { SEED_FAQS, SEED_PRODUCTS } from "./seed-data";
+import { SEED_PRODUCTS } from "./seed-data";
 async function runSeed() {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) {
@@ -158,20 +158,6 @@ async function runSeed() {
           updatedAt: new Date(),
         },
       });
-  }
-
-  // 4. FAQs
-  console.log("➡️ Seeding 14 FAQs...");
-  const faqsData = SEED_FAQS;
-
-  await db.delete(schema.faqs);
-  for (const faq of faqsData) {
-    await db.insert(schema.faqs).values({
-      category: faq.category,
-      question: faq.question,
-      keywords: faq.keywords,
-      answer: faq.answer,
-    });
   }
 
   // 6. Demo Quotation

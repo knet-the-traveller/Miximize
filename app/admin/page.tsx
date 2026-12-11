@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Package,
   Layers,
-  HelpCircle,
   Users,
   MessageSquare,
   AlertTriangle,
@@ -15,7 +14,6 @@ import {
 } from "lucide-react";
 import {
   getAdminOverviewAction,
-  getFaqsAdminAction,
   getInquiriesAdminAction,
   getAdminConversationsAction,
 } from "@/lib/actions/admin";
@@ -36,7 +34,6 @@ import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import { AdminQuotationsTab } from "@/components/admin/AdminQuotationsTab";
 import { AdminOrdersTab } from "@/components/admin/AdminOrdersTab";
 import { AdminProductsTab } from "@/components/admin/AdminProductsTab";
-import { AdminFaqsTab } from "@/components/admin/AdminFaqsTab";
 import { AdminUsersTab } from "@/components/admin/AdminUsersTab";
 import { AdminInquiriesTab } from "@/components/admin/AdminInquiriesTab";
 import { AdminReviewsTab } from "@/components/admin/AdminReviewsTab";
@@ -55,7 +52,6 @@ export default function AdminPage() {
   const [quotationsList, setQuotationsList] = useState<any[]>([]);
   const [ordersList, setOrdersList] = useState<any[]>([]);
   const [productsList, setProductsList] = useState<any[]>([]);
-  const [faqsList, setFaqsList] = useState<any[]>([]);
   const [adminsList, setAdminsList] = useState<any[]>([]);
   const [currentAdminId, setCurrentAdminId] = useState<string | null>(null);
   const [superAdminId, setSuperAdminId] = useState<string | null>(null);
@@ -112,7 +108,6 @@ export default function AdminPage() {
     if (tab === "quotations") needed.push("quotations");
     if (tab === "orders" || tab === "reviews") needed.push("orders");
     if (tab === "products") needed.push("products");
-    if (tab === "faqs") needed.push("faqs");
     if (tab === "admins") needed.push("admins");
     if (tab === "inquiries") needed.push("inquiries", "conversations", "orders");
 
@@ -132,8 +127,6 @@ export default function AdminPage() {
               return [key, await getOrdersAction()] as const;
             case "products":
               return [key, await getProductsAction()] as const;
-            case "faqs":
-              return [key, await getFaqsAdminAction()] as const;
             case "admins":
               return [key, await getAdminsAction()] as const;
             case "inquiries":
@@ -160,9 +153,6 @@ export default function AdminPage() {
           loaded.add(key);
         } else if (key === "products" && Array.isArray(res)) {
           setProductsList(res);
-          loaded.add(key);
-        } else if (key === "faqs" && (res as any)?.faqs) {
-          setFaqsList((res as any).faqs);
           loaded.add(key);
         } else if (key === "admins" && (res as any)?.admins) {
           setAdminsList((res as any).admins);
@@ -472,7 +462,6 @@ export default function AdminPage() {
     { id: "orders", label: "Orders & Timeline", icon: Package, badge: ordersNeedingAttentionCount },
     { id: "reviews", label: "Reviews", icon: Star, badge: pendingReviewsCount },
     { id: "products", label: "Products", icon: Layers },
-    { id: "faqs", label: "Knowledge FAQs", icon: HelpCircle },
     { id: "admins", label: "Admins", icon: Users },
     { id: "inquiries", label: "Inquiries", icon: MessageSquare, badge: metrics.openInquiries },
   ];
@@ -582,10 +571,6 @@ export default function AdminPage() {
 
         {activeTab === "products" && (
           <AdminProductsTab productsList={productsList} setProductsList={setProductsList} />
-        )}
-
-        {activeTab === "faqs" && (
-          <AdminFaqsTab faqsList={faqsList} setFaqsList={setFaqsList} />
         )}
 
         {activeTab === "admins" && (

@@ -6,7 +6,6 @@ export type AdminTabId =
   | "orders"
   | "reviews"
   | "products"
-  | "faqs"
   | "admins"
   | "inquiries";
 

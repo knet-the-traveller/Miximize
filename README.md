@@ -37,9 +37,6 @@ Customers browse a catalog (or describe a custom product), upload logos and refe
 5. **Delivery confirmation & review**
    Once an order is delivered, the customer confirms receipt and leaves a star rating, comment, and **optional delivery review photos** (JPG, PNG, or WebP with metadata stripped). Reviews appear on the homepage (with a photo lightbox gallery) only after an admin approves them.
 
-6. **AI Assistant** (`/api/assistant`)
-   A floating widget that recommends products from a stated quantity, budget and event type, and answers FAQs. It is **rule-based** (keyword parsing, scoring and FAQ matching in `lib/assistant/engine.ts`), not an LLM, so answers come only from the catalog and the admin-managed FAQs. When it isn't confident, it points the customer to the sales team.
-
 ### Pricing model
 
 The estimated price shown to customers is the product's **base price × quantity**. Bulk discounts are **not applied automatically**: admins apply discounts, shipping adjustments and final totals when they review an order or quotation. Estimated shipping is a flat rate by region:
@@ -83,7 +80,6 @@ Access is protected by Neon Auth and the `proxy.ts` route guard. Sidebar section
 | **Orders & Timeline** | Approve or reject new orders, issue/review PO PDFs, review delivery dates, verify or decline payment proofs, advance orders through the 10-stage timeline (with optional photo attachments), archive/restore/delete orders, chat |
 | **Reviews** | Approve reviews for the public homepage, moderate comments, and inspect or remove customer review photos |
 | **Products** | Create, edit, and soft-delete catalog products (with confirmation dialog), upload product images |
-| **Knowledge FAQs** | Edit the FAQs that power the AI assistant |
 | **Admins** | Create admin accounts and manage passwords |
 | **Inquiries** | Reply to inquiries and view customer conversations |
 
@@ -145,12 +141,10 @@ miximize/
 │   ├── admin/                 # Admin console (/admin) and login (/admin/login)
 │   └── api/
 │       ├── admin/             # export (CSV), product-images (admin uploads)
-│       ├── assistant/         # AI assistant endpoint
 │       ├── auth/[...path]/    # Neon Auth handler
 │       └── uploads/cloudinary/# Customer/chat uploads
 ├── components/
 │   ├── admin/                 # Admin tabs, sidebar, dialogs, table primitives & top scroll slider
-│   ├── assistant/             # Floating assistant widget
 │   ├── basket/                # Items list and payment section
 │   ├── chat/                  # Shared chat thread and EntityChat
 │   ├── home/                  # Campaign showcase (with category links & lightbox), verified reviews
@@ -165,7 +159,6 @@ miximize/
 ├── hooks/                     # use-realtime-channel
 ├── lib/
 │   ├── actions/               # Server Actions (see below)
-│   ├── assistant/             # Query parser, recommender, FAQ matcher
 │   ├── auth/                  # Neon Auth config, client tokens/OTP, entity access
 │   ├── catalog/               # Seed/fallback catalog (core, corporate, lifestyle)
 │   ├── constants/             # Brand assets, categories, MOQ cap, price helper
@@ -196,7 +189,7 @@ miximize/
 | `order-admin.ts` | Status updates (with stage photo attachments), confirm/decline payments, PO issuance/review, delivery date review, archive/restore/permanent delete, review visibility & photo/comment moderation |
 | `order-access.ts` | Email OTP request/verify and clearing saved requests |
 | `quotations.ts` | Customer quotation views, history, messages, accept / decline / request revision |
-| `admin.ts` | Overview metrics, quotation pricing, FAQs, inquiries, conversations |
+| `admin.ts` | Overview metrics, quotation pricing, inquiries, conversations |
 | `admin-users.ts` | Admin account creation, password changes, deletion |
 | `products.ts` | Product reads, admin saves, and soft-delete |
 | `realtime.ts` | Pusher channel authorization |
@@ -252,7 +245,7 @@ In production, `CLIENT_TOKEN_SECRET` or `NEON_AUTH_COOKIE_SECRET` **must** be se
 npm run db:push
 npm run db:seed
 ```
-The seed creates categories, products, FAQs and demo profiles (`owner@`, `admin@`, `customer@miximize.com`).
+The seed creates categories, products and demo profiles (`owner@`, `admin@`, `customer@miximize.com`).
 
 ### 4. Run locally
 ```bash
@@ -275,7 +268,7 @@ Storefront: `http://localhost:3000` · Admin: `http://localhost:3000/admin/login
 | `npm run db:push` | Push Drizzle schema changes to PostgreSQL |
 | `npm run db:generate` | Generate Drizzle SQL migrations |
 | `npm run db:migrate` | Run Drizzle migrations |
-| `npm run db:seed` | Seed categories, products, FAQs and demo records |
+| `npm run db:seed` | Seed categories, products and demo records |
 
 ---
 

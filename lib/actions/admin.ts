@@ -3,7 +3,6 @@
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  faqs,
   inquiries,
   invoices,
   orderMessages,
@@ -26,23 +25,6 @@ import {
   getOrCreateBusinessMetrics,
   sweepExpiredAndDeclinedQuotations,
 } from "@/lib/chat-media";
-
-const DEFAULT_FAQS = [
-  { id: "faq-01", category: "Ordering & Quotations", question: "What is the quotation process?", keywords: ["quote", "process", "steps"], answer: "Browse products, add to your quotation basket with customized options, submit your request, and receive formal pricing within 24 hours." },
-  { id: "faq-02", category: "Ordering & Quotations", question: "Can I request revisions to a quotation?", keywords: ["revision", "change", "modify"], answer: "Yes, once an admin provides a quote, you can request adjustments directly through your customer dashboard." },
-  { id: "faq-03", category: "Minimum Orders & Pricing", question: "What are the minimum order quantities (MOQ)?", keywords: ["moq", "minimum", "quantity"], answer: "MOQs vary by item, typically starting at 25 pieces for premium items and 50 to 100 for smaller accessories." },
-  { id: "faq-04", category: "Minimum Orders & Pricing", question: "Are volume discounts available?", keywords: ["bulk", "discount", "tiers"], answer: "Yes! Volume discounts can be manually applied by our team when reviewing your quotation." },
-  { id: "faq-05", category: "Customization & Branding", question: "What file formats do you accept for logos?", keywords: ["logo", "format", "artwork", "vector"], answer: "We accept high-resolution PNG, JPG, WEBP, vector AI, EPS, and PDF files. Vector formats yield the sharpest print." },
-  { id: "faq-06", category: "Customization & Branding", question: "Can you match specific Pantone (PMS) colors?", keywords: ["pantone", "pms", "color"], answer: "Yes, for silk screen printing and custom dye lots, provide your PMS color codes in your quotation notes." },
-  { id: "faq-07", category: "Lead Time & Production", question: "How long does production take?", keywords: ["lead time", "turnaround", "production"], answer: "Standard production ranges from 7 to 14 business days after digital mock-up and payment approval." },
-  { id: "faq-08", category: "Lead Time & Production", question: "Do you accept rush orders?", keywords: ["rush", "urgent", "express"], answer: "Rush production (3-5 business days) is available for select items subject to factory capacity and a rush fee." },
-  { id: "faq-09", category: "Shipping & Delivery", question: "Where do you ship across the Philippines?", keywords: ["shipping", "delivery", "locations", "nationwide"], answer: "We deliver nationwide across Metro Manila, Greater Luzon, Visayas, and Mindanao via trusted courier partners." },
-  { id: "faq-10", category: "Shipping & Delivery", question: "Is free shipping offered?", keywords: ["free shipping", "shipping rate"], answer: "Orders over ₱25,000 within Metro Manila qualify for free standard door-to-door delivery." },
-  { id: "faq-11", category: "Payment & Billing", question: "What payment methods are supported?", keywords: ["payment", "bank transfer", "gcash", "terms"], answer: "We accept BDO/BPI corporate bank transfers, GCash, checks for approved corporate accounts, and credit cards." },
-  { id: "faq-12", category: "Payment & Billing", question: "Do you issue official receipts (BIR 2307)?", keywords: ["official receipt", "invoice", "bir", "2307"], answer: "Yes, all orders include a BIR-compliant Sales Invoice and Official Receipt. We accommodate 2307 withholding certificates." },
-  { id: "faq-13", category: "Samples & Mock-ups", question: "Can I inspect a physical sample before bulk production?", keywords: ["sample", "physical sample", "prototype"], answer: "Pre-production physical samples can be ordered for a minimal fee, which is credited back upon full order confirmation." },
-  { id: "faq-14", category: "Samples & Mock-ups", question: "Do you provide free digital 2D/3D mockups?", keywords: ["mockup", "digital proof", "preview"], answer: "Yes, our in-house graphics team provides free digital visual proofs prior to running mass production." },
-];
 
 const ACTIVE_PIPELINE_STAGES = [
   "Agreement and Purchase Order",
@@ -745,62 +727,6 @@ export async function respondToQuotationAction(formData: any) {
 }
 
 /**
- * Creates or updates an FAQ entry.
- */
-export async function saveFaqAction(faqData: {
-  id?: string;
-  category: string;
-  question: string;
-  keywords: string[];
-  answer: string;
-}) {
-  try {
-    await requireAdmin();
-
-    if (faqData.id) {
-      const [updated] = await db
-        .update(faqs)
-        .set({
-          category: faqData.category,
-          question: faqData.question,
-          keywords: faqData.keywords,
-          answer: faqData.answer,
-          updatedAt: new Date(),
-        })
-        .where(eq(faqs.id, faqData.id))
-        .returning();
-      return { success: true, faq: updated };
-    } else {
-      const [created] = await db
-        .insert(faqs)
-        .values({
-          category: faqData.category,
-          question: faqData.question,
-          keywords: faqData.keywords,
-          answer: faqData.answer,
-        })
-        .returning();
-      return { success: true, faq: created };
-    }
-  } catch (err: any) {
-    return { success: false, error: err?.message || "Failed to save FAQ." };
-  }
-}
-
-/**
- * Deletes an FAQ entry.
- */
-export async function deleteFaqAction(faqId: string) {
-  try {
-    await requireAdmin();
-    await db.delete(faqs).where(eq(faqs.id, faqId));
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err?.message || "Failed to delete FAQ." };
-  }
-}
-
-/**
  * Admin replies to customer inquiry.
  */
 export async function replyToInquiryAction(inquiryId: string, replyText: string) {
@@ -820,26 +746,6 @@ export async function replyToInquiryAction(inquiryId: string, replyText: string)
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to update inquiry." };
-  }
-}
-
-/**
- * Fetches all FAQs for admin management.
- */
-export async function getFaqsAdminAction() {
-  try {
-    await requireAdmin();
-    if (process.env.DATABASE_URL) {
-      const allFaqs = await db.query.faqs.findMany({
-        orderBy: [desc(faqs.createdAt)],
-      });
-      if (allFaqs && allFaqs.length > 0) {
-        return { success: true, faqs: allFaqs };
-      }
-    }
-    return { success: true, faqs: DEFAULT_FAQS };
-  } catch (err: any) {
-    return { success: false, error: err?.message };
   }
 }
 
