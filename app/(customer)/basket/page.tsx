@@ -246,12 +246,16 @@ export default function BasketPage() {
           printMethod: i.printMethod,
           placement: i.placement,
           designNotes: i.designNotes || "",
-          logoKey: i.logoKey || undefined,
+          logoKey: i.logoImage?.url || i.logoKey || undefined,
           referenceKey: i.referenceKey || undefined,
+          logoImage: i.logoImage,
+          designPreference: i.designPreference || "existing",
           referenceImages:
-            i.referenceImages && i.referenceImages.length > 0
-              ? i.referenceImages
-              : (i.referenceUrls || []).map((url) => ({ url })),
+            i.designPreference === "custom"
+              ? i.referenceImages && i.referenceImages.length > 0
+                ? i.referenceImages
+                : (i.referenceUrls || []).map((url) => ({ url }))
+              : [],
           eventType: i.eventType,
           eventTypeOther: i.eventTypeOther || "",
           targetDeliveryDate: i.targetDeliveryDate || "",

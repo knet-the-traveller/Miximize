@@ -86,6 +86,13 @@ export async function buildQuotationItemsWithUploads(
     designNotes?: string;
     logoKey?: string;
     referenceKey?: string;
+    logoImage?: {
+      url: string;
+      publicId?: string | null;
+      uploadId?: string | null;
+      fileName?: string | null;
+    };
+    designPreference?: "existing" | "custom";
     referenceImages?: Array<{
       url: string;
       publicId?: string | null;
@@ -103,7 +110,9 @@ export async function buildQuotationItemsWithUploads(
   const attachmentKeys = Array.from(
     new Set(
       rawItems.flatMap((item) => [
-        ...[item.logoKey, item.referenceKey].filter((key): key is string => Boolean(key)),
+        ...[item.logoKey, item.referenceKey, item.logoImage?.url].filter((key): key is string =>
+          Boolean(key)
+        ),
         ...(item.referenceImages || []).map((img) => img.url).filter(Boolean),
       ])
     )
@@ -123,7 +132,19 @@ export async function buildQuotationItemsWithUploads(
         fileName: img.fileName || matched?.fileName || null,
       };
     });
-    if (normalizedRefs.length === 0) {
+    const matchedLogo = item.logoImage ? uploadsByKey.get(item.logoImage.url) : undefined;
+    const normalizedLogo: ChatAttachment | null = item.logoImage
+      ? {
+          url: item.logoImage.url,
+          publicId: item.logoImage.publicId || matchedLogo?.publicId || null,
+          uploadId: item.logoImage.uploadId || matchedLogo?.id || null,
+          fileName: item.logoImage.fileName || matchedLogo?.fileName || null,
+        }
+      : null;
+
+    // Legacy items (no separate logo) kept every upload in referenceImages, so rebuild
+    // them from the old keys. New items must not have the logo mixed into the references.
+    if (!normalizedLogo && normalizedRefs.length === 0) {
       for (const fallbackKey of [item.logoKey, item.referenceKey]) {
         if (
           fallbackKey &&
@@ -157,10 +178,20 @@ export async function buildQuotationItemsWithUploads(
       printMethod: item.printMethod,
       placement: item.placement,
       designNotes: item.designNotes || "",
-      logoUploadId:
-        uploadsByKey.get(item.logoKey || "")?.id || normalizedRefs[0]?.uploadId || null,
-      referenceUploadId:
-        uploadsByKey.get(item.referenceKey || "")?.id || normalizedRefs[1]?.uploadId || null,
+      ...(normalizedLogo
+        ? {
+            logoImage: normalizedLogo,
+            designPreference: item.designPreference || "existing",
+            logoUploadId: normalizedLogo.uploadId || null,
+            referenceUploadId:
+              uploadsByKey.get(item.referenceKey || "")?.id || normalizedRefs[0]?.uploadId || null,
+          }
+        : {
+            logoUploadId:
+              uploadsByKey.get(item.logoKey || "")?.id || normalizedRefs[0]?.uploadId || null,
+            referenceUploadId:
+              uploadsByKey.get(item.referenceKey || "")?.id || normalizedRefs[1]?.uploadId || null,
+          }),
       referenceImages: normalizedRefs,
       eventType: item.eventType,
       eventTypeOther: item.eventTypeOther || "",

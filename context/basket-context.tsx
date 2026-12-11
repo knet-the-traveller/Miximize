@@ -35,6 +35,11 @@ export interface BasketItem {
   referenceKey?: string;
   referenceUrl?: string;
   referenceUrls?: string[];
+  /** Company logo (required). */
+  logoImage?: BasketReferenceImage;
+  /** "existing" = follow the product's existing design; "custom" = customer uploaded references. */
+  designPreference?: "existing" | "custom";
+  /** Design reference images only (0-3). Empty when designPreference is "existing". */
   referenceImages?: BasketReferenceImage[];
   eventType: string;
   eventTypeOther?: string;
@@ -68,6 +73,32 @@ const BasketDrawerContext = createContext<BasketDrawerContextType | undefined>(u
 
 const BASKET_STORAGE_KEY = "miximize_quotation_basket";
 
+/**
+ * Items saved before logos and design references were separate stored every upload in
+ * `referenceImages`, with the first one acting as the logo. Split them so old baskets
+ * still check out: first image becomes the logo, the rest become design references.
+ */
+function normalizeStoredItem(item: BasketItem): BasketItem {
+  if (item.logoImage || item.designPreference) return item;
+
+  const legacy: BasketReferenceImage[] =
+    Array.isArray(item.referenceImages) && item.referenceImages.length > 0
+      ? item.referenceImages
+      : (item.referenceUrls || []).map((url) => ({ url }));
+  if (legacy.length === 0) return item;
+
+  const [logo, ...rest] = legacy;
+  return {
+    ...item,
+    logoImage: logo,
+    designPreference: rest.length > 0 ? "custom" : "existing",
+    referenceImages: rest,
+    referenceUrls: rest.map((img) => img.url),
+    referenceUrl: rest[0]?.url,
+    referenceKey: rest[0]?.url,
+  };
+}
+
 export function BasketProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<BasketItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -81,7 +112,10 @@ export function BasketProvider({ children }: { children: React.ReactNode }) {
     try {
       const stored = localStorage.getItem(BASKET_STORAGE_KEY);
       if (stored) {
-        setItems(JSON.parse(stored));
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          setItems((parsed as BasketItem[]).map(normalizeStoredItem));
+        }
       }
     } catch {
       // fallback

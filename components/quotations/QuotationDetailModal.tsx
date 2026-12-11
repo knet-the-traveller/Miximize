@@ -21,6 +21,7 @@ import {
   retryBuyerQuoteNotificationAction,
 } from "@/lib/actions/quotations";
 import { AdminStatusBadge } from "@/components/admin/AdminTablePrimitives";
+import { ItemArtworkSummary } from "@/components/orders/ItemArtworkSummary";
 import { getQuotationDisplayStatus, isQuotationNeedsAction } from "@/components/admin/types";
 
 export interface BuyerQuoteActionResult {
@@ -625,6 +626,7 @@ export function QuotationDetailModal({
                               {item.placement || item.printPlacement || "Chest"})
                             </div>
                           )}
+                          <ItemArtworkSummary item={item} />
                         </div>
                         <div className="text-left sm:text-right shrink-0">
                           <div className="font-semibold text-neutral-900 tabular-nums">
@@ -1051,6 +1053,7 @@ export function QuotationDetailModal({
                             {item.placement || item.printPlacement || "Chest"})
                           </div>
                         )}
+                        <ItemArtworkSummary item={item} />
                       </div>
                       <div className="flex items-center gap-2">
                         <label className="text-neutral-600 font-medium">Unit Price (₱):</label>

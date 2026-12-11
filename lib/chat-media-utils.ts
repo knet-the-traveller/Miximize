@@ -46,6 +46,15 @@ export function collectItemUploadIds(items: unknown): string[] {
     if (typeof rec.logoUploadId === "string" && UUID_REGEX.test(rec.logoUploadId)) {
       ids.add(rec.logoUploadId);
     }
+    const logoImage = rec.logoImage as Record<string, unknown> | null | undefined;
+    if (
+      logoImage &&
+      typeof logoImage === "object" &&
+      typeof logoImage.uploadId === "string" &&
+      UUID_REGEX.test(logoImage.uploadId)
+    ) {
+      ids.add(logoImage.uploadId);
+    }
     if (typeof rec.referenceUploadId === "string" && UUID_REGEX.test(rec.referenceUploadId)) {
       ids.add(rec.referenceUploadId);
     }
@@ -86,6 +95,31 @@ export function extractReferenceImagesFromItems(
     if (!raw || typeof raw !== "object") continue;
     const item = raw as Record<string, unknown>;
 
+    // New items keep the company logo separate from the design references, so tag each one.
+    // Older items have no logoImage and stay untagged.
+    const logoRec =
+      item.logoImage && typeof item.logoImage === "object"
+        ? (item.logoImage as Record<string, unknown>)
+        : null;
+    const hasSeparateLogo = Boolean(logoRec && typeof logoRec.url === "string" && logoRec.url);
+    if (logoRec && hasSeparateLogo) {
+      const uploadId = typeof logoRec.uploadId === "string" ? logoRec.uploadId : null;
+      const uploadRow = uploadId ? uploadsById?.get(uploadId) : undefined;
+      pushAttachment({
+        url: logoRec.url as string,
+        publicId:
+          (typeof logoRec.publicId === "string" ? logoRec.publicId : null) ||
+          uploadRow?.publicId ||
+          null,
+        uploadId,
+        fileName:
+          (typeof logoRec.fileName === "string" ? logoRec.fileName : null) ||
+          uploadRow?.fileName ||
+          "Company logo",
+        kind: "logo",
+      });
+    }
+
     if (Array.isArray(item.referenceImages)) {
       for (const img of item.referenceImages) {
         if (!img || typeof img !== "object") continue;
@@ -95,6 +129,7 @@ export function extractReferenceImagesFromItems(
         const uploadId = typeof rec.uploadId === "string" ? rec.uploadId : null;
         const uploadRow = uploadId ? uploadsById?.get(uploadId) : undefined;
         pushAttachment({
+          ...(hasSeparateLogo ? { kind: "reference" as const } : {}),
           url,
           publicId:
             (typeof rec.publicId === "string" ? rec.publicId : null) ||
@@ -177,6 +212,7 @@ export function stripMediaFromItems<T extends Record<string, any>>(
       ...item,
       logoUploadId: null,
       referenceUploadId: null,
+      logoImage: null,
       referenceImages: [],
     };
     delete copy.logoKey;

@@ -8,10 +8,11 @@ import { useBasket } from "@/context/basket-context";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ProductImageGallery } from "@/components/products/ProductImageGallery";
+import type { ReferenceImageItem } from "@/components/products/ReferenceImagesUploader";
 import {
-  ReferenceImagesUploader,
-  type ReferenceImageItem,
-} from "@/components/products/ReferenceImagesUploader";
+  LogoAndDesignFields,
+  type DesignPreference,
+} from "@/components/products/LogoAndDesignFields";
 import { ProductColorSelector } from "@/components/products/ProductColorSelector";
 import { QuantityField } from "@/components/products/QuantityField";
 import { FieldLabel } from "@/components/products/FieldLabel";
@@ -56,6 +57,9 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
   const [eventTypeOtherError, setEventTypeOtherError] = useState<string | null>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
 
+  const [logoImages, setLogoImages] = useState<ReferenceImageItem[]>([]);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [designPreference, setDesignPreference] = useState<DesignPreference>("existing");
   const [referenceImages, setReferenceImages] = useState<ReferenceImageItem[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [imageIndex, setImageIndex] = useState<number>(0);
@@ -82,24 +86,27 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
     setEventType(editingItem.eventType || EVENT_OPTIONS[0]);
     setEventTypeOther(editingItem.eventTypeOther || "");
 
-    const imgs: ReferenceImageItem[] =
-      Array.isArray(editingItem.referenceImages) && editingItem.referenceImages.length > 0
-        ? editingItem.referenceImages.map((img, idx) => ({
-            id: `edit-ref-${idx}-${Date.now()}`,
-            url: img.url,
-            publicId: img.publicId || undefined,
-            uploadId: img.uploadId || undefined,
-            name: img.fileName || `Reference ${idx + 1}`,
-            uploading: false,
-          }))
-        : (editingItem.referenceUrls || []).map((url, idx) => ({
-            id: `edit-ref-${idx}-${Date.now()}`,
-            url,
-            name: `Reference ${idx + 1}`,
-            uploading: false,
-          }));
-    if (imgs.length > 0) {
-      setReferenceImages(imgs);
+    if (editingItem.logoImage?.url) {
+      setLogoImages([
+        {
+          url: editingItem.logoImage.url,
+          publicId: editingItem.logoImage.publicId || undefined,
+          uploadId: editingItem.logoImage.uploadId || undefined,
+          name: editingItem.logoImage.fileName || "Company logo",
+          uploading: false,
+        },
+      ]);
+    }
+    setDesignPreference(editingItem.designPreference === "custom" ? "custom" : "existing");
+    const refs = (editingItem.referenceImages || []).map((img, idx) => ({
+      url: img.url,
+      publicId: img.publicId || undefined,
+      uploadId: img.uploadId || undefined,
+      name: img.fileName || `Reference ${idx + 1}`,
+      uploading: false,
+    }));
+    if (refs.length > 0) {
+      setReferenceImages(refs);
     }
   }, [editingItem]);
 
@@ -172,29 +179,49 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
       }
     }
 
-    if (referenceImages.some((img) => img.uploading)) {
-      const msg = "Please wait for your reference image(s) to finish uploading.";
-      setUploadError(msg);
+    const uploading = logoImages.some((img) => img.uploading) ||
+      (designPreference === "custom" && referenceImages.some((img) => img.uploading));
+    if (uploading) {
+      const msg = "Please wait for your image(s) to finish uploading.";
       setFormError(msg);
       return;
     }
 
-    const uploadedRefs = referenceImages
-      .filter((img) => !img.uploading)
-      .map((img) => ({
-        url: img.url,
-        publicId: img.publicId || null,
-        uploadId: img.uploadId || null,
-        fileName: img.name || null,
-      }));
+    const logo = logoImages.find((img) => !img.uploading);
+    if (!logo) {
+      const msg = "Please upload your company logo before adding to your quotation basket.";
+      setLogoError(msg);
+      setFormError(msg);
+      return;
+    }
 
-    if (uploadedRefs.length === 0) {
+    // Design references only count when the customer chose to upload them.
+    const uploadedRefs =
+      designPreference === "custom"
+        ? referenceImages
+            .filter((img) => !img.uploading)
+            .map((img) => ({
+              url: img.url,
+              publicId: img.publicId || null,
+              uploadId: img.uploadId || null,
+              fileName: img.name || null,
+            }))
+        : [];
+
+    if (designPreference === "custom" && uploadedRefs.length === 0) {
       const msg =
-        "Please upload at least one reference image or logo before adding to your quotation basket.";
+        "Upload at least one design reference image, or choose “Use Existing Product Design”.";
       setUploadError(msg);
       setFormError(msg);
       return;
     }
+
+    const logoImage = {
+      url: logo.url,
+      publicId: logo.publicId || null,
+      uploadId: logo.uploadId || null,
+      fileName: logo.name || null,
+    };
 
     const unitPrice = priceCalculation?.unitPrice || product.basePrice;
     const subtotal = priceCalculation?.subtotal || unitPrice * quantity;
@@ -210,10 +237,12 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
       printMethod: printMethod || "Standard",
       placement: placement || "Standard",
       designNotes,
-      logoKey: uploadedUrls[0] || undefined,
-      logoUrl: uploadedUrls[0] || undefined,
-      referenceKey: uploadedUrls[1] || undefined,
-      referenceUrl: uploadedUrls[1] || undefined,
+      logoKey: logoImage.url,
+      logoUrl: logoImage.url,
+      logoImage,
+      designPreference,
+      referenceKey: uploadedUrls[0] || undefined,
+      referenceUrl: uploadedUrls[0] || undefined,
       referenceUrls: uploadedUrls,
       referenceImages: uploadedRefs,
       eventType,
@@ -362,13 +391,19 @@ export function ProductDetailClient({ initialProduct, initialEditId }: ProductDe
               )}
             </FormSection>
 
-            {/* Step 2: logo / reference images */}
+            {/* Step 2: company logo (required) and design reference (optional) */}
             <FormSection step={2} title="Add your logo or design">
-              <ReferenceImagesUploader
-                images={referenceImages}
-                setImages={setReferenceImages}
-                uploadError={uploadError}
-                setUploadError={setUploadError}
+              <LogoAndDesignFields
+                logoImages={logoImages}
+                setLogoImages={setLogoImages}
+                logoError={logoError}
+                setLogoError={setLogoError}
+                designPreference={designPreference}
+                setDesignPreference={setDesignPreference}
+                referenceImages={referenceImages}
+                setReferenceImages={setReferenceImages}
+                referenceError={uploadError}
+                setReferenceError={setUploadError}
               />
             </FormSection>
 

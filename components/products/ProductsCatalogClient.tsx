@@ -17,6 +17,7 @@ import {
 import { Search, Filter, X, SlidersHorizontal, Check, Plus, ArrowRight } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { PriceFilter, cleanPrice, describePriceRange } from "@/components/products/PriceFilter";
+import { Reveal } from "@/components/home/Reveal";
 
 const CATEGORIES = ["All", ...PRODUCT_CATEGORIES.map((c) => c.name)];
 
@@ -349,7 +350,8 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
           {/* Product Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* 1st Card: Custom Product Not in List */}
-            <div className="relative bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
+            <Reveal className="h-full">
+            <div className="relative h-full bg-neutral-50 border-2 border-dashed border-neutral-300 hover:border-neutral-900 transition-colors group flex flex-col justify-between">
               <div>
                 <div className="relative aspect-square bg-white border-b border-neutral-200 overflow-hidden flex flex-col items-center justify-center p-6 text-center">
                   <div className="w-14 h-14 rounded-full border border-neutral-900 flex items-center justify-center mb-3 group-hover:bg-neutral-900 group-hover:text-white transition-colors">
@@ -407,11 +409,14 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                 </Link>
               </div>
             </div>
+            </Reveal>
 
-            {filteredProducts.map((prod) => (
+            {filteredProducts.map((prod, index) => (
+              // Cards fade in as they scroll into view. The delay staggers each row of three
+              // (the custom card above is position 0, so products start at position 1).
+              <Reveal key={prod.id} className="h-full" delay={((index + 1) % 3) * 90}>
               <div
-                key={prod.id}
-                className="relative bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
+                className="relative h-full bg-white border border-neutral-200 hover:border-neutral-900 transition-colors group flex flex-col justify-between"
               >
                 <div className="flex flex-col flex-1">
                   {/* Illustration / Photo Preview */}
@@ -461,6 +466,7 @@ export function ProductsCatalogClient({ initialProducts }: ProductsCatalogClient
                 </div>
 
               </div>
+              </Reveal>
             ))}
           </div>
 

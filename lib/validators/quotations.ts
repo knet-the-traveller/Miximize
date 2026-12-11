@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 
+const uploadedImageSchema = z.object({
+  url: z.string().min(1),
+  publicId: z.string().nullable().optional(),
+  uploadId: z.string().nullable().optional(),
+  fileName: z.string().nullable().optional(),
+});
+
+export const MAX_DESIGN_REFERENCE_IMAGES = 3;
+
 export const quotationItemInputSchema = z
   .object({
     productId: z.string().min(1),
@@ -19,17 +28,22 @@ export const quotationItemInputSchema = z
     designNotes: z.string().optional().default(""),
     logoKey: z.string().optional(),
     referenceKey: z.string().optional(),
+    // Company logo is required on every item.
+    logoImage: z.object(uploadedImageSchema.shape, {
+      required_error: "Please upload your company logo.",
+      invalid_type_error: "Please upload your company logo.",
+    }),
+    // "existing" = follow the product's existing design; "custom" = customer uploaded references.
+    designPreference: z.enum(["existing", "custom"]).optional().default("existing"),
+    // Design reference images are optional. Ignored unless designPreference is "custom".
     referenceImages: z
-      .array(
-        z.object({
-          url: z.string().min(1),
-          publicId: z.string().nullable().optional(),
-          uploadId: z.string().nullable().optional(),
-          fileName: z.string().nullable().optional(),
-        })
+      .array(uploadedImageSchema)
+      .max(
+        MAX_DESIGN_REFERENCE_IMAGES,
+        `You can upload up to ${MAX_DESIGN_REFERENCE_IMAGES} design reference images.`
       )
-      .min(1, "Please upload at least one reference image.")
-      .max(3),
+      .optional()
+      .default([]),
     eventType: z.string().min(1),
     eventTypeOther: z.string().optional().default(""),
     targetDeliveryDate: z.string().optional().default(""),
@@ -43,6 +57,14 @@ export const quotationItemInputSchema = z
         code: z.ZodIssueCode.custom,
         message: "Catalog items must have a positive estimated price.",
         path: ["estimatedUnitPrice"],
+      });
+    }
+    if (item.designPreference === "custom" && item.referenceImages.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "Upload at least one design reference image, or choose to use the existing product design.",
+        path: ["referenceImages"],
       });
     }
     if (isCustom && item.productName.trim().length < 3) {

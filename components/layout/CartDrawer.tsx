@@ -106,7 +106,9 @@ export function CartDrawer() {
                     <ProductSvg
                       productId={item.productId}
                       imageUrls={
-                        item.referenceImages?.length
+                        item.logoImage?.url
+                          ? [item.logoImage.url, ...(item.referenceImages || []).map((img) => img.url)]
+                          : item.referenceImages?.length
                           ? item.referenceImages.map((img) => img.url)
                           : item.referenceUrls?.length
                           ? item.referenceUrls

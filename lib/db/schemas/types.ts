@@ -127,7 +127,14 @@ export interface ChatAttachment {
   publicId?: string | null;
   uploadId?: string | null;
   fileName?: string | null;
+  /**
+   * Set on customer artwork pinned in order chats so staff can tell the company logo
+   * from design reference images. Absent on ordinary chat attachments and legacy items.
+   */
+  kind?: "logo" | "reference";
 }
+
+export type DesignPreference = "existing" | "custom";
 
 export interface QuotationItemRecord {
   id: string;
@@ -143,6 +150,11 @@ export interface QuotationItemRecord {
   designNotes?: string;
   logoUploadId?: string | null;
   referenceUploadId?: string | null;
+  /** Company logo (required on new requests). Older items have none. */
+  logoImage?: ChatAttachment | null;
+  /** "existing" = follow the product's existing design; "custom" = customer uploaded references. */
+  designPreference?: DesignPreference;
+  /** Design reference images only. On older items this may also contain the logo. */
   referenceImages?: ChatAttachment[];
   eventType: string;
   eventTypeOther?: string;

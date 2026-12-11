@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Mail, Phone } from "lucide-react";
 import { FaqAccordion } from "@/components/faq/FaqAccordion";
+import { Reveal } from "@/components/home/Reveal";
 import { FAQ_CATEGORIES, FAQ_CONTACT } from "@/lib/constants/faqs";
 
 export const metadata: Metadata = {
@@ -73,13 +74,16 @@ export default function FaqPage() {
                 aria-labelledby={`${category.id}-heading`}
                 className="scroll-mt-32 lg:scroll-mt-24"
               >
-                <div className="mb-6 pb-4 border-b border-neutral-200">
-                  <h2 id={`${category.id}-heading`} className="type-h2 text-neutral-900">
-                    {category.title}
-                  </h2>
-                  <p className="type-body text-neutral-600 mt-2">{category.description}</p>
-                </div>
-                <FaqAccordion items={category.items} />
+                {/* The section keeps its id so the category links still jump to it; only the content fades in. */}
+                <Reveal>
+                  <div className="mb-6 pb-4 border-b border-neutral-200">
+                    <h2 id={`${category.id}-heading`} className="type-h2 text-neutral-900">
+                      {category.title}
+                    </h2>
+                    <p className="type-body text-neutral-600 mt-2">{category.description}</p>
+                  </div>
+                  <FaqAccordion items={category.items} />
+                </Reveal>
               </section>
             ))}
           </div>
@@ -89,6 +93,7 @@ export default function FaqPage() {
       {/* Still need help */}
       <section aria-labelledby="faq-help-heading" className="py-12 sm:py-16 bg-paper">
         <div className="container mx-auto px-4 sm:px-6">
+          <Reveal>
           <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-xl space-y-3">
               <h2 id="faq-help-heading" className="type-h2 text-neutral-900">
@@ -131,6 +136,7 @@ export default function FaqPage() {
               </Link>
             </div>
           </div>
+          </Reveal>
         </div>
       </section>
     </div>

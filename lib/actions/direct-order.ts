@@ -82,13 +82,32 @@ export async function confirmDirectOrderAction(formData: any) {
     let hasCustomItems = false;
     for (const item of data.items) {
       const isCustomItem = Boolean(item.isCustom || item.productId === "custom");
-      const cleanRefs = (item.referenceImages || []).filter((img) => isTrustedUploadUrl(img.url));
-      if (cleanRefs.length === 0) {
+      // The company logo is required. Design references are optional and only kept when
+      // the customer chose to upload them (the two choices are mutually exclusive).
+      if (!isTrustedUploadUrl(item.logoImage.url)) {
         return {
           success: false,
-          error: `At least one valid reference image is required for ${item.productName}.`,
+          error: `A valid company logo is required for ${item.productName}.`,
         };
       }
+      const logoImage = { ...item.logoImage };
+      const cleanRefs =
+        item.designPreference === "custom"
+          ? (item.referenceImages || []).filter((img) => isTrustedUploadUrl(img.url))
+          : [];
+      if (item.designPreference === "custom" && cleanRefs.length === 0) {
+        return {
+          success: false,
+          error: `Please upload a valid design reference image for ${item.productName}, or choose the existing product design.`,
+        };
+      }
+      const artworkFields = {
+        logoImage,
+        designPreference: item.designPreference,
+        logoKey: logoImage.url,
+        referenceKey: cleanRefs[0]?.url,
+        referenceImages: cleanRefs,
+      };
 
       if (item.quantity > MAX_ORDER_QUANTITY) {
         return {
@@ -110,7 +129,7 @@ export async function confirmDirectOrderAction(formData: any) {
           isCustom: true,
           productName: item.productName.trim(),
           customDescription: (item.customDescription || item.productName).trim(),
-          referenceImages: cleanRefs,
+          ...artworkFields,
           estimatedUnitPrice: 0,
           estimatedSubtotal: 0,
         });
@@ -149,7 +168,7 @@ export async function confirmDirectOrderAction(formData: any) {
       authoritativeItems.push({
         ...item,
         productName: catalogProduct.name,
-        referenceImages: cleanRefs,
+        ...artworkFields,
         estimatedUnitPrice: calc.unitPrice,
         estimatedSubtotal: calc.subtotal,
       });

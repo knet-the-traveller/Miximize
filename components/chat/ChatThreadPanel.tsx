@@ -291,7 +291,11 @@ export function ChatThreadPanel({
           >
             <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-neutral-900">
               <Images className="w-3.5 h-3.5 text-accent" />
-              <span>Pinned Customer Reference Images ({referenceImages.length})</span>
+              <span>
+                {referenceImages.some((img) => img.kind)
+                  ? `Pinned Customer Images (${referenceImages.filter((img) => img.kind === "logo").length} logo · ${referenceImages.filter((img) => img.kind !== "logo").length} reference)`
+                  : `Pinned Customer Reference Images (${referenceImages.length})`}
+              </span>
             </div>
             <span className="text-neutral-900">
               {refsExpanded ? (
@@ -311,17 +315,28 @@ export function ChatThreadPanel({
                   onClick={() =>
                     setLightboxUrl({
                       url: img.url,
-                      label: img.fileName || `Reference Image ${idx + 1}`,
+                      label:
+                        (img.kind === "logo" ? "Company logo: " : img.kind === "reference" ? "Design reference: " : "") +
+                        (img.fileName || `Reference Image ${idx + 1}`),
                     })
                   }
                   className="group relative w-16 h-16 rounded-lg overflow-hidden border border-neutral-200 bg-white shrink-0 hover:ring-2 hover:ring-neutral-900 transition"
-                  title={img.fileName || `Reference ${idx + 1}`}
+                  title={`${img.kind === "logo" ? "Company logo: " : img.kind === "reference" ? "Design reference: " : ""}${img.fileName || `Reference ${idx + 1}`}`}
                 >
                   <img
                     src={img.url}
                     alt={img.fileName || `Reference ${idx + 1}`}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full ${img.kind === "logo" ? "object-contain" : "object-cover"}`}
                   />
+                  {img.kind && (
+                    <span
+                      className={`absolute left-0 top-0 px-1 py-0.5 text-[8px] font-bold uppercase leading-none tracking-wider text-white ${
+                        img.kind === "logo" ? "bg-accent" : "bg-neutral-900"
+                      }`}
+                    >
+                      {img.kind === "logo" ? "Logo" : "Ref"}
+                    </span>
+                  )}
                   <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center transition">
                     <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition" />
                   </span>

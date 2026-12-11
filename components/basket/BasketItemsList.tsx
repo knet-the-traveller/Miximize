@@ -60,7 +60,9 @@ export function BasketItemsList({
                 <ProductSvg
                   productId={item.productId}
                   imageUrls={
-                    item.referenceImages?.length
+                    item.logoImage?.url
+                      ? [item.logoImage.url, ...(item.referenceImages || []).map((img) => img.url)]
+                      : item.referenceImages?.length
                       ? item.referenceImages.map((img) => img.url)
                       : item.referenceUrls?.length
                       ? item.referenceUrls
@@ -98,6 +100,17 @@ export function BasketItemsList({
                     {formatEventType(item.eventType, item.eventTypeOther)}
                   </span>
                 </div>
+                {item.logoImage && (
+                  <p className="text-[11px] text-neutral-500">
+                    Logo attached
+                    <span className="mx-1.5">•</span>
+                    {item.designPreference === "custom"
+                      ? `${item.referenceImages?.length || 0} design reference${
+                          (item.referenceImages?.length || 0) === 1 ? "" : "s"
+                        }`
+                      : "Existing product design"}
+                  </p>
+                )}
                 {item.designNotes && (
                   <p className="text-[11px] text-neutral-400 italic">
                     Notes: &quot;{item.designNotes}&quot;
