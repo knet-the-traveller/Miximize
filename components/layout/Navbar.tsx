@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBasket } from "@/context/basket-context";
 import { brandMark } from "@/lib/constants/catalog";
-import { ShoppingBag, Menu, X, Package, Boxes, Home, CircleHelp } from "lucide-react";
+import { ShoppingBag, Menu, X, Package, Boxes, Home, CircleHelp, Phone } from "lucide-react";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -42,6 +42,7 @@ export function Navbar() {
     { href: "/", label: "Home", icon: Home },
     { href: "/products", label: "Products", icon: Package },
     { href: "/faq", label: "FAQs", icon: CircleHelp },
+    { href: "/contact", label: "Contact", icon: Phone },
     { href: "/requests", label: "My Requests", icon: Boxes },
   ];
 
@@ -68,7 +69,7 @@ export function Navbar() {
         </Link>
 
         {/* Centered Minimalist Navigation */}
-        <nav className="hidden md:flex items-center gap-8">
+        <nav className="hidden md:flex items-center gap-5 lg:gap-8">
           {navLinks.map((link) => {
             const isActive =
               link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);

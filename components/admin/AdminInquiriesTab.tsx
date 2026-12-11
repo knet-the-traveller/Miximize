@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatPHP, formatDate } from "@/lib/utils";
@@ -20,6 +20,8 @@ import {
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import type { ChatAttachment } from "@/lib/db/schema";
 import { getAdminStatusLabel, type SelectedThread } from "./types";
+import { AdminPagination } from "./AdminPagination";
+import { usePagination } from "@/hooks/use-pagination";
 
 interface AdminInquiriesTabProps {
   orderThreads: any[];
@@ -391,6 +393,22 @@ export function AdminInquiriesTab({
         : null,
     [activeThread, ordersList]
   );
+  const threadPagination = usePagination(allThreads);
+  const inquiryPagination = usePagination(inquiriesList);
+
+  // When a conversation is opened from elsewhere (e.g. the Orders tab chat button) it may
+  // sit on a later page. Move the list to the page that contains it.
+  const activeThreadKey = activeThread ? `${activeThread.kind}:${activeThread.id}` : "";
+  useEffect(() => {
+    if (!activeThreadKey) return;
+    const index = allThreads.findIndex((t) => `${t.kind}:${t.id}` === activeThreadKey);
+    if (index >= 0) {
+      threadPagination.setPage(Math.floor(index / threadPagination.pageSize) + 1);
+    }
+    // Only re-run when the selected conversation changes, not when the user pages manually.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThreadKey]);
+
   const linkedPayments = linkedOrder?.payments || [];
   const linkedPoDocs = (linkedOrder?.documents || []).filter((d: any) => d.type === "po");
   const hasPendingPayment = linkedPayments.some((p: any) => p.status === "Pending");
@@ -426,7 +444,7 @@ export function AdminInquiriesTab({
               No active order or quotation chats yet.
             </div>
           ) : (
-            allThreads.map((thread) => {
+            threadPagination.pageItems.map((thread) => {
               const isSelected =
                 activeThread?.kind === thread.kind && activeThread?.id === thread.id;
               const lastMsg = thread.messages?.[thread.messages.length - 1];
@@ -479,6 +497,12 @@ export function AdminInquiriesTab({
               );
             })
           )}
+          <AdminPagination
+            pagination={threadPagination}
+            noun="conversations"
+            compact
+            className="sticky bottom-0 bg-white"
+          />
         </div>
 
         {/* Right: Active Chat Thread */}
@@ -661,7 +685,7 @@ export function AdminInquiriesTab({
             No general inquiries submitted yet.
           </div>
         ) : (
-          inquiriesList.map((inq) => (
+          inquiryPagination.pageItems.map((inq) => (
             <div
               key={inq.id}
               className="bg-white p-5 rounded-xl border border-neutral-200 shadow-sm space-y-3"
@@ -714,6 +738,11 @@ export function AdminInquiriesTab({
             </div>
           ))
         )}
+        <AdminPagination
+          pagination={inquiryPagination}
+          noun="inquiries"
+          className="rounded-xl border border-neutral-200 bg-white"
+        />
       </div>
 
       {/* Modal: Inquiry Reply */}

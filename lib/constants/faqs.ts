@@ -7,13 +7,6 @@
  * return or exchange terms, or fixed discounts).
  */
 
-export const FAQ_CONTACT = {
-  phone: "0917 598 6162",
-  phoneHref: "tel:+639175986162",
-  email: "miximizemarketing@gmail.com",
-  emailHref: "mailto:miximizemarketing@gmail.com",
-} as const;
-
 export interface FaqLink {
   href: string;
   label: string;
@@ -308,6 +301,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
         answer: [
           "For an existing order or quotation, use the chat on its page. You can also call 0917 598 6162 or email miximizemarketing@gmail.com.",
         ],
+        link: { href: "/contact", label: "See all contact options" },
       },
     ],
   },

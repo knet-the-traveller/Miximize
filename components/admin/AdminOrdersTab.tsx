@@ -39,6 +39,8 @@ import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReview
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
 import { AdminConfirmModal } from "./AdminConfirmModal";
 import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
+import { AdminPagination } from "./AdminPagination";
+import { usePagination } from "@/hooks/use-pagination";
 import { StatusStepper } from "@/components/orders/StatusStepper";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import {
@@ -842,6 +844,13 @@ export function AdminOrdersTab({
     });
   }, [ordersList, orderSearch, orderStatusFilter]);
 
+  // Pages are cut from the full filtered list. Changing the search text or status tab
+  // returns to page 1. If an order leaves the current filter (approved, archived, ...)
+  // and the page empties, the view moves to the last page that still has orders.
+  const pagination = usePagination(filteredOrders, {
+    resetKey: `${orderStatusFilter}|${orderSearch.trim().toLowerCase()}`,
+  });
+
   const hasCustomStatusFilter =
     orderStatusFilter !== "all" && !ORDER_TAB_ID_SET.has(orderStatusFilter);
 
@@ -939,7 +948,7 @@ export function AdminOrdersTab({
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((o) => {
+                pagination.pageItems.map((o) => {
                   const isAgreementStage = o.status === "Agreement and Purchase Order";
                   const isCompletion = o.status === "Completion";
                   const isArchived = o.status === "Archive";
@@ -1574,6 +1583,7 @@ export function AdminOrdersTab({
             </tbody>
           </table>
         </AdminTableScrollContainer>
+        <AdminPagination pagination={pagination} noun="orders" />
       </div>
 
       <AdminOrderReviewDialog

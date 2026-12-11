@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ArrowRight, Mail, Phone } from "lucide-react";
 import { FaqAccordion } from "@/components/faq/FaqAccordion";
 import { Reveal } from "@/components/home/Reveal";
-import { FAQ_CATEGORIES, FAQ_CONTACT } from "@/lib/constants/faqs";
+import { FAQ_CATEGORIES } from "@/lib/constants/faqs";
+import { CONTACT_INFO } from "@/lib/constants/contact";
 
 export const metadata: Metadata = {
   title: "FAQs | Miximize Marketing",
@@ -100,8 +101,8 @@ export default function FaqPage() {
                 Still have a question?
               </h2>
               <p className="type-body-lg text-neutral-600">
-                Tell us what you need and our team will review your request. For an existing order,
-                the chat on your order page is the fastest way to reach us.
+                Can&apos;t find what you&apos;re looking for? Our team is happy to help. Reach out to us
+                through any of our contact channels.
               </p>
             </div>
 
@@ -109,29 +110,29 @@ export default function FaqPage() {
               <ul className="space-y-3 type-body text-neutral-700">
                 <li>
                   <a
-                    href={FAQ_CONTACT.phoneHref}
+                    href={CONTACT_INFO.phoneHref}
                     className="inline-flex items-center gap-2.5 hover:text-accent transition-colors"
                   >
                     <Phone className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
-                    {FAQ_CONTACT.phone}
+                    {CONTACT_INFO.phone}
                   </a>
                 </li>
                 <li>
                   <a
-                    href={FAQ_CONTACT.emailHref}
+                    href={CONTACT_INFO.emailHref}
                     className="inline-flex items-center gap-2.5 break-all hover:text-accent transition-colors"
                   >
                     <Mail className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
-                    {FAQ_CONTACT.email}
+                    {CONTACT_INFO.email}
                   </a>
                 </li>
               </ul>
 
               <Link
-                href="/products/custom"
+                href="/contact"
                 className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap bg-neutral-900 px-8 text-xs tracking-[0.14em] text-white transition-colors hover:bg-accent type-label sm:w-auto"
               >
-                Request a Quote
+                Contact Us
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>

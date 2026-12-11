@@ -27,6 +27,8 @@ import {
   type OverflowMenuPosition,
 } from "./AdminTablePrimitives";
 import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
+import { AdminPagination } from "./AdminPagination";
+import { usePagination } from "@/hooks/use-pagination";
 
 interface AdminQuotationsTabProps {
   quotationsList: any[];
@@ -538,6 +540,12 @@ export function AdminQuotationsTab({
     });
   }, [quotationsList, linkedOrderByQuoteId, quoteSearch, activeTab]);
 
+  // Pages are cut from the full filtered list, so search and status tabs always cover
+  // every record. Changing the search text or status tab returns to page 1.
+  const pagination = usePagination(filteredQuotes, {
+    resetKey: `${activeTab}|${quoteSearch.trim().toLowerCase()}`,
+  });
+
   return (
     <div className="space-y-5">
       {/* Page Header */}
@@ -614,7 +622,7 @@ export function AdminQuotationsTab({
                   </td>
                 </tr>
               ) : (
-                filteredQuotes.map((q) => {
+                pagination.pageItems.map((q) => {
                   const primaryCustomer = q.customerName?.trim() || q.email || "—";
                   const primaryItem = q.items?.[0];
                   const itemName = primaryItem?.productName || "Custom Package";
@@ -743,6 +751,7 @@ export function AdminQuotationsTab({
             </tbody>
           </table>
         </AdminTableScrollContainer>
+        <AdminPagination pagination={pagination} noun="quotations" />
       </div>
 
       {/* Floating Overflow Menu for Row Actions */}

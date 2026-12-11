@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { AdminPagination } from "./AdminPagination";
+import { usePagination } from "@/hooks/use-pagination";
 import { Camera, Eye, EyeOff, Loader2, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
@@ -88,6 +90,12 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
       return matchesSearch && matchesVisibility && matchesRating;
     });
   }, [reviewedOrders, search, visibilityFilter, ratingFilter]);
+
+  // Pages are cut from the full filtered list. Changing the search or either filter
+  // returns to page 1.
+  const pagination = usePagination(filteredReviews, {
+    resetKey: `${visibilityFilter}|${ratingFilter}|${search.trim().toLowerCase()}`,
+  });
 
   const handleTogglePublic = async (order: any, nextApproved: boolean) => {
     setBusyOrderId(order.id);
@@ -278,7 +286,7 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
               : "No reviews match your current filters."}
           </div>
         ) : (
-          filteredReviews.map((order) => {
+          pagination.pageItems.map((order) => {
             const rev = order.customerReview;
             const commentText = (rev.comment || "").trim();
             const reviewPhotos: ChatAttachment[] = Array.isArray(rev.photos) ? rev.photos : [];
@@ -440,6 +448,12 @@ export function AdminReviewsTab({ ordersList, setOrdersList }: AdminReviewsTabPr
           })
         )}
       </div>
+
+      <AdminPagination
+        pagination={pagination}
+        noun="reviews"
+        className="rounded-xl border border-neutral-200 bg-white"
+      />
     </div>
   );
 }

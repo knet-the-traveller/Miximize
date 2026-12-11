@@ -8,6 +8,8 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { deleteProductAction, saveProductAction } from "@/lib/actions/products";
 import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
+import { AdminPagination } from "./AdminPagination";
+import { usePagination } from "@/hooks/use-pagination";
 
 interface AdminProductsTabProps {
   productsList: any[];
@@ -34,6 +36,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
   const [uploadingProductImages, setUploadingProductImages] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState(false);
+  const pagination = usePagination(productsList);
   const deletingProductRef = useRef(false);
 
   useEffect(() => {
@@ -202,7 +205,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {productsList.map((p) => (
+              {pagination.pageItems.map((p) => (
                 <tr key={p.id} className="hover:bg-neutral-50/50">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -274,6 +277,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
             </tbody>
           </table>
         </AdminTableScrollContainer>
+        <AdminPagination pagination={pagination} noun="products" />
       </div>
 
       {/* Modal: Product Edit/Create */}
