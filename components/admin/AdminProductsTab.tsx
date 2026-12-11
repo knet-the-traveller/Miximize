@@ -7,6 +7,7 @@ import { formatPHP } from "@/lib/utils";
 import { PRODUCT_CATEGORIES } from "@/lib/constants/catalog";
 import { ProductSvg } from "@/components/illustrations/ProductSvg";
 import { deleteProductAction, saveProductAction } from "@/lib/actions/products";
+import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
 
 interface AdminProductsTabProps {
   productsList: any[];
@@ -188,8 +189,8 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
 
       {/* Products Table */}
       <div className="bg-white rounded-xl border border-neutral-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <AdminTableScrollContainer ariaLabel="Scroll products table horizontally">
+          <table className="w-full min-w-[780px] text-left text-xs">
             <thead className="bg-neutral-50 text-neutral-500 font-medium border-b border-neutral-100">
               <tr>
                 <th className="px-4 py-3">Product</th>
@@ -272,7 +273,7 @@ export function AdminProductsTab({ productsList, setProductsList }: AdminProduct
               ))}
             </tbody>
           </table>
-        </div>
+        </AdminTableScrollContainer>
       </div>
 
       {/* Modal: Product Edit/Create */}

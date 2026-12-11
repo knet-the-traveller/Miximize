@@ -38,6 +38,7 @@ import { generatePurchaseOrderPdfBytes } from "@/lib/po-pdf";
 import { AdminOrderReviewDialog, type ReviewFormState } from "./AdminOrderReviewDialog";
 import { AdminOrderTimelineDialog, type OrderStatusFormState } from "./AdminOrderActionDialogs";
 import { AdminConfirmModal } from "./AdminConfirmModal";
+import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
 import { StatusStepper } from "@/components/orders/StatusStepper";
 import { broadcastClientRealtime } from "@/lib/client-realtime";
 import {
@@ -906,8 +907,8 @@ export function AdminOrdersTab({
 
       {/* Orders Table */}
       <div className="bg-white rounded-sm border border-neutral-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] lg:min-w-0 table-auto text-left text-xs border-collapse">
+        <AdminTableScrollContainer ariaLabel="Scroll orders table horizontally">
+          <table className="w-full min-w-[980px] table-auto text-left text-xs border-collapse">
             <thead className="bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-500 font-semibold border-b border-neutral-200">
               <tr>
                 <th className="px-3 py-3 whitespace-nowrap w-[124px] xl:w-[144px]">Order</th>
@@ -916,7 +917,7 @@ export function AdminOrdersTab({
                   Total
                 </th>
                 <th className="px-3 py-3 whitespace-nowrap w-[148px] xl:w-[168px]">Status</th>
-                <th className="sticky right-0 z-10 bg-neutral-50 px-3 py-3 text-left whitespace-nowrap w-px border-l border-neutral-100">
+                <th className="bg-neutral-50 px-3 py-3 text-left whitespace-nowrap w-px border-l border-neutral-100">
                   Actions
                 </th>
               </tr>
@@ -1056,8 +1057,8 @@ export function AdminOrdersTab({
                           </div>
                         </td>
 
-                        {/* ACTIONS (left-anchored inline buttons, sticky right) */}
-                        <td className="sticky right-0 z-10 bg-white group-hover:bg-neutral-50 transition-colors px-3 py-3 text-left whitespace-nowrap align-middle border-l border-neutral-100">
+                        {/* ACTIONS (left-anchored inline buttons) */}
+                        <td className="bg-white group-hover:bg-neutral-50 transition-colors px-3 py-3 text-left whitespace-nowrap align-middle border-l border-neutral-100">
                           <div className="inline-flex items-center justify-start gap-2 flex-nowrap">
                             {/* 1. Timeline (n) — always first at the same x position */}
                             <button
@@ -1572,7 +1573,7 @@ export function AdminOrdersTab({
               )}
             </tbody>
           </table>
-        </div>
+        </AdminTableScrollContainer>
       </div>
 
       <AdminOrderReviewDialog

@@ -26,6 +26,7 @@ import {
   computeOverflowMenuPosition,
   type OverflowMenuPosition,
 } from "./AdminTablePrimitives";
+import { AdminTableScrollContainer } from "./AdminTableScrollContainer";
 
 interface AdminQuotationsTabProps {
   quotationsList: any[];
@@ -583,8 +584,8 @@ export function AdminQuotationsTab({
 
       {/* Quotations Table */}
       <div className="bg-white rounded-sm border border-neutral-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-xs border-collapse">
+        <AdminTableScrollContainer ariaLabel="Scroll quotations table horizontally">
+          <table className="w-full min-w-[900px] lg:table-fixed text-left text-xs border-collapse">
             <colgroup>
               <col className="w-[112px]" />
               <col className="lg:w-[21%]" />
@@ -600,7 +601,7 @@ export function AdminQuotationsTab({
                 <th className="px-3 py-3 whitespace-nowrap">Items</th>
                 <th className="px-3 py-3 text-right whitespace-nowrap">Total</th>
                 <th className="px-3 py-3 whitespace-nowrap">Status</th>
-                <th className="sticky right-0 z-10 bg-neutral-50 px-3 py-3 text-right whitespace-nowrap border-l border-neutral-100">
+                <th className="bg-neutral-50 px-3 py-3 text-right whitespace-nowrap border-l border-neutral-100">
                   Actions
                 </th>
               </tr>
@@ -696,8 +697,8 @@ export function AdminQuotationsTab({
                         <AdminStatusBadge status={displayStatus} />
                       </td>
 
-                      {/* ACTIONS (sticky right) */}
-                      <td className="sticky right-0 z-10 bg-white group-hover:bg-neutral-50 transition-colors px-3 py-3 text-right whitespace-nowrap align-middle border-l border-neutral-100">
+                      {/* ACTIONS */}
+                      <td className="bg-white group-hover:bg-neutral-50 transition-colors px-3 py-3 text-right whitespace-nowrap align-middle border-l border-neutral-100">
                         {needsPricing ? (
                           <div className="inline-flex items-center justify-end gap-1">
                             <button
@@ -741,7 +742,7 @@ export function AdminQuotationsTab({
               )}
             </tbody>
           </table>
-        </div>
+        </AdminTableScrollContainer>
       </div>
 
       {/* Floating Overflow Menu for Row Actions */}
