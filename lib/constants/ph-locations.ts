@@ -3,17 +3,19 @@ import { PH_LOCATIONS, type ShippingRegion } from "./ph-locations-data";
 export type { ShippingRegion };
 
 /**
- * The four shipping regions. `value` is what gets stored on orders/quotations and drives
- * the flat shipping fee in lib/shipping.ts, so do not rename the values.
+ * Island groups shown in the Region dropdown. Metro Manila is not listed here: customers pick it
+ * as a Luzon "province" (see getProvinceOptions), and it is saved and priced as its own region.
+ * `value` is stored on orders/quotations and drives the flat shipping fee in lib/shipping.ts,
+ * so do not rename the values.
  */
-export const SHIPPING_REGIONS: ReadonlyArray<{ value: ShippingRegion; label: string }> = [
-  { value: "Metro Manila", label: "Metro Manila" },
+export const ISLAND_GROUPS: ReadonlyArray<{ value: ShippingRegion; label: string }> = [
   { value: "Luzon (Provincial)", label: "Luzon" },
   { value: "Visayas", label: "Visayas" },
   { value: "Mindanao", label: "Mindanao" },
 ];
 
 export const METRO_MANILA: ShippingRegion = "Metro Manila";
+const LUZON: ShippingRegion = "Luzon (Provincial)";
 
 function isShippingRegion(region: string): region is ShippingRegion {
   return Object.prototype.hasOwnProperty.call(PH_LOCATIONS, region);
@@ -21,6 +23,26 @@ function isShippingRegion(region: string): region is ShippingRegion {
 
 export function isMetroManila(region: string): boolean {
   return region === METRO_MANILA;
+}
+
+/** Province dropdown options for an island group. Luzon lists "Metro Manila" first. */
+export function getProvinceOptions(islandGroup: string): string[] {
+  const provinces = getProvinces(islandGroup);
+  return islandGroup === LUZON ? [METRO_MANILA, ...provinces] : provinces;
+}
+
+/**
+ * Turns the form's island group + province into the values that are validated, priced and stored.
+ * Picking "Metro Manila" under Luzon becomes region "Metro Manila" with no province.
+ */
+export function resolveLocation(
+  islandGroup: string,
+  province: string
+): { region: string; province: string } {
+  if (islandGroup === LUZON && province === METRO_MANILA) {
+    return { region: METRO_MANILA, province: "" };
+  }
+  return { region: islandGroup, province };
 }
 
 /** Provinces for a region. Metro Manila has no province step, so it returns an empty list. */
