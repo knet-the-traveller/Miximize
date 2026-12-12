@@ -112,10 +112,7 @@ export default function QuotationDetailPage() {
           // ignore storage errors
         }
         toast.success(`Quotation accepted! Order ${res.orderId} created.`);
-        const tokenParam = (res as any).accessToken
-          ? `&access=${encodeURIComponent((res as any).accessToken)}`
-          : "";
-        router.push(`/orders/${res.orderId}?confirmed=1${tokenParam}`);
+        router.push(`/orders/${res.orderId}?confirmed=1`);
       } else {
         toast.error(res.error || "Failed to accept quotation.");
       }

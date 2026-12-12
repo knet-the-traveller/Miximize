@@ -126,9 +126,7 @@ export default function RequestsPage() {
     .map((order) => ({
       ...order,
       kind: "Order" as const,
-      href: order.accessToken
-        ? `/orders/${order.id}?access=${encodeURIComponent(order.accessToken)}`
-        : `/orders/${order.id}`,
+      href: `/orders/${order.id}`,
       amount: order.grandTotal,
     }))
     .sort(

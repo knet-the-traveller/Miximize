@@ -70,7 +70,7 @@ export async function requestAccessCodeAction(input: { email: string }) {
       return {
         success: false as const,
         error:
-          "Email delivery is not configured on this server yet. Please use your secret tracking link.",
+          "Email delivery is not configured on this server yet. Please contact support for assistance.",
       };
     }
 

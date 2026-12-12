@@ -17,7 +17,6 @@ import { EMPTY_METRICS, getQuotationDisplayStatus } from "@/components/admin/typ
 import { adminQuotationPricingSchema } from "@/lib/validators/quotations";
 import { requireAdmin } from "@/lib/auth/server";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
-import { generateAccessToken } from "@/lib/auth/client-token";
 import { formatDate, formatPHP } from "@/lib/utils";
 import {
   collectItemUploadIds,
@@ -340,12 +339,7 @@ function buildQuotationUpdateChatBody(params: {
   }
 
   lines.push("Please review and accept or request a revision.");
-  lines.push(
-    `View quotation: /quotations/${params.quotationId}?access=${generateAccessToken(
-      "quotation",
-      params.quotationId
-    )}`
-  );
+  lines.push(`View quotation: /quotations/${params.quotationId}`);
 
   return lines.join("\n").slice(0, 2000);
 }

@@ -54,32 +54,6 @@ function verifyAndParse<T>(raw: string | undefined): T | null {
 }
 
 /**
- * Generates an unguessable 32-char HMAC access token for a specific order or quotation.
- */
-export function generateAccessToken(kind: RequestKind, id: string): string {
-  return crypto
-    .createHmac("sha256", getSecret())
-    .update(`access:${kind}:${id.trim().toUpperCase()}`)
-    .digest("hex")
-    .slice(0, 32);
-}
-
-/**
- * Constant-time verification of a secret ?access=... token.
- */
-export function verifyAccessToken(
-  kind: RequestKind,
-  id: string,
-  token?: string | null
-): boolean {
-  if (!token) return false;
-  const expected = generateAccessToken(kind, id);
-  const a = Buffer.from(token.trim());
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-/**
  * Reads all granted order & quotation IDs from the signed HttpOnly client cookie.
  */
 export async function getGrantedClientRequests(): Promise<{
@@ -159,16 +133,13 @@ export async function grantMultipleClientRequests(
 }
 
 /**
- * Checks whether the current browser has access via signed HttpOnly cookie OR secret ?access= token.
+ * Checks whether the current browser has access via its signed HttpOnly cookie.
  */
 export async function hasClientRequestAccess(
   kind: RequestKind,
   id: string,
-  accessToken?: string | null
+  _accessToken?: string | null
 ): Promise<boolean> {
-  if (verifyAccessToken(kind, id, accessToken)) {
-    return true;
-  }
   const normalizedId = id.trim().toUpperCase();
   const { orderIds, quotationIds } = await getGrantedClientRequests();
   return kind === "order"

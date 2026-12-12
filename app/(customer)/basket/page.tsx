@@ -300,10 +300,7 @@ export default function BasketPage() {
       if (res.success && res.orderId) {
         toast.success(`Order ${res.orderId} submitted for review!`);
         clearBasket();
-        const tokenParam = (res as any).accessToken
-          ? `&access=${encodeURIComponent((res as any).accessToken)}`
-          : "";
-        router.push(`/orders/${res.orderId}?confirmed=1${tokenParam}`);
+        router.push(`/orders/${res.orderId}?confirmed=1`);
       } else {
         setError(res.error || "Failed to submit order.");
       }

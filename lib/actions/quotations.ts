@@ -19,7 +19,6 @@ import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import { sendOrderUpdateEmail } from "@/lib/email/mailer";
 import {
-  generateAccessToken,
   getGrantedClientRequests,
   grantClientRequestAccess,
 } from "@/lib/auth/client-token";
@@ -204,10 +203,7 @@ export async function getQuotationsAction(options?: { clientOnly?: boolean }) {
 
     return {
       success: true,
-      quotations: results.map((q) => ({
-        ...q,
-        accessToken: generateAccessToken("quotation", q.id),
-      })),
+      quotations: results,
     };
   } catch (err: any) {
     return { success: false, quotations: [], error: err?.message || "Unable to load quotations." };
@@ -251,11 +247,9 @@ export async function getQuotationByIdAction(id: string, _accessToken?: string |
         status: isExpired ? "Expired" : q.status,
         isExpired,
         history: Array.isArray(q.history) ? q.history : [],
-        accessToken: generateAccessToken("quotation", q.id),
         orderId: linkedOrder?.id || null,
         orderStatus: linkedOrder?.status || null,
         orderCompletedAt: getOrderCompletionDate(linkedOrder),
-        orderAccessToken: linkedOrder ? generateAccessToken("order", linkedOrder.id) : null,
       },
     };
   } catch (err: any) {
@@ -385,21 +379,16 @@ export async function acceptQuotationAction(
     // Idempotent handling: accepting an already-accepted quote returns current state without duplicating
     if (quote.status === "Accepted") {
       const existingOrderId = linkedOrder?.id || null;
-      const existingOrderToken = existingOrderId
-        ? generateAccessToken("order", existingOrderId)
-        : null;
       return {
         success: true,
         alreadyAccepted: true,
         orderId: existingOrderId,
-        accessToken: existingOrderToken,
         nextStep: getNextStepForAcceptedOrder(linkedOrder?.status),
         quotation: {
           ...quote,
           history: Array.isArray(quote.history) ? quote.history : [],
           orderId: existingOrderId,
           orderStatus: linkedOrder?.status || null,
-          orderAccessToken: existingOrderToken,
         },
         quotationChatMessage: null,
         orderChatMessage: null,
@@ -551,18 +540,15 @@ export async function acceptQuotationAction(
           where: eq(quotations.id, quotationId),
         });
         if (latest?.status === "Accepted") {
-          const existingToken = generateAccessToken("order", linkedOrder.id);
           return {
             success: true,
             alreadyAccepted: true,
             orderId: linkedOrder.id,
-            accessToken: existingToken,
             nextStep,
             quotation: {
               ...latest,
               orderId: linkedOrder.id,
               orderStatus: linkedOrder.status,
-              orderAccessToken: existingToken,
             },
             quotationChatMessage: null,
             orderChatMessage: null,
@@ -597,13 +583,11 @@ export async function acceptQuotationAction(
       return {
         success: true,
         orderId: linkedOrder.id,
-        accessToken: generateAccessToken("order", linkedOrder.id),
         nextStep,
         quotation: {
           ...updatedQuote,
           orderId: linkedOrder.id,
           orderStatus: linkedOrder.status,
-          orderAccessToken: generateAccessToken("order", linkedOrder.id),
         },
         quotationChatMessage: chatResult.quotationChatMessage,
         orderChatMessage: chatResult.orderChatMessage,
@@ -630,18 +614,15 @@ export async function acceptQuotationAction(
           where: or(eq(orders.quotationId, quotationId), eq(orders.id, quotationId)),
           columns: { id: true, status: true },
         });
-        const existingToken = createdOrder ? generateAccessToken("order", createdOrder.id) : null;
         return {
           success: true,
           alreadyAccepted: true,
           orderId: createdOrder?.id || null,
-          accessToken: existingToken,
           nextStep: getNextStepForAcceptedOrder(createdOrder?.status),
           quotation: {
             ...latest,
             orderId: createdOrder?.id || null,
             orderStatus: createdOrder?.status || null,
-            orderAccessToken: existingToken,
           },
           quotationChatMessage: null,
           orderChatMessage: null,
@@ -775,13 +756,11 @@ export async function acceptQuotationAction(
     return {
       success: true,
       orderId,
-      accessToken: generateAccessToken("order", orderId),
       nextStep,
       quotation: {
         ...claimed,
         orderId,
         orderStatus: "Agreement and Purchase Order",
-        orderAccessToken: generateAccessToken("order", orderId),
       },
       quotationChatMessage: chatResult.quotationChatMessage,
       orderChatMessage: chatResult.orderChatMessage,
@@ -952,7 +931,6 @@ export async function declineQuoteForRevisionAction(input: {
         orderId: linkedOrder?.id || null,
         orderStatus: linkedOrder?.status || null,
         orderCompletedAt: getOrderCompletionDate(linkedOrder),
-        orderAccessToken: linkedOrder ? generateAccessToken("order", linkedOrder.id) : null,
       },
       linkedOrderId: activeLinkedOrderId,
       quotationChatMessage: chatResult.quotationChatMessage,

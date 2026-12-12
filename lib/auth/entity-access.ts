@@ -9,15 +9,15 @@ export interface EntityAccessContext {
 
 /**
  * Resolves whether the caller has access to an order or quotation either via
- * an authenticated staff session or a verified client token / signed cookie.
+ * an authenticated staff session or a signed client cookie.
  */
 export async function resolveEntityAccess(
   kind: RequestKind,
   entityId: string,
-  accessToken?: string | null
+  _accessToken?: string | null
 ): Promise<EntityAccessContext> {
   const { user } = await getSessionProfile();
   const isStaff = user?.role === "admin" || user?.role === "owner";
-  const hasAccess = isStaff || (await hasClientRequestAccess(kind, entityId, accessToken));
+  const hasAccess = isStaff || (await hasClientRequestAccess(kind, entityId));
   return { user, isStaff, hasAccess };
 }

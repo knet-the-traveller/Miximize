@@ -512,12 +512,7 @@ export function QuotationDetailModal({
 
   const quoteHistory: any[] = Array.isArray(quote?.history) ? quote.history : [];
   const continueOrderId = acceptedResult?.orderId || quote?.orderId || null;
-  const continueOrderToken = acceptedResult?.orderAccessToken || quote?.orderAccessToken || null;
-  const continueOrderHref = continueOrderId
-    ? `/orders/${continueOrderId}${
-        continueOrderToken ? `?access=${encodeURIComponent(continueOrderToken)}` : ""
-      }`
-    : null;
+  const continueOrderHref = continueOrderId ? `/orders/${continueOrderId}` : null;
 
   return (
     <>

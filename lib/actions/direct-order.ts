@@ -14,10 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { submitQuotationRequestSchema } from "@/lib/validators/quotations";
 import { getSessionProfile } from "@/lib/auth/server";
-import {
-  generateAccessToken,
-  grantMultipleClientRequests,
-} from "@/lib/auth/client-token";
+import { grantMultipleClientRequests } from "@/lib/auth/client-token";
 import { FALLBACK_PRODUCTS, MAX_ORDER_QUANTITY, calculateTierPrice } from "@/lib/products";
 import { ensureCatalogSeeded } from "@/lib/catalog-seed";
 import { isTrustedCloudinaryUrl, isTrustedUploadUrl } from "@/lib/upload-validation";
@@ -447,7 +444,6 @@ export async function confirmDirectOrderAction(formData: any) {
       orderId,
       quotationId: quoteId,
       inquiryReference: effectiveInquiryRef,
-      accessToken: generateAccessToken("order", orderId),
     };
   } catch (err: any) {
     return {

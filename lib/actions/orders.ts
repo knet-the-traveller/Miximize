@@ -19,10 +19,7 @@ import { resolveEntityAccess } from "@/lib/auth/entity-access";
 import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishChatMessage, publishEntityUpdate } from "@/lib/chat-events";
 import { getAdminNotificationEmail, sendOrderUpdateEmail } from "@/lib/email/mailer";
-import {
-  generateAccessToken,
-  getGrantedClientRequests,
-} from "@/lib/auth/client-token";
+import { getGrantedClientRequests } from "@/lib/auth/client-token";
 import {
   cleanupOrderMediaAndMetrics,
   loadReferenceImagesForItems,
@@ -88,10 +85,7 @@ export async function getOrdersAction(options?: { clientOnly?: boolean }) {
     const filtered = results.filter((o) => !isOrderClosedForCustomer(o.status));
     return {
       success: true,
-      orders: filtered.map((o) => ({
-        ...formatOrderForUi(o),
-        accessToken: generateAccessToken("order", o.id),
-      })),
+      orders: filtered.map((o) => formatOrderForUi(o)),
     };
   } catch (err: any) {
     return { success: false, orders: [], error: err?.message || "Unable to load orders." };
@@ -115,7 +109,7 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
         success: false,
         unauthorized: true,
         error:
-          "Access denied. Please verify your email with an access code on My Requests or use your secret tracking link.",
+          "Access denied. Please verify your email with an access code on My Requests.",
       };
     }
 
@@ -153,7 +147,6 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
           validUntil: linkedQuotationRow.validUntil,
           history: Array.isArray(linkedQuotationRow.history) ? linkedQuotationRow.history : [],
           updatedAt: linkedQuotationRow.updatedAt,
-          accessToken: generateAccessToken("quotation", linkedQuotationRow.id),
         }
       : null;
 
@@ -172,7 +165,6 @@ export async function getOrderByIdAction(rawOrderId: string, accessToken?: strin
       success: true,
       order: {
         ...formatOrderForUi(o),
-        accessToken: generateAccessToken("order", o.id),
         linkedQuotation,
       },
     };
