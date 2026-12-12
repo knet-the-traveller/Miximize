@@ -391,16 +391,11 @@ export function ChatThreadPanel({
                   /^View quotation:\s*(\/quotations\/([^?\s]+)(?:\?([^\s]*))?)$/i
                 );
                 if (match && !quoteActionLink) {
-                  const href = match[1];
                   const parsedQuotationId = decodeURIComponent(match[2]);
-                  const queryStr = match[3] || "";
-                  const parsedToken = queryStr
-                    ? new URLSearchParams(queryStr).get("access")
-                    : null;
                   quoteActionLink = {
-                    href,
+                    href: `/quotations/${encodeURIComponent(parsedQuotationId)}`,
                     quotationId: parsedQuotationId,
-                    token: parsedToken,
+                    token: null,
                   };
                 } else {
                   keptLines.push(line);

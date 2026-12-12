@@ -195,13 +195,7 @@ export default function OrderDetailPage() {
         setLoading(true);
       }
       setClosedInfo(null);
-      const token =
-        tokenOverride !== undefined
-          ? tokenOverride
-          : typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("access")
-          : null;
-      const res = await getOrderByIdAction(orderId, token);
+      const res = await getOrderByIdAction(orderId);
       if (completedInSessionRef.current && options?.silent) return;
       if (res.success && res.order) {
         setOrder(res.order);
@@ -237,14 +231,11 @@ export default function OrderDetailPage() {
   }, [loadOrder]);
 
   useEffect(() => {
-    let token: string | null = null;
     if (typeof window !== "undefined") {
       const qs = new URLSearchParams(window.location.search);
       setJustConfirmed(qs.get("confirmed") === "1");
-      token = qs.get("access");
-      setAccessToken(token);
     }
-    loadOrder(token);
+    loadOrder();
     const normalizedOrderId = orderId.trim().toUpperCase();
     const unsubscribe = subscribeClientRealtime((event) => {
       if (completedInSessionRef.current) return;

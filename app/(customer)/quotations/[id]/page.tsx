@@ -54,13 +54,7 @@ export default function QuotationDetailPage() {
       if (!options?.silent) {
         setLoading(true);
       }
-      const token =
-        tokenOverride !== undefined
-          ? tokenOverride
-          : typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("access")
-          : null;
-      const res = await getQuotationByIdAction(quotationId, token);
+      const res = await getQuotationByIdAction(quotationId);
       if (res.success && res.quotation) {
         setQuote(res.quotation);
       }
@@ -80,12 +74,7 @@ export default function QuotationDetailPage() {
   }, [loadQuote]);
 
   useEffect(() => {
-    let token: string | null = null;
-    if (typeof window !== "undefined") {
-      token = new URLSearchParams(window.location.search).get("access");
-      setAccessToken(token);
-    }
-    loadQuote(token);
+    loadQuote();
     return () => {
       if (silentRefreshTimerRef.current) {
         clearTimeout(silentRefreshTimerRef.current);
