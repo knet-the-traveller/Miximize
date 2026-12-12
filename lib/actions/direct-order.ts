@@ -25,6 +25,7 @@ import { ensureUploadRecord } from "@/lib/db/upload-helpers";
 import { publishEntityUpdate } from "@/lib/chat-events";
 import { sendOrderUpdateEmail } from "@/lib/email/mailer";
 import { formatPHP } from "@/lib/utils";
+import { formatShippingCity } from "@/lib/constants/ph-locations";
 import {
   buildQuotationItemsWithUploads,
   generateNextInquiryReference,
@@ -210,6 +211,12 @@ export async function confirmDirectOrderAction(formData: any) {
     }));
 
     const normalizedEmail = data.email.trim().toLowerCase();
+    // Stored as "City, Province" (just "City" in Metro Manila) in the existing shipping_city column.
+    const shippingCityValue = formatShippingCity(
+      data.shippingRegion,
+      data.shippingProvince,
+      data.shippingCity
+    );
     // Customers do not have accounts/logins; never stamp a staff session ID on guest orders.
     const customerProfileId: string | null = null;
 
@@ -263,7 +270,7 @@ export async function confirmDirectOrderAction(formData: any) {
         email: normalizedEmail,
         phone: data.phone,
         shippingStreet: data.shippingStreet,
-        shippingCity: data.shippingCity,
+        shippingCity: shippingCityValue,
         shippingRegion: data.shippingRegion,
         shippingPostalCode: data.shippingPostalCode,
         status: "Submitted",
@@ -301,7 +308,7 @@ export async function confirmDirectOrderAction(formData: any) {
         email: normalizedEmail,
         phone: data.phone,
         shippingStreet: data.shippingStreet,
-        shippingCity: data.shippingCity,
+        shippingCity: shippingCityValue,
         shippingRegion: data.shippingRegion,
         shippingPostalCode: data.shippingPostalCode,
         status: "Agreement and Purchase Order",

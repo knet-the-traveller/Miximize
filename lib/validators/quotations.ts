@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
+import { isValidLocation } from "@/lib/constants/ph-locations";
 
 const uploadedImageSchema = z.object({
   url: z.string().min(1),
@@ -96,6 +97,7 @@ export const submitQuotationRequestSchema = z.object({
   phone: z.string().min(7, "Valid contact number is required").max(30),
   shippingStreet: z.string().min(3, "Delivery street address is required").max(200),
   shippingCity: z.string().min(2, "City is required").max(100),
+  shippingProvince: z.string().max(100).optional().default(""),
   shippingRegion: z.string().min(2, "Region is required"),
   shippingPostalCode: z.string().min(3, "Postal code is required").max(12),
   requestedDeliveryDate: z.string().max(40).optional().default(""),
@@ -129,6 +131,15 @@ export const submitQuotationRequestSchema = z.object({
     .optional()
     .nullable(),
   items: z.array(quotationItemInputSchema).min(1, "Quotation basket cannot be empty"),
+}).superRefine((data, ctx) => {
+  // City must come from the fixed PSGC list for the chosen region (and province).
+  if (!isValidLocation(data.shippingRegion, data.shippingProvince, data.shippingCity)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Please select a valid province and city for your delivery region.",
+      path: ["shippingCity"],
+    });
+  }
 });
 
 export const adminQuotationPricingSchema = z.object({

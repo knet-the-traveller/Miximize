@@ -22,6 +22,13 @@ import { formatPHP } from "@/lib/utils";
 import { MAX_ORDER_QUANTITY } from "@/lib/constants/catalog";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { getEstimatedShippingFee } from "@/lib/shipping";
+import {
+  SHIPPING_REGIONS,
+  getCities,
+  getProvinces,
+  isMetroManila,
+  isValidLocation,
+} from "@/lib/constants/ph-locations";
 import { BasketItemsList } from "@/components/basket/BasketItemsList";
 import {
   BasketPaymentSection,
@@ -53,6 +60,7 @@ export default function BasketPage() {
 
   const [shippingStreet, setShippingStreet] = useState("");
   const [shippingCity, setShippingCity] = useState("");
+  const [shippingProvince, setShippingProvince] = useState("");
   const [shippingRegion, setShippingRegion] = useState("Metro Manila");
   const [shippingPostalCode, setShippingPostalCode] = useState("");
   const [requestedDeliveryDate, setRequestedDeliveryDate] = useState("");
@@ -164,6 +172,24 @@ export default function BasketPage() {
 
   const estimatedShippingFee = getEstimatedShippingFee(shippingRegion);
 
+  const metroManila = isMetroManila(shippingRegion);
+  const provinceOptions = useMemo(() => getProvinces(shippingRegion), [shippingRegion]);
+  const cityOptions = useMemo(
+    () => getCities(shippingRegion, shippingProvince),
+    [shippingRegion, shippingProvince]
+  );
+
+  // Changing a higher level clears the lower ones so a stale city can never be submitted.
+  const handleRegionChange = (region: string) => {
+    setShippingRegion(region);
+    setShippingProvince("");
+    setShippingCity("");
+  };
+  const handleProvinceChange = (province: string) => {
+    setShippingProvince(province);
+    setShippingCity("");
+  };
+
   const estimatedGrandTotal = estimatedTotal + estimatedShippingFee;
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
@@ -192,6 +218,14 @@ export default function BasketPage() {
       );
       return;
     }
+    if (!isValidLocation(shippingRegion, shippingProvince, shippingCity)) {
+      setError(
+        metroManila
+          ? "Please select your city."
+          : "Please select your province and city from the lists."
+      );
+      return;
+    }
     if (
       paymentMethod !== "Cash on Delivery" &&
       effectivePaymentTiming === "pay_now" &&
@@ -216,6 +250,7 @@ export default function BasketPage() {
         phone,
         shippingStreet,
         shippingCity,
+        shippingProvince,
         shippingRegion,
         shippingPostalCode,
         requestedDeliveryDate,
@@ -417,47 +452,93 @@ export default function BasketPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="space-y-1 sm:col-span-1">
-                  <Label htmlFor="shipCity" className="text-xs font-bold text-neutral-800">
-                    City *
-                  </Label>
-                  <Input
-                    id="shipCity"
-                    placeholder="e.g. Makati"
-                    value={shippingCity}
-                    onChange={(e) => setShippingCity(e.target.value)}
-                    className="text-xs h-9"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1 sm:col-span-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
                   <Label htmlFor="shipRegion" className="text-xs font-bold text-neutral-800">
                     Region *
                   </Label>
-                  <Select value={shippingRegion} onValueChange={setShippingRegion}>
+                  <Select value={shippingRegion} onValueChange={handleRegionChange}>
                     <SelectTrigger id="shipRegion" className="text-xs h-9">
                       <SelectValue placeholder="Region" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Metro Manila" className="text-xs">
-                        Metro Manila
-                      </SelectItem>
-                      <SelectItem value="Luzon (Provincial)" className="text-xs">
-                        Luzon
-                      </SelectItem>
-                      <SelectItem value="Visayas" className="text-xs">
-                        Visayas
-                      </SelectItem>
-                      <SelectItem value="Mindanao" className="text-xs">
-                        Mindanao
-                      </SelectItem>
+                      {SHIPPING_REGIONS.map((r) => (
+                        <SelectItem key={r.value} value={r.value} className="text-xs">
+                          {r.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
 
-                <div className="space-y-1 sm:col-span-1">
+                {metroManila ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="shipCity" className="text-xs font-bold text-neutral-800">
+                      City *
+                    </Label>
+                    <Select value={shippingCity} onValueChange={setShippingCity}>
+                      <SelectTrigger id="shipCity" className="text-xs h-9">
+                        <SelectValue placeholder="Select city" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {cityOptions.map((c) => (
+                          <SelectItem key={c} value={c} className="text-xs">
+                            {c}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <Label htmlFor="shipProvince" className="text-xs font-bold text-neutral-800">
+                      Province *
+                    </Label>
+                    <Select value={shippingProvince} onValueChange={handleProvinceChange}>
+                      <SelectTrigger id="shipProvince" className="text-xs h-9">
+                        <SelectValue placeholder="Select province" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {provinceOptions.map((p) => (
+                          <SelectItem key={p} value={p} className="text-xs">
+                            {p}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {!metroManila && (
+                  <div className="space-y-1">
+                    <Label htmlFor="shipCity" className="text-xs font-bold text-neutral-800">
+                      City / Municipality *
+                    </Label>
+                    <Select
+                      key={shippingProvince || "no-province"}
+                      value={shippingCity}
+                      onValueChange={setShippingCity}
+                      disabled={!shippingProvince}
+                    >
+                      <SelectTrigger id="shipCity" className="text-xs h-9">
+                        <SelectValue
+                          placeholder={shippingProvince ? "Select city" : "Select province first"}
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {cityOptions.map((c) => (
+                          <SelectItem key={c} value={c} className="text-xs">
+                            {c}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
                   <Label htmlFor="shipPostal" className="text-xs font-bold text-neutral-800">
                     Postal Code *
                   </Label>
